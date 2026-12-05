@@ -29,7 +29,7 @@ describe('Streaming client-session setup', () => {
 		sessions.isActive.mockResolvedValue(true);
 		const stream = { init: vi.fn(init), listen: vi.fn(listen), dispose: vi.fn() };
 		const moduleRef = { registerRequestByContextId: vi.fn(), create: vi.fn(async () => stream) } as unknown as ModuleRef;
-		const service = new StreamingApiServerService(redis as unknown as Redis.Redis, moduleRef, auth, sessions, users, { version: '2026.11.0' } as Config);
+		const service = new StreamingApiServerService(redis as unknown as Redis.Redis, moduleRef, auth, sessions, users, mockDeep(), { version: '2026.11.0' } as Config);
 		const server = createServer();
 		service.attach(server);
 		server.listen(0, '127.0.0.1');

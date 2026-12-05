@@ -458,6 +458,51 @@ export type paths = {
          */
         post: operations['admin___get-user-ips'];
     };
+    '/admin/heartlink/abuse-appeals/notify-respondent': {
+        /**
+         * admin/heartlink/abuse-appeals/notify-respondent
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:admin:resolve-abuse-user-report*
+         */
+        post: operations['admin___heartlink___abuse-appeals___notify-respondent'];
+    };
+    '/admin/heartlink/abuse-appeals/request-supplement': {
+        /**
+         * admin/heartlink/abuse-appeals/request-supplement
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:admin:resolve-abuse-user-report*
+         */
+        post: operations['admin___heartlink___abuse-appeals___request-supplement'];
+    };
+    '/admin/heartlink/abuse-appeals/resolve': {
+        /**
+         * admin/heartlink/abuse-appeals/resolve
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:admin:resolve-abuse-user-report*
+         */
+        post: operations['admin___heartlink___abuse-appeals___resolve'];
+    };
+    '/admin/heartlink/abuse-evidence/list': {
+        /**
+         * admin/heartlink/abuse-evidence/list
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *read:admin:abuse-user-reports*
+         */
+        post: operations['admin___heartlink___abuse-evidence___list'];
+    };
+    '/admin/heartlink/abuse-evidence/show': {
+        /**
+         * admin/heartlink/abuse-evidence/show
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:admin:resolve-abuse-user-report*
+         */
+        post: operations['admin___heartlink___abuse-evidence___show'];
+    };
     '/admin/invite/create': {
         /**
          * admin/invite/create
@@ -1526,6 +1571,7 @@ export type paths = {
          * chat/read-all
          * @description No description provided.
          *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
          *     **Credential required**: *Yes* / **Permission**: *write:chat*
          */
         post: operations['chat___read-all'];
@@ -1601,6 +1647,16 @@ export type paths = {
          *     **Credential required**: *Yes* / **Permission**: *read:chat*
          */
         post: operations['chat___rooms___joining'];
+    };
+    '/chat/rooms/kick': {
+        /**
+         * chat/rooms/kick
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *write:chat*
+         */
+        post: operations['chat___rooms___kick'];
     };
     '/chat/rooms/leave': {
         /**
@@ -2451,6 +2507,339 @@ export type paths = {
          *     **Credential required**: *No*
          */
         post: operations['hashtags___users'];
+    };
+    '/heartlink/abuse-appeals/auth': {
+        /**
+         * heartlink/abuse-appeals/auth
+         * @description No description provided.
+         *
+         *     **Credential required**: *No*
+         */
+        post: operations['heartlink___abuse-appeals___auth'];
+    };
+    '/heartlink/abuse-appeals/evidence': {
+        /**
+         * heartlink/abuse-appeals/evidence
+         * @description No description provided.
+         *
+         *     **Credential required**: *No*
+         */
+        post: operations['heartlink___abuse-appeals___evidence'];
+    };
+    '/heartlink/abuse-appeals/list': {
+        /**
+         * heartlink/abuse-appeals/list
+         * @description No description provided.
+         *
+         *     **Credential required**: *No*
+         */
+        post: operations['heartlink___abuse-appeals___list'];
+    };
+    '/heartlink/abuse-appeals/show': {
+        /**
+         * heartlink/abuse-appeals/show
+         * @description No description provided.
+         *
+         *     **Credential required**: *No*
+         */
+        post: operations['heartlink___abuse-appeals___show'];
+    };
+    '/heartlink/abuse-appeals/submit': {
+        /**
+         * heartlink/abuse-appeals/submit
+         * @description No description provided.
+         *
+         *     **Credential required**: *No*
+         */
+        post: operations['heartlink___abuse-appeals___submit'];
+    };
+    '/heartlink/agents/challenge': {
+        /**
+         * heartlink/agents/challenge
+         * @description No description provided.
+         *
+         *     **Credential required**: *No*
+         */
+        post: operations['heartlink___agents___challenge'];
+    };
+    '/heartlink/agents/issue': {
+        /**
+         * heartlink/agents/issue
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes*
+         */
+        post: operations['heartlink___agents___issue'];
+    };
+    '/heartlink/agents/list': {
+        /**
+         * heartlink/agents/list
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes*
+         */
+        post: operations['heartlink___agents___list'];
+    };
+    '/heartlink/agents/renew': {
+        /**
+         * heartlink/agents/renew
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes*
+         */
+        post: operations['heartlink___agents___renew'];
+    };
+    '/heartlink/agents/revoke': {
+        /**
+         * heartlink/agents/revoke
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes*
+         */
+        post: operations['heartlink___agents___revoke'];
+    };
+    '/heartlink/agents/token-refresh': {
+        /**
+         * heartlink/agents/token-refresh
+         * @description No description provided.
+         *
+         *     **Credential required**: *No*
+         */
+        post: operations['heartlink___agents___token-refresh'];
+    };
+    '/heartlink/devices/list': {
+        /**
+         * heartlink/devices/list
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *read:chat*
+         */
+        post: operations['heartlink___devices___list'];
+    };
+    '/heartlink/devices/register': {
+        /**
+         * heartlink/devices/register
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *write:chat*
+         */
+        post: operations['heartlink___devices___register'];
+    };
+    '/heartlink/devices/revoke': {
+        /**
+         * heartlink/devices/revoke
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *write:chat*
+         */
+        post: operations['heartlink___devices___revoke'];
+    };
+    '/heartlink/directory/get': {
+        /**
+         * heartlink/directory/get
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *read:chat*
+         */
+        post: operations['heartlink___directory___get'];
+    };
+    '/heartlink/envelopes/grant': {
+        /**
+         * heartlink/envelopes/grant
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *write:chat*
+         */
+        post: operations['heartlink___envelopes___grant'];
+    };
+    '/heartlink/envelopes/list': {
+        /**
+         * heartlink/envelopes/list
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *read:chat*
+         */
+        post: operations['heartlink___envelopes___list'];
+    };
+    '/heartlink/epochs/commit': {
+        /**
+         * heartlink/epochs/commit
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *write:chat*
+         */
+        post: operations['heartlink___epochs___commit'];
+    };
+    '/heartlink/epochs/get': {
+        /**
+         * heartlink/epochs/get
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *read:chat*
+         */
+        post: operations['heartlink___epochs___get'];
+    };
+    '/heartlink/files/begin': {
+        /**
+         * heartlink/files/begin
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *write:chat*
+         */
+        post: operations['heartlink___files___begin'];
+    };
+    '/heartlink/files/download': {
+        /**
+         * heartlink/files/download
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *read:chat*
+         */
+        post: operations['heartlink___files___download'];
+    };
+    '/heartlink/files/finish': {
+        /**
+         * heartlink/files/finish
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *write:chat*
+         */
+        post: operations['heartlink___files___finish'];
+    };
+    '/heartlink/files/get': {
+        /**
+         * heartlink/files/get
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *read:chat*
+         */
+        post: operations['heartlink___files___get'];
+    };
+    '/heartlink/files/put-part': {
+        /**
+         * heartlink/files/put-part
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *write:chat*
+         */
+        post: operations['heartlink___files___put-part'];
+    };
+    '/heartlink/identity/register': {
+        /**
+         * heartlink/identity/register
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *write:chat*
+         */
+        post: operations['heartlink___identity___register'];
+    };
+    '/heartlink/identity/rotate-inbox': {
+        /**
+         * heartlink/identity/rotate-inbox
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *write:chat*
+         */
+        post: operations['heartlink___identity___rotate-inbox'];
+    };
+    '/heartlink/kt/proof': {
+        /**
+         * heartlink/kt/proof
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *read:chat*
+         */
+        post: operations['heartlink___kt___proof'];
+    };
+    '/heartlink/rooms/invitations/revoke': {
+        /**
+         * heartlink/rooms/invitations/revoke
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *write:chat*
+         */
+        post: operations['heartlink___rooms___invitations___revoke'];
+    };
+    '/heartlink/rooms/join-context': {
+        /**
+         * heartlink/rooms/join-context
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *read:chat*
+         */
+        post: operations['heartlink___rooms___join-context'];
+    };
+    '/heartlink/rooms/reserve': {
+        /**
+         * heartlink/rooms/reserve
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *write:chat*
+         */
+        post: operations['heartlink___rooms___reserve'];
+    };
+    '/heartlink/sync': {
+        /**
+         * heartlink/sync
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *read:chat*
+         */
+        post: operations['heartlink___sync'];
+    };
+    '/heartlink/vault/blobs/get': {
+        /**
+         * heartlink/vault/blobs/get
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *read:chat*
+         */
+        post: operations['heartlink___vault___blobs___get'];
+    };
+    '/heartlink/vault/blobs/put': {
+        /**
+         * heartlink/vault/blobs/put
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *write:chat*
+         */
+        post: operations['heartlink___vault___blobs___put'];
+    };
+    '/heartlink/vault/ticket': {
+        /**
+         * heartlink/vault/ticket
+         * @description No description provided.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes* / **Permission**: *write:chat*
+         */
+        post: operations['heartlink___vault___ticket'];
     };
     '/i': {
         /**
@@ -4060,7 +4449,7 @@ export type paths = {
     '/users/report-abuse': {
         /**
          * users/report-abuse
-         * @description File a report.
+         * @description File an account report, reserve a Heartlink case key, or submit encrypted DM evidence.
          *
          *     **Credential required**: *Yes* / **Permission**: *write:report-abuse*
          */
@@ -5766,6 +6155,22 @@ export type components = {
             systemWebhook?: components['schemas']['SystemWebhook'];
         };
         ChatMessage: {
+            deletedAt?: string;
+            deleteEventId?: string;
+            encryptionVersion: number;
+            itemType?: string;
+            convId?: string;
+            epoch?: number;
+            convSeq?: string;
+            serverCreatedAt?: string;
+            kind?: string;
+            targetId?: string | null;
+            senderDeviceId?: string;
+            wire?: string | null;
+            wireHash?: string;
+            frankingTag?: string;
+            stampBody?: string;
+            serverStamp?: string;
             id: string;
             /** Format: date-time */
             createdAt: string;
@@ -5785,6 +6190,22 @@ export type components = {
             }[];
         };
         ChatMessageLite: {
+            deletedAt?: string;
+            deleteEventId?: string;
+            encryptionVersion: number;
+            itemType?: string;
+            convId?: string;
+            epoch?: number;
+            convSeq?: string;
+            serverCreatedAt?: string;
+            kind?: string;
+            targetId?: string | null;
+            senderDeviceId?: string;
+            wire?: string | null;
+            wireHash?: string;
+            frankingTag?: string;
+            stampBody?: string;
+            serverStamp?: string;
             id: string;
             /** Format: date-time */
             createdAt: string;
@@ -5801,6 +6222,22 @@ export type components = {
             }[];
         };
         ChatMessageLiteFor1on1: {
+            deletedAt?: string;
+            deleteEventId?: string;
+            encryptionVersion: number;
+            itemType?: string;
+            convId?: string;
+            epoch?: number;
+            convSeq?: string;
+            serverCreatedAt?: string;
+            kind?: string;
+            targetId?: string | null;
+            senderDeviceId?: string;
+            wire?: string | null;
+            wireHash?: string;
+            frankingTag?: string;
+            stampBody?: string;
+            serverStamp?: string;
             id: string;
             /** Format: date-time */
             createdAt: string;
@@ -5814,6 +6251,22 @@ export type components = {
             }[];
         };
         ChatMessageLiteForRoom: {
+            deletedAt?: string;
+            deleteEventId?: string;
+            encryptionVersion: number;
+            itemType?: string;
+            convId?: string;
+            epoch?: number;
+            convSeq?: string;
+            serverCreatedAt?: string;
+            kind?: string;
+            targetId?: string | null;
+            senderDeviceId?: string;
+            wire?: string | null;
+            wireHash?: string;
+            frankingTag?: string;
+            stampBody?: string;
+            serverStamp?: string;
             id: string;
             /** Format: date-time */
             createdAt: string;
@@ -5829,6 +6282,16 @@ export type components = {
             }[];
         };
         ChatRoom: {
+            protocolVersion?: number;
+            currentEpoch?: number;
+            rosterRev?: number;
+            policyRecord?: string | null;
+            policyRev?: number;
+            metaRev?: number;
+            historyVisibleToNewMembers?: boolean;
+            historyFloor?: number;
+            metadataCiphertext?: string | null;
+            metadataRecord?: string | null;
             id: string;
             /** Format: date-time */
             createdAt: string;
@@ -5840,6 +6303,8 @@ export type components = {
             invitationExists?: boolean;
         };
         ChatRoomInvitation: {
+            signedInvite?: string | null;
+            previewEnvelope?: string | null;
             id: string;
             /** Format: date-time */
             createdAt: string;
@@ -6220,6 +6685,8 @@ export interface operations {
                     untilDate?: number;
                     /** @default null */
                     state?: string | null;
+                    /** @default false */
+                    heartlinkOnly?: boolean;
                     /**
                      * @default combined
                      * @enum {string}
@@ -6241,6 +6708,12 @@ export interface operations {
                 };
                 content: {
                     'application/json': {
+                        heartlink?: {
+                            reportId: string;
+                            appealId: string;
+                            state: string;
+                            version: number;
+                        };
                         /**
                          * Format: id
                          * @example xxxxxxxxxx
@@ -9398,6 +9871,456 @@ export interface operations {
             };
             /** @description I'm Ai */
             418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'admin___heartlink___abuse-appeals___notify-respondent': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    reportId: string;
+                    appealId: string;
+                    expectedVersion: number;
+                    requestId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        state: string;
+                        version: number;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'admin___heartlink___abuse-appeals___request-supplement': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    reportId: string;
+                    appealId: string;
+                    expectedVersion: number;
+                    requestId: string;
+                    supplement: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        state: string;
+                        version: number;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'admin___heartlink___abuse-appeals___resolve': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    reportId: string;
+                    appealId: string;
+                    expectedVersion: number;
+                    requestId: string;
+                    /** @enum {string} */
+                    outcome: 'upheld' | 'overturned' | 'modified';
+                    decision: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        state: string;
+                        version: number;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'admin___heartlink___abuse-evidence___list': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    untilId?: string;
+                    /** @default 20 */
+                    limit?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        reportId: string;
+                        appealId: string;
+                        state: string;
+                        version: number;
+                        deadlineAt: string | null;
+                    }[];
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'admin___heartlink___abuse-evidence___show': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    reportId: string;
+                    evidenceId?: string;
+                    blobId?: string;
+                    index?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        reportId: string;
+                        appealId: string;
+                        convId: string;
+                        accusedConvSeqs: string[];
+                        allowedWindow: string[];
+                        maxAppealMessages: number;
+                        deadlineAt: string | null;
+                        state: string;
+                        version: number;
+                        outcome: string | null;
+                        round: number;
+                        allowedMinSeq: string;
+                        allowedMaxSeq: string;
+                        stopReasons: string[];
+                        timeline: {
+                            convSeq: string;
+                            messageId: string | null;
+                            kind: string;
+                            status: string;
+                            deletedAt: number | null;
+                            fromUserId: string | null;
+                            serverCreatedAt: number | null;
+                            text: string | null;
+                            body: string | null;
+                            submitterRoles: string[];
+                            verificationLevel: string | null;
+                            disclosures: {
+                                evidenceId: string;
+                                role: string;
+                                peerReceipt: string | null;
+                                selectedAttachments: unknown[][];
+                                attachments: {
+                                    blobId: string;
+                                    ciphertextBytes: number;
+                                    status: string;
+                                    fileOpening: string;
+                                }[];
+                            }[];
+                        }[];
+                        statements: {
+                            role: string;
+                            round: number;
+                            note: string;
+                        }[];
+                        tamperedRejections: {
+                            requestId: string;
+                            round: number;
+                            createdAt: string;
+                            reason: string;
+                        }[];
+                    } | {
+                        ciphertext: string;
+                        blobId?: string;
+                        index?: number;
+                        manifest?: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -17533,10 +18456,22 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    encryptionVersion?: number;
                     text?: string | null;
-                    /** Format: misskey:id */
-                    fileId?: string;
-                    /** Format: misskey:id */
+                    fileId?: string | null;
+                    reaction?: string | null;
+                    wire?: string;
+                    expectedEpochHash?: string;
+                    initialCommit?: {
+                        expectedParent: string;
+                        expectedAccessRev: number;
+                        commit: string;
+                        envelopes: {
+                            recipientId: string;
+                            envelope: string;
+                        }[];
+                        opId: string;
+                    };
                     toRoomId: string;
                 };
             };
@@ -17611,10 +18546,22 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    encryptionVersion?: number;
                     text?: string | null;
-                    /** Format: misskey:id */
-                    fileId?: string;
-                    /** Format: misskey:id */
+                    fileId?: string | null;
+                    reaction?: string | null;
+                    wire?: string;
+                    expectedEpochHash?: string;
+                    initialCommit?: {
+                        expectedParent: string;
+                        expectedAccessRev: number;
+                        commit: string;
+                        envelopes: {
+                            recipientId: string;
+                            envelope: string;
+                        }[];
+                        opId: string;
+                    };
                     toUserId: string;
                 };
             };
@@ -17689,12 +18636,42 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
-                    /** Format: misskey:id */
+                    encryptionVersion?: number;
+                    text?: string | null;
+                    fileId?: string | null;
+                    reaction?: string | null;
+                    wire?: string;
+                    expectedEpochHash?: string;
+                    initialCommit?: {
+                        expectedParent: string;
+                        expectedAccessRev: number;
+                        commit: string;
+                        envelopes: {
+                            recipientId: string;
+                            envelope: string;
+                        }[];
+                        opId: string;
+                    };
                     messageId: string;
                 };
             };
         };
         responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        id: string;
+                        convId: string;
+                        convSeq: string;
+                        stampBody: string;
+                        serverStamp: string;
+                    };
+                };
+            };
             /** @description OK (without any results) */
             204: {
                 headers: {
@@ -17730,6 +18707,15 @@ export interface operations {
             };
             /** @description I'm Ai */
             418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -17752,17 +18738,40 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
-                    /** Format: misskey:id */
+                    encryptionVersion?: number;
+                    text?: string | null;
+                    fileId?: string | null;
+                    reaction?: string | null;
+                    wire?: string;
+                    expectedEpochHash?: string;
+                    initialCommit?: {
+                        expectedParent: string;
+                        expectedAccessRev: number;
+                        commit: string;
+                        envelopes: {
+                            recipientId: string;
+                            envelope: string;
+                        }[];
+                        opId: string;
+                    };
                     messageId: string;
-                    reaction: string;
                 };
             };
         };
         responses: {
-            /** @description OK (without any results) */
-            204: {
+            /** @description OK (with results) */
+            200: {
                 headers: {
                     [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        id: string;
+                        convId: string;
+                        convSeq: string;
+                        stampBody: string;
+                        serverStamp: string;
+                    };
                 };
             };
             /** @description Client error */
@@ -17794,6 +18803,15 @@ export interface operations {
             };
             /** @description I'm Ai */
             418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -18027,17 +19045,40 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
-                    /** Format: misskey:id */
+                    encryptionVersion?: number;
+                    text?: string | null;
+                    fileId?: string | null;
+                    reaction?: string | null;
+                    wire?: string;
+                    expectedEpochHash?: string;
+                    initialCommit?: {
+                        expectedParent: string;
+                        expectedAccessRev: number;
+                        commit: string;
+                        envelopes: {
+                            recipientId: string;
+                            envelope: string;
+                        }[];
+                        opId: string;
+                    };
                     messageId: string;
-                    reaction: string;
                 };
             };
         };
         responses: {
-            /** @description OK (without any results) */
-            204: {
+            /** @description OK (with results) */
+            200: {
                 headers: {
                     [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        id: string;
+                        convId: string;
+                        convSeq: string;
+                        stampBody: string;
+                        serverStamp: string;
+                    };
                 };
             };
             /** @description Client error */
@@ -18069,6 +19110,15 @@ export interface operations {
             };
             /** @description I'm Ai */
             418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -18220,7 +19270,22 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
-                    name: string;
+                    roomId?: string;
+                    reservation?: string;
+                    initialCommit?: {
+                        expectedParent: string;
+                        expectedAccessRev: number;
+                        commit: string;
+                        envelopes: {
+                            recipientId: string;
+                            envelope: string;
+                        }[];
+                        opId: string;
+                    };
+                    metadataCiphertext?: string;
+                    metadataRecord?: string;
+                    historyVisibleToNewMembers?: boolean;
+                    name?: string;
                     description?: string;
                 };
             };
@@ -18295,12 +19360,30 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    /** @enum {string} */
+                    authority?: 'owner' | 'moderation';
+                    record?: string;
+                    expectedParent?: string;
+                    expectedRev?: number;
+                    opId?: string;
                     /** Format: misskey:id */
                     roomId: string;
                 };
             };
         };
         responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        record: string;
+                        stamp: string;
+                    } | null;
+                };
+            };
             /** @description OK (without any results) */
             204: {
                 headers: {
@@ -18358,6 +19441,8 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    record?: string;
+                    previewEnvelope?: string;
                     /** Format: misskey:id */
                     roomId: string;
                     /** Format: misskey:id */
@@ -18644,12 +19729,50 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    inviteId?: string;
+                    record?: string;
+                    epochCommit?: {
+                        expectedParent: string;
+                        expectedAccessRev: number;
+                        commit: string;
+                        envelopes: {
+                            recipientId: string;
+                            envelope: string;
+                        }[];
+                        opId: string;
+                    };
                     /** Format: misskey:id */
                     roomId: string;
                 };
             };
         };
         responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        convId: string;
+                        epoch: number;
+                        parentHash: string;
+                        commitHash: string;
+                        manifest: string;
+                        signatures: string;
+                        membershipAuth: string;
+                        directoryRev: [
+                            string,
+                            number,
+                        ][];
+                        accessHash: string;
+                        envelopeRoot: string;
+                        convSeq: string;
+                        stampBody: string | null;
+                        serverStamp: string | null;
+                    } | null;
+                };
+            };
             /** @description OK (without any results) */
             204: {
                 headers: {
@@ -18775,10 +19898,96 @@ export interface operations {
             };
         };
     };
+    chat___rooms___kick: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    roomId: string;
+                    userId: string;
+                    opId: string;
+                    record: string;
+                    epochCommit?: {
+                        expectedParent: string;
+                        expectedAccessRev: number;
+                        commit: string;
+                        envelopes: {
+                            recipientId: string;
+                            envelope: string;
+                        }[];
+                        opId: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description OK (without any results) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
     chat___rooms___leave: {
         requestBody: {
             content: {
                 'application/json': {
+                    record?: string;
+                    opId?: string;
                     /** Format: misskey:id */
                     roomId: string;
                 };
@@ -19118,6 +20327,20 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    initialCommit?: {
+                        expectedParent: string;
+                        expectedAccessRev: number;
+                        commit: string;
+                        envelopes: {
+                            recipientId: string;
+                            envelope: string;
+                        }[];
+                        opId: string;
+                    };
+                    metadataCiphertext?: string;
+                    metadataRecord?: string;
+                    historyVisibleToNewMembers?: boolean;
+                    policyRecord?: string;
                     /** Format: misskey:id */
                     roomId: string;
                     name?: string;
@@ -25404,6 +26627,3037 @@ export interface operations {
             };
         };
     };
+    'heartlink___abuse-appeals___auth': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    userId: string;
+                    deviceId: string;
+                    expiresAt: number;
+                    signature: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        appealTicket: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'heartlink___abuse-appeals___evidence': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    userId: string;
+                    deviceId: string;
+                    expiresAt: number;
+                    signature: string;
+                    appealId: string;
+                    blobId?: string;
+                    index?: number;
+                    reportId?: string;
+                    requestId?: string;
+                    ciphertext?: string;
+                    after?: string;
+                    convSeq?: string;
+                    appealTicket?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'heartlink___abuse-appeals___list': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    userId: string;
+                    deviceId: string;
+                    expiresAt: number;
+                    signature: string;
+                    appealTicket?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        reportId: string;
+                        appealId: string;
+                        convId: string;
+                        accusedConvSeqs: string[];
+                        allowedWindow: string[];
+                        maxAppealMessages: number;
+                        deadlineAt: string | null;
+                        state: string;
+                        version: number;
+                        outcome: string | null;
+                    }[];
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'heartlink___abuse-appeals___show': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    userId: string;
+                    deviceId: string;
+                    expiresAt: number;
+                    signature: string;
+                    appealId: string;
+                    appealTicket?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        reportId: string;
+                        appealId: string;
+                        convId: string;
+                        accusedConvSeqs: string[];
+                        allowedWindow: string[];
+                        maxAppealMessages: number;
+                        deadlineAt: string | null;
+                        state: string;
+                        version: number;
+                        outcome: string | null;
+                        decision: string | null;
+                        caseKeyId?: string;
+                        expiresAt?: number;
+                        casePublicKey?: string;
+                        signature?: string;
+                        signedBundle?: string;
+                        mainMessageId: string;
+                        round: number;
+                        remaining: number;
+                        supplement: string | null;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'heartlink___abuse-appeals___submit': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    i?: string | null;
+                    userId: string;
+                    deviceId: string;
+                    expiresAt: number;
+                    signature: string;
+                    appealId: string;
+                    reportId: string;
+                    caseKeyId: string;
+                    requestId: string;
+                    chatEvidence: string;
+                    convId: string;
+                    expectedVersion: number;
+                    round: number;
+                    submissionSignature: string;
+                    appealTicket?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        state: string;
+                        version: number;
+                        reportId: string;
+                        appealId: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___agents___challenge: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    tokenBindingId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        nonce: string;
+                        tokenBindingId: string;
+                        expiresAt: number;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___agents___issue: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    delegationId: string;
+                    opId: string;
+                    expectedDirectoryRev: number;
+                    expectedSecurityRev: number;
+                    deviceId: string;
+                    signature: string;
+                    directorySignature: string;
+                    delegCert: string;
+                    envelopes?: {
+                        convId: string;
+                        epoch: number;
+                        envelope: string;
+                    }[];
+                    peers?: {
+                        userId: string;
+                        salt: string;
+                    }[];
+                    agentProof: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        scope: string;
+                        securityRev: number;
+                        delegationId: string;
+                        serial: number;
+                        expiresAt: number;
+                        refreshHandle: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___agents___list: {
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        delegationId: string;
+                        agentDeviceId: string;
+                        tokenBindingId: string;
+                        mode: string;
+                        scopeKind: string;
+                        scopeValues: unknown[];
+                        historyMode: string;
+                        identityGen: number;
+                        securityRev: number;
+                        serial: number;
+                        cert: string;
+                        expiresAt: number;
+                        autoRenew: boolean;
+                        leaseSeconds: number;
+                        lastRenewedAt: number;
+                        revoked: boolean;
+                        awaitingSignedRevocation: boolean;
+                        directoryRev: number;
+                        currentSecurityRev: number;
+                        entryHash: string;
+                        directoryEvent: string;
+                    }[];
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___agents___renew: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    delegationId: string;
+                    opId: string;
+                    expectedDirectoryRev: number;
+                    expectedSecurityRev: number;
+                    deviceId: string;
+                    signature: string;
+                    directorySignature: string;
+                    delegCert: string;
+                    envelopes?: {
+                        convId: string;
+                        epoch: number;
+                        envelope: string;
+                    }[];
+                    peers?: {
+                        userId: string;
+                        salt: string;
+                    }[];
+                    expectedSerial: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        scope: string;
+                        securityRev: number;
+                        delegationId: string;
+                        serial: number;
+                        expiresAt: number;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___agents___revoke: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    delegationId: string;
+                    opId: string;
+                    expectedDirectoryRev: number;
+                    expectedSecurityRev: number;
+                    deviceId: string;
+                    signature: string;
+                    directorySignature: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        delegationId: string;
+                        cutoffs: Record<string, never>;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'heartlink___agents___token-refresh': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    tokenBindingId: string;
+                    refreshHandle: string;
+                    agentProof: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        accessToken: string;
+                        refreshHandle: string;
+                        serial: number;
+                        expiresAt: number;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___devices___list: {
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        deviceId: string;
+                        kind: string;
+                        ownerCert: string;
+                        revokedAt: string | null;
+                    }[];
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___devices___register: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    expectedDirectoryRev: number;
+                    expectedSecurityRev: number;
+                    directorySignature: string;
+                    opId: string;
+                    password?: string;
+                    token?: string;
+                    deviceCert: string;
+                    proofOfPossession: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        directoryRev: number;
+                        securityRev: number;
+                        ktRef: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___devices___revoke: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    expectedDirectoryRev: number;
+                    expectedSecurityRev: number;
+                    directorySignature: string;
+                    opId: string;
+                    password: string;
+                    token?: string;
+                    deviceId: string;
+                    signedRevocation: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        directoryRev: number;
+                        securityRev: number;
+                        ktRef: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___directory___get: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    userId: string;
+                    convId?: string;
+                    oldTreeSize?: number;
+                    afterRevision?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        identity: {
+                            opaqueAccountId: string;
+                            userId: string;
+                            identityGen: number;
+                            ik: string;
+                            inboxGen: number;
+                            inboxBundle: string;
+                            directoryRev: number;
+                            securityRev: number;
+                            ktRef: string;
+                            status: string;
+                        };
+                        kt: {
+                            signedHead: string;
+                            treeSize: number;
+                            leafIndex: number;
+                            event: string;
+                            accountProof: string;
+                            convProof: string | null;
+                            inclusionProof: string;
+                            consistencyProof: string;
+                            allDmsGrants: string[];
+                            specificGrants: string[];
+                            witnesses: string[];
+                            certificates: {
+                                delegationId: string;
+                                cert: string;
+                                peerProof: string | null;
+                            }[];
+                            /** @enum {string} */
+                            trustMode: 'tofu' | 'witnessed';
+                        };
+                        activeInboxBundle: string | null;
+                        signedHead: string;
+                        genesis: string;
+                        devices: {
+                            deviceId: string;
+                            kind: string;
+                            ownerCert: string;
+                            revokedAt: string | null;
+                        }[];
+                        history: {
+                            snapshot: string;
+                            event: string;
+                            actorSig: string;
+                            leafIndex: string;
+                            leafHash: string;
+                        }[];
+                        siteKeys: {
+                            delivery: string;
+                            directory: string;
+                            vault: string;
+                            moderation: string | null;
+                        };
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___envelopes___grant: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    convId?: string;
+                    delegationId?: string;
+                    expectedSerial?: number;
+                    deviceId?: string;
+                    signature?: string;
+                    roomId?: string;
+                    userId?: string;
+                    epoch: number;
+                    grantId?: string;
+                    joinReceiptHash?: string;
+                    envelope: string;
+                    record?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        convId: string;
+                        epoch: number;
+                        recipientKind: string;
+                        recipientId: string;
+                        keyGen: number;
+                        purpose: string;
+                        grantId: string;
+                        issuerDeviceId: string;
+                        recipientKeyHash: string;
+                        kemCt: string;
+                        sealedKey: string;
+                        proof: string;
+                        grantSig: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___envelopes___list: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    cursor?: string;
+                    convId: string;
+                    /** @default 1 */
+                    fromEpoch?: number;
+                    /** @default 100 */
+                    limit?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        items: {
+                            convId: string;
+                            epoch: number;
+                            recipientKind: string;
+                            recipientId: string;
+                            keyGen: number;
+                            purpose: string;
+                            grantId: string;
+                            issuerDeviceId: string;
+                            recipientKeyHash: string;
+                            kemCt: string;
+                            sealedKey: string;
+                            proof: string;
+                            grantSig: string;
+                        }[];
+                        hasMore: boolean;
+                        cursor: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___epochs___commit: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    expectedParent: string;
+                    expectedAccessRev: number;
+                    commit: string;
+                    envelopes: {
+                        recipientId: string;
+                        envelope: string;
+                    }[];
+                    opId: string;
+                    /** Format: misskey:id */
+                    roomId?: string;
+                    toUserId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        convId: string;
+                        epoch: number;
+                        parentHash: string;
+                        commitHash: string;
+                        manifest: string;
+                        signatures: string;
+                        membershipAuth: string;
+                        directoryRev: [
+                            string,
+                            number,
+                        ][];
+                        accessHash: string;
+                        envelopeRoot: string;
+                        convSeq: string;
+                        stampBody: string | null;
+                        serverStamp: string | null;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___epochs___get: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    cursor?: string;
+                    convId: string;
+                    /** @default 1 */
+                    fromEpoch?: number;
+                    /** @default 100 */
+                    limit?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        currentEpoch: number;
+                        headHash: string;
+                        accessRev: number;
+                        pendingRekey: boolean;
+                        items: {
+                            convId: string;
+                            epoch: number;
+                            parentHash: string;
+                            commitHash: string;
+                            manifest: string;
+                            signatures: string;
+                            membershipAuth: string;
+                            directoryRev: [
+                                string,
+                                number,
+                            ][];
+                            accessHash: string;
+                            envelopeRoot: string;
+                            convSeq: string;
+                            stampBody: string | null;
+                            serverStamp: string | null;
+                        }[];
+                        hasMore: boolean;
+                        cursor: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___files___begin: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    convId: string;
+                    blobId: string;
+                    /** @enum {string} */
+                    streamKind: 'original' | 'thumbnail';
+                    expectedParts: number;
+                    expectedBytes: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        blobId: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___files___download: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    convId: string;
+                    blobId: string;
+                    index: number;
+                    reportId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/octet-stream': Blob;
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___files___finish: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    convId: string;
+                    blobId: string;
+                    manifest: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        cipherManifestHash: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___files___get: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    convId: string;
+                    blobId: string;
+                    index?: number;
+                    reportId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        manifest: string;
+                        ciphertext?: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'heartlink___files___put-part': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    convId: string;
+                    blobId: string;
+                    index: number;
+                    ciphertext: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (without any results) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___identity___register: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    expectedDirectoryRev: number;
+                    expectedSecurityRev: number;
+                    directorySignature: string;
+                    opId: string;
+                    password: string;
+                    token?: string;
+                    opaqueAccountId: string;
+                    ik: string;
+                    inboxArchive: string;
+                    archiveSignature: string;
+                    inboxBundle: string;
+                    deviceCert: string;
+                    proofOfPossession: string;
+                    reset: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        directoryRev: number;
+                        securityRev: number;
+                        ktRef: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'heartlink___identity___rotate-inbox': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    expectedDirectoryRev: number;
+                    expectedSecurityRev: number;
+                    directorySignature: string;
+                    opId: string;
+                    password: string;
+                    token?: string;
+                    inboxArchive: string;
+                    archiveSignature: string;
+                    inboxBundle: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        directoryRev: number;
+                        securityRev: number;
+                        ktRef: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___kt___proof: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    userId: string;
+                    convId?: string;
+                    oldTreeSize?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        signedHead: string;
+                        treeSize: number;
+                        leafIndex: number;
+                        event: string;
+                        accountProof: string;
+                        convProof: string | null;
+                        inclusionProof: string;
+                        consistencyProof: string;
+                        allDmsGrants: string[];
+                        specificGrants: string[];
+                        witnesses: string[];
+                        certificates: {
+                            delegationId: string;
+                            cert: string;
+                            peerProof: string | null;
+                        }[];
+                        /** @enum {string} */
+                        trustMode: 'tofu' | 'witnessed';
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___rooms___invitations___revoke: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    roomId: string;
+                    inviteId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (without any results) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'heartlink___rooms___join-context': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    roomId: string;
+                    inviteId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        convId: string;
+                        ownerId: string;
+                        accessRev: number;
+                        rosterRev: number;
+                        policyRev: number;
+                        historyVisibleToNewMembers: boolean;
+                        head: {
+                            convId: string;
+                            epoch: number;
+                            parentHash: string;
+                            commitHash: string;
+                            manifest: string;
+                            signatures: string;
+                            membershipAuth: string;
+                            directoryRev: [
+                                string,
+                                number,
+                            ][];
+                            accessHash: string;
+                            envelopeRoot: string;
+                            convSeq: string;
+                            stampBody: string | null;
+                            serverStamp: string | null;
+                        };
+                        policyRecord: string | null;
+                        signedInvite: string;
+                        previewEnvelope: string | null;
+                        bundles: {
+                            userId: string;
+                            ik: string;
+                            identityGen: number;
+                            inboxBundle: string;
+                            directoryRev: number;
+                            securityRev: number;
+                            ktRef: string;
+                            historyFloor: number;
+                            certificates: {
+                                ownerCert: string;
+                                revoked: boolean;
+                            }[];
+                        }[];
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___rooms___reserve: {
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        roomId: string;
+                        reservation: string;
+                        expiresAt: number;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___sync: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    convId?: string;
+                    cursor?: string;
+                    /** @default 50 */
+                    limit?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        items: {
+                            /** @enum {string} */
+                            type: 'message' | 'control' | 'tombstone';
+                            convSeq: string;
+                            messageId?: string | null;
+                            kind?: string | null;
+                            commit?: string | null;
+                            wire?: string | null;
+                            stampBody?: string | null;
+                            serverStamp?: string | null;
+                            deleteEventId?: string | null;
+                            convId?: string | null;
+                            fromUserId?: string | null;
+                            serverCreatedAt?: string | null;
+                            deletedAt?: string | null;
+                            wireHash?: string | null;
+                            frankingTag?: string | null;
+                        }[];
+                        hasMore: boolean;
+                        cursor: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___vault___blobs___get: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    kind: string;
+                    objectId: string;
+                    revision: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        userId: string;
+                        kind: string;
+                        objectId: string;
+                        revision: number;
+                        providerId: string;
+                        keyGen: number;
+                        prevHash: string;
+                        ciphertext: string;
+                        writerSig: string;
+                        opId: string;
+                        headHash: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___vault___blobs___put: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    kind: string;
+                    objectId: string;
+                    expectedHead: string;
+                    deviceId: string;
+                    providerId: string;
+                    keyGen: number;
+                    blob: string;
+                    signature: string;
+                    opId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        userId: string;
+                        kind: string;
+                        objectId: string;
+                        revision: number;
+                        providerId: string;
+                        keyGen: number;
+                        prevHash: string;
+                        ciphertext: string;
+                        writerSig: string;
+                        opId: string;
+                        headHash: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    heartlink___vault___ticket: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** @enum {string} */
+                    nodeId: 'vps' | 'cf' | 'vercel';
+                    /** @enum {string} */
+                    op: 'register' | 'replace' | 'activate' | 'destroy' | 'eval' | 'confirm' | 'status' | 'manifest-head';
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        ticket: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
     i: {
         responses: {
             /** @description OK (with results) */
@@ -28642,10 +32896,27 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
-                    /** Format: misskey:id */
                     tokenId: string;
+                    heartlinkRevocation?: {
+                        delegationId: string;
+                        opId: string;
+                        expectedDirectoryRev: number;
+                        expectedSecurityRev: number;
+                        deviceId: string;
+                        signature: string;
+                        directorySignature: string;
+                    };
                 } | {
                     token: string | null;
+                    heartlinkRevocation?: {
+                        delegationId: string;
+                        opId: string;
+                        expectedDirectoryRev: number;
+                        expectedSecurityRev: number;
+                        deviceId: string;
+                        signature: string;
+                        directorySignature: string;
+                    };
                 };
             };
         };
@@ -30099,6 +34370,26 @@ export interface operations {
                     name?: string | null;
                     description?: string | null;
                     iconUrl?: string | null;
+                    heartlinkDelegation?: {
+                        delegationId: string;
+                        opId: string;
+                        expectedDirectoryRev: number;
+                        expectedSecurityRev: number;
+                        deviceId: string;
+                        signature: string;
+                        directorySignature: string;
+                        delegCert: string;
+                        envelopes?: {
+                            convId: string;
+                            epoch: number;
+                            envelope: string;
+                        }[];
+                        peers?: {
+                            userId: string;
+                            salt: string;
+                        }[];
+                        agentProof: string;
+                    };
                     permission: string[];
                 };
             };
@@ -30111,6 +34402,7 @@ export interface operations {
                 };
                 content: {
                     'application/json': {
+                        tokenBindingId?: string;
                         token: string;
                     };
                 };
@@ -37925,11 +42217,47 @@ export interface operations {
                 'application/json': {
                     /** Format: misskey:id */
                     userId: string;
-                    comment: string;
+                    encryptionVersion?: number;
+                    /** @enum {string} */
+                    operation?: 'prepare' | 'submit' | 'upload-part';
+                    convId?: string;
+                    deviceId?: string;
+                    messageId?: string;
+                    reportId?: string;
+                    caseKeyId?: string;
+                    requestId?: string;
+                    expiresAt?: number;
+                    signature?: string;
+                    blobId?: string;
+                    index?: number;
+                    ciphertext?: string;
+                    chatEvidence?: string;
+                    comment?: string;
                 };
             };
         };
         responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        reportId: string;
+                        appealId?: string;
+                        blobId?: string;
+                        index?: number;
+                        caseKeyId?: string;
+                        signedBundle?: string;
+                        casePublicKey?: string;
+                        signature?: string;
+                        expiresAt?: number;
+                        state?: string;
+                        version?: number;
+                    };
+                };
+            };
             /** @description OK (without any results) */
             204: {
                 headers: {

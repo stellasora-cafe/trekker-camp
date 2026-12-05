@@ -1,0 +1,5 @@
+{
+	"crons": [
+		{ "path": "/heartlink-vault/v1/nodes/vercel/witness/freshness", "schedule": "*/5 * * * *" }
+	]
+}

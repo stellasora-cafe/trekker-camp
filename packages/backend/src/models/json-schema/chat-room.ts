@@ -6,6 +6,16 @@
 export const packedChatRoomSchema = {
 	type: 'object',
 	properties: {
+		protocolVersion: { type: 'number', optional: true, nullable: false },
+		currentEpoch: { type: 'number', optional: true, nullable: false },
+		rosterRev: { type: 'number', optional: true, nullable: false },
+		policyRecord: { type: 'string', optional: true, nullable: true },
+		policyRev: { type: 'number', optional: true, nullable: false },
+		metaRev: { type: 'number', optional: true, nullable: false },
+		historyVisibleToNewMembers: { type: 'boolean', optional: true, nullable: false },
+		historyFloor: { type: 'number', optional: true, nullable: false },
+		metadataCiphertext: { type: 'string', optional: true, nullable: true },
+		metadataRecord: { type: 'string', optional: true, nullable: true },
 		id: {
 			type: 'string',
 			optional: false, nullable: false,

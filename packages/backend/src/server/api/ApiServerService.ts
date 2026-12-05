@@ -10,6 +10,10 @@ import { ModuleRef } from '@nestjs/core';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
 import type { Config } from '@/config.js';
 import type { InstancesRepository, AccessTokensRepository } from '@/models/_.js';
+import { hashStructure, toBase64Url } from '@trekker-camp/heartlink-crypto';
+import { isCaseEndpoint, relayCaseRequest } from '@/core/heartlink/moderation-transport.js';
+import { isAgent } from '@/core/heartlink/agent-access.js';
+import { HeartlinkAgentDelegation } from '@/models/HeartlinkAgentDelegation.js';
 import { DI } from '@/di-symbols.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { CaptchaService } from '@/core/CaptchaService.js';
@@ -96,6 +100,7 @@ export class ApiServerService {
 			};
 			const handler = async (request: FastifyRequest<ApiRequest>, reply: FastifyReply) => {
 				if (request.method === 'GET' && !ep.meta.allowGet) return reply.code(405).send();
+				if (isCaseEndpoint(ep.name, request.body)) return relayCaseRequest(process.env.HEARTLINK_MODERATION_SOCKET, request, reply);
 				if (ep.meta.requireFile) {
 					await this.apiCallService.handleMultipartRequest(ep, request, reply);
 				} else {
@@ -104,7 +109,9 @@ export class ApiServerService {
 				return reply;
 			};
 			handlers.set(ep.name, handler);
-			fastify.all<ApiRequest>('/' + ep.name, { bodyLimit: 1024 * 1024 }, handler);
+			const evidence = ['users/report-abuse', 'heartlink/abuse-appeals/submit'].includes(ep.name);
+			fastify.all<ApiRequest>('/' + ep.name, { bodyLimit: evidence ? 3 * 1024 * 1024 : 1024 * 1024 }, handler);
+			if (evidence) fastify.all<ApiRequest>('/client/' + ep.name, { bodyLimit: 3 * 1024 * 1024 }, handler);
 		}
 
 		// Share endpoint handlers without duplicating the full Fastify route tree.
@@ -189,12 +196,14 @@ export class ApiServerService {
 			});
 
 			if (token && token.session != null && !token.fetched) {
-				this.accessTokensRepository.update(token.id, {
-					fetched: true,
-				});
+				const claimed = await this.accessTokensRepository.update({ id: token.id, fetched: false }, { fetched: true });
+				if (!claimed.affected) return { ok: false };
+				const agent = isAgent(token) && await this.accessTokensRepository.manager.findOneBy(HeartlinkAgentDelegation, { tokenBindingId: token.id });
+				if (isAgent(token) && (!agent || agent.revokedAt || agent.expiresAt.getTime() <= Date.now())) return { ok: false };
 
 				return {
 					ok: true,
+					...(agent ? { tokenBindingId: token.id, refreshHandle: toBase64Url(hashStructure(['agent-refresh', token.token, agent.delegationId])), expiresAt: agent.expiresAt.getTime() } : {}),
 					token: token.token,
 					user: await this.userEntityService.pack(token.userId, null, { schema: 'UserDetailedNotMe' }),
 				};

@@ -1,0 +1,21 @@
+{
+	"name": "@trekker-camp/heartlink-vault",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"license": "AGPL-3.0-only",
+	"exports": {
+		".": "./built/index.js",
+		"./vps": "./built/entries/vps-server.js",
+		"./cloudflare": "./built/entries/cf-worker.js",
+		"./vercel": "./built/entries/vercel-handler.js"
+	},
+	"scripts": {
+		"build": "pnpm --filter @trekker-camp/heartlink-crypto build && tsc -p tsconfig.json",
+		"lint": "tsc --noEmit && eslint --quiet src test eslint.config.js",
+		"test": "pnpm build && node --test test/*.test.mjs"
+	},
+	"dependencies": {
+		"@trekker-camp/heartlink-crypto": "workspace:*"
+	}
+}

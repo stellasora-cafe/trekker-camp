@@ -202,7 +202,7 @@ describe('Desktop streaming compatibility gate', () => {
 		const redis = new EventEmitter();
 		const stream = { init: vi.fn(), listen: vi.fn(), dispose: vi.fn() };
 		const moduleRef = { registerRequestByContextId: vi.fn(), create: vi.fn(async () => stream) } as unknown as ModuleRef;
-		const service = new StreamingApiServerService(redis as unknown as Redis.Redis, moduleRef, auth, mockDeep(), mockDeep(), config);
+		const service = new StreamingApiServerService(redis as unknown as Redis.Redis, moduleRef, auth, mockDeep(), mockDeep(), mockDeep(), config);
 		const server = createServer();
 		service.attach(server);
 		server.listen(0, '127.0.0.1');

@@ -6,9 +6,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <div :class="[$style.root, { [$style.isMe]: isMe }]">
 	<MkAvatar :class="[$style.avatar, prefer.s.useStickyIcons ? $style.useSticky : null]" :user="message.fromUser!" :link="!isMe" :preview="false"/>
-	<div :class="[$style.body, message.file != null ? $style.fullWidth : null]" @contextmenu.stop="onContextmenu">
+	<div :class="[$style.body, (message.file != null || (heartlinkAttachments && heartlinkAttachments.length > 0)) ? $style.fullWidth : null]" @contextmenu.stop="onContextmenu">
 		<div :class="$style.header"><MkUserName v-if="!isMe && prefer.s['chat.showSenderName'] && message.fromUser != null" :user="message.fromUser"/></div>
-		<MkFukidashi :class="$style.fukidashi" :tail="isMe ? 'right' : 'left'" :fullWidth="message.file != null" :accented="isMe">
+		<MkFukidashi :class="$style.fukidashi" :tail="isMe ? 'right' : 'left'" :fullWidth="message.file != null || (heartlinkAttachments != null && heartlinkAttachments.length > 0)" :accented="isMe">
 			<Mfm
 				v-if="message.text"
 				ref="text"
@@ -20,6 +20,21 @@ SPDX-License-Identifier: AGPL-3.0-only
 				:enableEmojiMenuReaction="true"
 			/>
 			<MkMediaList v-if="message.file" :mediaList="[message.file]" :user="message.fromUser"/>
+			<div v-if="isEncryptedV1 && !message.text && !(heartlinkAttachments && heartlinkAttachments.length > 0)" :class="$style.encryptedPlaceholder">
+				<i class="ti ti-lock"></i>
+				<span>{{ i18n.ts._heartlink.unableToDecrypt }}</span>
+			</div>
+			<div v-if="heartlinkAttachments && heartlinkAttachments.length > 0" :class="$style.encryptedAttachments">
+				<template v-for="(att, idx) in heartlinkAttachments" :key="att.url + idx">
+					<a v-if="att.isImage" :href="att.url" target="_blank" rel="noopener noreferrer" :class="$style.encryptedImageLink">
+						<img :src="att.url" :alt="att.name" :class="$style.encryptedImage"/>
+					</a>
+					<a v-else :href="att.url" :download="att.name" :class="$style.encryptedFileChip">
+						<i class="ti ti-lock"></i>
+						<span>{{ att.name }}</span>
+					</a>
+				</template>
+			</div>
 		</MkFukidashi>
 		<MkUrlPreview v-for="url in urls" :key="url" :url="url" style="margin: 8px 0;"/>
 		<div :class="$style.footer">
@@ -73,6 +88,7 @@ import MkReactionIcon from '@/components/MkReactionIcon.vue';
 import { prefer } from '@/preferences.js';
 import { DI } from '@/di.js';
 import { getHTMLElementOrNull } from '@/utility/get-dom-node-or-null.js';
+import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
 
 const $i = ensureSignin();
 
@@ -82,16 +98,33 @@ const props = defineProps<{
 }>();
 
 const isMe = computed(() => props.message.fromUserId === $i.id);
-const urls = computed(() => props.message.text ? extractUrlFromMfm(mfm.parse(props.message.text)) : []);
+const isEncryptedV1 = computed(() => (props.message as { encryptionVersion?: number }).encryptionVersion === 1);
+const heartlinkAttachments = computed(() => ('heartlinkAttachments' in props.message ? props.message.heartlinkAttachments : undefined));
+const urls = computed(() => !isEncryptedV1.value && props.message.text ? extractUrlFromMfm(mfm.parse(props.message.text)) : []);
+
+function messageTarget() {
+	if (props.message.toRoomId) return { roomId: props.message.toRoomId };
+	const peerId = props.message.fromUserId === $i.id ? props.message.toUserId : props.message.fromUserId;
+	return peerId ? { userId: peerId } : null;
+}
+
+function sendReaction(kind: 'react' | 'unreact', reaction: string) {
+	if (isEncryptedV1.value) {
+		const target = messageTarget();
+		if (target) void heartlinkRuntime.sendEncryptedReaction(target, props.message.id, kind, reaction);
+		return;
+	}
+	void misskeyApi(kind === 'react' ? 'chat/messages/react' : 'chat/messages/unreact', {
+		messageId: props.message.id,
+		reaction,
+	});
+}
 
 provide(DI.mfmEmojiReactCallback, (reaction) => {
 	if ($i.policies.chatAvailability !== 'available') return;
 
 	sound.playMisskeySfx('reaction');
-	misskeyApi('chat/messages/react', {
-		messageId: props.message.id,
-		reaction: reaction,
-	});
+	sendReaction('react', reaction);
 });
 
 function react(ev: PointerEvent) {
@@ -102,10 +135,7 @@ function react(ev: PointerEvent) {
 
 	reactionPicker.show(targetEl, null, async (reaction) => {
 		sound.playMisskeySfx('reaction');
-		misskeyApi('chat/messages/react', {
-			messageId: props.message.id,
-			reaction: reaction,
-		});
+		sendReaction('react', reaction);
 	});
 }
 
@@ -113,17 +143,11 @@ function onReactionClick(record: Misskey.entities.ChatMessage['reactions'][0]) {
 	if ($i.policies.chatAvailability !== 'available') return;
 
 	if (record.user.id === $i.id) {
-		misskeyApi('chat/messages/unreact', {
-			messageId: props.message.id,
-			reaction: record.reaction,
-		});
+		sendReaction('unreact', record.reaction);
 	} else {
 		if (!props.message.reactions.some(r => r.user.id === $i.id && r.reaction === record.reaction)) {
 			sound.playMisskeySfx('reaction');
-			misskeyApi('chat/messages/react', {
-				messageId: props.message.id,
-				reaction: record.reaction,
-			});
+			sendReaction('react', record.reaction);
 		}
 	}
 }
@@ -170,6 +194,11 @@ function showMenu(ev: PointerEvent, contextmenu = false) {
 			icon: 'ti ti-trash',
 			danger: true,
 			action: () => {
+				if (isEncryptedV1.value) {
+					const target = messageTarget();
+					if (target) void heartlinkRuntime.sendEncryptedDelete(target, props.message.id);
+					return;
+				}
 				misskeyApi('chat/messages/delete', {
 					messageId: props.message.id,
 				});
@@ -182,6 +211,19 @@ function showMenu(ev: PointerEvent, contextmenu = false) {
 			text: i18n.ts.reportAbuse,
 			icon: 'ti ti-exclamation-circle',
 			action: async () => {
+				const encMsg = props.message as { encryptionVersion?: number; convId?: string | null };
+				if (encMsg.encryptionVersion === 1 && encMsg.convId && props.message.toUserId != null) {
+					const { dispose } = await os.popupAsyncWithDialog(import('@/components/MkAbuseReportWindow.vue').then(x => x.default), {
+						user: props.message.fromUser!,
+						heartlinkMessage: {
+							convId: encMsg.convId,
+							messageId: props.message.id,
+						},
+					}, {
+						closed: () => dispose(),
+					});
+					return;
+				}
 				const localUrl = `${url}/chat/messages/${props.message.id}`;
 				const { dispose } = await os.popupAsyncWithDialog(import('@/components/MkAbuseReportWindow.vue').then(x => x.default), {
 					user: props.message.fromUser!,
@@ -328,5 +370,47 @@ function showMenu(ev: PointerEvent, contextmenu = false) {
 .reactionIcon {
 	width: 24px;
 	height: 24px;
+}
+
+.encryptedAttachments {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin-top: 6px;
+}
+
+.encryptedImageLink {
+	display: inline-block;
+	max-width: 260px;
+	border-radius: var(--MI-radius-sm);
+	overflow: hidden;
+}
+
+.encryptedImage {
+	display: block;
+	max-width: 100%;
+	max-height: 260px;
+	object-fit: contain;
+	border-radius: var(--MI-radius-sm);
+}
+
+.encryptedFileChip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 10px;
+	border-radius: var(--MI-radius-sm);
+	background: var(--MI_THEME-X3);
+	color: inherit;
+	text-decoration: none;
+	font-size: 0.9em;
+}
+
+.encryptedPlaceholder {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	opacity: 0.7;
+	font-size: 0.88em;
 }
 </style>

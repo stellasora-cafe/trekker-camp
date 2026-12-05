@@ -69,6 +69,12 @@ export const ROUTE_DEF = [{
 	component: chatPage(() => import('@/pages/chat/message.vue')),
 	loginRequired: true,
 }, {
+	path: '/chat/appeals',
+	component: page(() => import('@/pages/chat/appeals.vue')),
+}, {
+	path: '/chat/appeals/:appealId',
+	component: page(() => import('@/pages/chat/appeals.vue')),
+}, {
 	name: 'settings',
 	path: '/settings',
 	component: page(() => import('@/pages/settings/index.vue')),

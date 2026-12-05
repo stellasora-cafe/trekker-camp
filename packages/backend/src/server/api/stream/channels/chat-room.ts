@@ -44,7 +44,7 @@ export class ChatRoomChannel extends Channel {
 			id: this.roomId,
 		});
 
-		if (room == null) return false;
+		if (room == null || room.terminatedAt || (this.connection.token && room.protocolVersion === 1)) return false;
 		if (!(await this.chatService.hasPermissionToViewRoomTimeline(this.user.id, room))) return false;
 
 		this.subscriber.on(`chatRoomStream:${this.roomId}`, this.onEvent);
@@ -54,15 +54,25 @@ export class ChatRoomChannel extends Channel {
 
 	@bindThis
 	private async onEvent(data: GlobalEvents['chatRoom']['payload']) {
+		const room = await this.chatRoomsRepository.findOneBy({ id: this.roomId });
+		if (!room || room.terminatedAt || !await this.chatService.hasPermissionToViewRoomTimeline(this.user!.id, room)) {
+			this.dispose();
+			return;
+		}
+		if (data.type === 'accessChanged') return;
+		if (data.type === 'message' && !await this.chatService.canReadRoomMessage(this.user!.id, data.body.id)) return;
+		if (this.connection.token && data.type === 'message' && data.body.encryptionVersion === 1) return;
 		this.send(data.type, data.body);
 	}
 
 	@bindThis
-	public onMessage(type: string, body: any) {
+	public async onMessage(type: string, body: any) {
 		switch (type) {
 			case 'read':
-				if (this.roomId) {
-					this.chatService.readRoomChatMessage(this.user!.id, this.roomId);
+				if (this.roomId && !this.connection.token) {
+					const room = await this.chatRoomsRepository.findOneBy({ id: this.roomId });
+					if (!room || room.terminatedAt || !await this.chatService.isRoomMember(room, this.user!.id)) return;
+					await this.chatService.readRoomChatMessage(this.user!.id, this.roomId);
 				}
 				break;
 		}

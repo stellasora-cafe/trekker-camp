@@ -16,6 +16,9 @@ import type { MiMeta, UserIpsRepository } from '@/models/_.js';
 import { createTemp } from '@/misc/create-temp.js';
 import { bindThis } from '@/decorators.js';
 import { RoleService } from '@/core/RoleService.js';
+import { HeartlinkAgentService } from '@/core/heartlink/HeartlinkAgentService.js';
+import { isAgent } from '@/core/heartlink/agent-access.js';
+import { check } from '@/core/heartlink/protocol.js';
 import { TelemetryService } from '@/core/telemetry/TelemetryService.js';
 import type { Config } from '@/config.js';
 import { ApiError, federationDisabled } from './error.js';
@@ -97,6 +100,7 @@ export class ApiCallService implements OnApplicationShutdown {
 		private roleService: RoleService,
 		private apiLoggerService: ApiLoggerService,
 		private telemetryService: TelemetryService,
+		private agents: HeartlinkAgentService,
 	) {
 		this.logger = this.apiLoggerService.logger;
 		this.userIpHistories = new Map<MiUser['id'], Set<string>>();
@@ -154,6 +158,11 @@ export class ApiCallService implements OnApplicationShutdown {
 			throw err;
 		} else {
 			const errId = randomUUID();
+			if (ep.name === 'users/report-abuse' || ep.name.startsWith('admin/heartlink/') || ep.name.startsWith('heartlink/') || ep.name.startsWith('chat/messages/') || ep.name.startsWith('chat/rooms/')) {
+				this.logger.write({ level: 'error', eventName: 'api.endpoint.failed', message: 'Heartlink request failed.',
+					attributes: { 'api.endpoint': ep.name, 'error.id': errId, 'error.type': err.name } });
+				throw new ApiError(null, { e: { id: errId } });
+			}
 			this.logger.write({
 				level: 'error',
 				eventName: 'api.endpoint.failed',
@@ -196,6 +205,7 @@ export class ApiCallService implements OnApplicationShutdown {
 		request: FastifyRequest<{ Body: Record<string, unknown> | undefined, Querystring: Record<string, unknown> }>,
 		reply: FastifyReply,
 	): Promise<void> {
+		if (endpoint.name.startsWith('heartlink/') || endpoint.name.startsWith('admin/heartlink/') || endpoint.name === 'users/report-abuse') reply.header('Cache-Control', 'no-store');
 		const body = request.method === 'GET'
 			? request.query
 			: request.body;
@@ -213,6 +223,10 @@ export class ApiCallService implements OnApplicationShutdown {
 			delete request.headers['x-camp-session-id'];
 			if (sessionId) request.headers['x-camp-session-id'] = sessionId;
 			const call = this.call(endpoint, user, app, body, null, request).then((res) => {
+				if (endpoint.name === 'heartlink/files/download') {
+					reply.type('application/octet-stream').send(Buffer.from(res, 'base64url'));
+					return;
+				}
 				if (request.method === 'GET' && endpoint.meta.cacheSec && !token && !user) {
 					reply.header('Cache-Control', `public, max-age=${endpoint.meta.cacheSec}`);
 				}
@@ -371,7 +385,15 @@ export class ApiCallService implements OnApplicationShutdown {
 			throw new ApiError(federationDisabled);
 		}
 
-		if (ep.meta.secure && !isSecure) {
+		const delegated = isAgent(token);
+		if (delegated) {
+			check(user && !user.isSuspended, 'scope');
+			if (ep.name === 'heartlink/agents/challenge' || ep.name === 'heartlink/agents/token-refresh') {
+				check(token!.id === data?.tokenBindingId, 'scope');
+			} else await this.agents.authorize(token!, request.method, ep.name, data ?? {});
+		}
+
+		if (ep.meta.secure && !isSecure && !delegated) {
 			throw new ApiError(accessDenied);
 		}
 
@@ -473,7 +495,7 @@ export class ApiCallService implements OnApplicationShutdown {
 			}
 		}
 
-		if (token && ((ep.meta.kind && !token.permission.some(p => p === ep.meta.kind))
+		if (token && !delegated && ((ep.meta.kind && !token.permission.some(p => p === ep.meta.kind))
 			|| (!ep.meta.kind && (ep.meta.requireCredential || ep.meta.requireModerator || ep.meta.requireAdmin)))) {
 			throw new ApiError({
 				message: 'Your app does not have the necessary permissions to use this endpoint.',

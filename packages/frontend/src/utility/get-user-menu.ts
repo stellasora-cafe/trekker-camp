@@ -398,6 +398,16 @@ export function getUserMenu(user: Misskey.entities.UserDetailed, router: Router 
 				icon: 'ti ti-messages',
 				text: i18n.ts._chat.chatWithThisUser,
 				to: `/chat/user/${user.id}`,
+			}, {
+				icon: 'ti ti-shield-check',
+				text: i18n.ts._heartlink.verifyContact,
+				action: async () => {
+					const { dispose } = await os.popupAsyncWithDialog(import('@/components/HeartlinkContactVerifyModal.vue').then(x => x.default), {
+						peer: user,
+					}, {
+						closed: () => dispose(),
+					});
+				},
 			});
 		}
 

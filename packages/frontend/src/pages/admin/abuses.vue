@@ -19,6 +19,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<MkSelect v-model="state" :items="stateDef" style="margin: 0; flex: 1;">
 					<template #label>{{ i18n.ts.state }}</template>
 				</MkSelect>
+				<MkSelect v-model="category" :items="categoryDef" style="margin: 0; flex: 1;">
+					<template #label>{{ i18n.ts._heartlink.adminCaseTitle }}</template>
+				</MkSelect>
 			</div>
 
 			<!-- TODO
@@ -34,7 +37,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 			<MkPagination v-slot="{items}" :paginator="paginator">
 				<div class="_gaps">
-					<XAbuseReport v-for="report in items" :key="report.id" :report="report" @resolved="resolved"/>
+					<XAbuseReport v-for="report in filterReports(items)" :key="report.id" :report="report" @resolved="resolved"/>
 				</div>
 			</MkPagination>
 		</div>
@@ -44,6 +47,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { computed, ref, markRaw } from 'vue';
+import * as Misskey from 'misskey-js';
 import MkSelect from '@/components/MkSelect.vue';
 import MkPagination from '@/components/MkPagination.vue';
 import XAbuseReport from '@/components/MkAbuseReport.vue';
@@ -90,12 +94,35 @@ const {
 const searchUsername = ref('');
 const searchHost = ref('');
 
+const {
+	model: category,
+	def: categoryDef,
+} = useMkSelect({
+	items: [
+		{ label: i18n.ts._heartlink.adminFilterAll, value: 'all' },
+		{ label: i18n.ts._heartlink.adminFilterHeartlink, value: 'heartlink' },
+		{ label: i18n.ts._heartlink.adminFilterLegacy, value: 'legacy' },
+	],
+	initialValue: 'all',
+});
+
+function filterReports(items: Misskey.entities.AdminAbuseUserReportsResponse) {
+	if (category.value === 'heartlink') {
+		return items.filter(item => Boolean((item as typeof item & { heartlink?: boolean }).heartlink));
+	}
+	if (category.value === 'legacy') {
+		return items.filter(item => !(item as typeof item & { heartlink?: boolean }).heartlink);
+	}
+	return items;
+}
+
 const paginator = markRaw(new Paginator('admin/abuse-user-reports', {
 	limit: 10,
 	computedParams: computed(() => ({
 		state: state.value,
 		reporterOrigin: reporterOrigin.value,
 		targetUserOrigin: targetUserOrigin.value,
+		...(category.value === 'heartlink' ? { heartlinkOnly: true } : {}),
 	})),
 }));
 

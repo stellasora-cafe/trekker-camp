@@ -23,6 +23,7 @@ import { RecipientMethod } from '@/models/AbuseReportNotificationRecipient.js';
 import { ModerationLogService } from '@/core/ModerationLogService.js';
 import { SystemWebhookService } from '@/core/SystemWebhookService.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
+import { HeartlinkAbuseCase, HeartlinkAbuseAppeal } from '@/models/_.js';
 import { IdService } from './IdService.js';
 
 @Injectable()
@@ -55,12 +56,20 @@ export class AbuseReportNotificationService implements OnApplicationShutdown {
 	 * @see RoleService.getModeratorIds
 	 * @see GlobalEventService.publishAdminStream
 	 */
+	private async cases(reports: MiAbuseUserReport[]) {
+		const manager = this.abuseReportNotificationRecipientRepository.manager;
+		const cases = await manager.findBy(HeartlinkAbuseCase, { compatibilityId: In(reports.map(r => r.id)) });
+		const appeals = await manager.findBy(HeartlinkAbuseAppeal, { reportId: In(cases.map(c => c.reportId)) });
+		return new Map(cases.map(c => [c.compatibilityId!, appeals.find(a => a.reportId === c.reportId)]));
+	}
+
 	@bindThis
 	public async notifyAdminStream(abuseReports: MiAbuseUserReport[]) {
 		if (abuseReports.length <= 0) {
 			return;
 		}
 
+		const cases = await this.cases(abuseReports);
 		const moderatorIds = await this.roleService.getModeratorIds({
 			includeAdmins: true,
 			excludeExpire: true,
@@ -68,6 +77,11 @@ export class AbuseReportNotificationService implements OnApplicationShutdown {
 
 		for (const moderatorId of moderatorIds) {
 			for (const abuseReport of abuseReports) {
+				if (cases.has(abuseReport.id)) {
+					const a = cases.get(abuseReport.id);
+					if (a) this.globalEventService.publishAdminStream(moderatorId, 'heartlinkAbuseReport', { reportId: a.reportId, state: a.state, version: a.version });
+					continue;
+				}
 				this.globalEventService.publishAdminStream(
 					moderatorId,
 					'newAbuseUserReport',
@@ -110,6 +124,7 @@ export class AbuseReportNotificationService implements OnApplicationShutdown {
 			return;
 		}
 
+		const cases = await this.cases(abuseReports);
 		for (const mailAddress of recipientEMailAddresses) {
 			await Promise.all(
 				abuseReports.map(it => {
@@ -117,8 +132,8 @@ export class AbuseReportNotificationService implements OnApplicationShutdown {
 					return this.emailService.sendEmail(
 						mailAddress,
 						'New Abuse Report',
-						sanitizeHtml(it.comment),
-						sanitizeHtml(it.comment),
+						cases.has(it.id) ? 'abuseReport' : sanitizeHtml(it.comment),
+						cases.has(it.id) ? 'abuseReport' : sanitizeHtml(it.comment),
 					);
 				}),
 			);
@@ -140,18 +155,20 @@ export class AbuseReportNotificationService implements OnApplicationShutdown {
 			return;
 		}
 
+		const cases = await this.cases(abuseReports);
+		const legacy = abuseReports.filter(it => !cases.has(it.id));
 		const usersMap = await this.userEntityService.packMany(
 			[
 				...new Set([
-					...abuseReports.map(it => it.reporter ?? it.reporterId),
-					...abuseReports.map(it => it.targetUser ?? it.targetUserId),
-					...abuseReports.map(it => it.assignee ?? it.assigneeId),
+					...legacy.map(it => it.reporter ?? it.reporterId),
+					...legacy.map(it => it.targetUser ?? it.targetUserId),
+					...legacy.map(it => it.assignee ?? it.assigneeId),
 				].filter(x => x != null)),
 			],
 			null,
 			{ schema: 'UserLite' },
 		).then(it => new Map(it.map(it => [it.id, it])));
-		const convertedReports = abuseReports.map(it => {
+		const convertedReports = legacy.map(it => {
 			return {
 				...it,
 				reporter: usersMap.get(it.reporterId) ?? null,
@@ -166,7 +183,7 @@ export class AbuseReportNotificationService implements OnApplicationShutdown {
 			.map(it => it.systemWebhookId)
 			.filter(x => x != null);
 		return Promise.all(
-			convertedReports.map(it => {
+			[...convertedReports, ...Array.from(cases, () => ({ type }))].map(it => {
 				return this.systemWebhookService.enqueueSystemWebhook(
 					type,
 					it,

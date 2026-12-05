@@ -41,6 +41,7 @@ const props = defineProps<{
 	name?: string;
 	icon?: string;
 	permission?: string; // コンマ区切り
+	heartlinkDelegation?: string;
 }>();
 
 const _permissions = computed(() => {
@@ -50,12 +51,14 @@ const _permissions = computed(() => {
 const authRoot = useTemplateRef('authRoot');
 
 async function onAccept(token: string) {
+	const parsedDelegation = props.heartlinkDelegation ? JSON.parse(props.heartlinkDelegation) as Record<string, unknown> : undefined;
 	await misskeyApi('miauth/gen-token', {
 		session: props.session,
 		name: props.name,
 		iconUrl: props.icon,
 		permission: _permissions.value,
-	}, token).then(() => {
+		...(parsedDelegation ? { heartlinkDelegation: parsedDelegation } : {}),
+	} as Misskey.Endpoints['miauth/gen-token']['req'], token).then(() => {
 		if (props.callback && props.callback !== '') {
 			const cbUrl = new URL(props.callback);
 			if (['javascript:', 'file:', 'data:', 'mailto:', 'tel:', 'vbscript:'].includes(cbUrl.protocol)) throw new Error('invalid url');

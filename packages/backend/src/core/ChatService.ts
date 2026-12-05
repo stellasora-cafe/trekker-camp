@@ -5,9 +5,11 @@
 
 import { Inject, Injectable } from '@nestjs/common';
 import * as Redis from 'ioredis';
-import { Brackets } from 'typeorm';
+import { Brackets, IsNull } from 'typeorm';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
+import { ApiError } from '@/server/api/error.js';
+import { check, errors } from '@/core/heartlink/protocol.js';
 import { QueueService } from '@/core/QueueService.js';
 import { IdService } from '@/core/IdService.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
@@ -16,39 +18,21 @@ import { ChatEntityService } from '@/core/entities/ChatEntityService.js';
 import { ApRendererService } from '@/core/activitypub/ApRendererService.js';
 import { PushNotificationService } from '@/core/PushNotificationService.js';
 import { bindThis } from '@/decorators.js';
-import type { ChatApprovalsRepository, ChatMessagesRepository, ChatRoomInvitationsRepository, ChatRoomMembershipsRepository, ChatRoomsRepository, MiChatMessage, MiChatRoom, MiChatRoomMembership, MiDriveFile, MiUser, MutingsRepository, UsersRepository } from '@/models/_.js';
+import type { ChatApprovalsRepository, ChatMessagesRepository, ChatRoomInvitationsRepository, ChatRoomMembershipsRepository, ChatRoomsRepository, MiChatMessage, MiUser, MutingsRepository, UsersRepository } from '@/models/_.js';
 import { UserBlockingService } from '@/core/UserBlockingService.js';
 import { QueryService } from '@/core/QueryService.js';
 import { RoleService } from '@/core/RoleService.js';
 import { UserFollowingService } from '@/core/UserFollowingService.js';
+import { MiChatRoom } from '@/models/ChatRoom.js';
+import { MiChatRoomMembership } from '@/models/ChatRoomMembership.js';
 import { MiChatRoomInvitation } from '@/models/ChatRoomInvitation.js';
-import { Packed } from '@/misc/json-schema.js';
 import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
-import { CustomEmojiService } from '@/core/CustomEmojiService.js';
-import { emojiRegex } from '@/misc/emoji-regex.js';
 import { NotificationService } from '@/core/NotificationService.js';
 import { ModerationLogService } from '@/core/ModerationLogService.js';
 
-export class ChatMessageAccessError extends Error {}
+import { visibleRoomMessage } from './heartlink/room-access.js';
 
-const MAX_ROOM_MEMBERS = 50;
-const MAX_REACTIONS_PER_MESSAGE = 100;
-const isCustomEmojiRegexp = /^:([\w+-]+)(?:@\.)?:$/;
-
-// TODO: ReactionServiceのやつと共通化
-function normalizeEmojiString(x: string) {
-	const match = emojiRegex.exec(x);
-	if (match) {
-		// 合字を含む1つの絵文字
-		const unicode = match[0];
-
-		// 異体字セレクタ除去
-		return unicode.match('\u200d') ? unicode : unicode.replace(/\ufe0f/g, '');
-	} else {
-		throw new Error('invalid emoji');
-	}
-}
-
+export const MAX_ROOM_MEMBERS = 50;
 @Injectable()
 export class ChatService {
 	constructor(
@@ -91,7 +75,6 @@ export class ChatService {
 		private queryService: QueryService,
 		private roleService: RoleService,
 		private userFollowingService: UserFollowingService,
-		private customEmojiService: CustomEmojiService,
 		private moderationLogService: ModerationLogService,
 	) {
 	}
@@ -131,13 +114,11 @@ export class ChatService {
 	}
 
 	@bindThis
-	public async createMessageToUser(fromUser: { id: MiUser['id']; host: MiUser['host']; }, toUser: MiUser, params: {
-		text?: string | null;
-		file?: MiDriveFile | null;
-		uri?: string | null;
-	}): Promise<Packed<'ChatMessageLiteFor1on1'>> {
+	public async checkDmPermission(fromUser: { id: string }, toUser: MiUser) {
+		await this.checkChatAvailability(fromUser.id, 'write');
+		if (toUser.host !== null) throw new ApiError(errors.denied);
 		if (fromUser.id === toUser.id) {
-			throw new Error('yourself');
+			throw new ApiError(errors.denied);
 		}
 
 		const approvals = await this.chatApprovalsRepository.createQueryBuilder('approval')
@@ -153,162 +134,71 @@ export class ChatService {
 			.getMany();
 
 		const otherApprovedMe = approvals.some(approval => approval.userId === toUser.id);
-		const iApprovedOther = approvals.some(approval => approval.userId === fromUser.id);
 
 		if (!otherApprovedMe) {
 			if (toUser.chatScope === 'none') {
-				throw new Error('recipient is cannot chat (none)');
+				throw new ApiError(errors.denied);
 			} else if (toUser.chatScope === 'followers') {
 				const isFollower = await this.userFollowingService.isFollowing(fromUser.id, toUser.id);
 				if (!isFollower) {
-					throw new Error('recipient is cannot chat (followers)');
+					throw new ApiError(errors.denied);
 				}
 			} else if (toUser.chatScope === 'following') {
 				const isFollowing = await this.userFollowingService.isFollowing(toUser.id, fromUser.id);
 				if (!isFollowing) {
-					throw new Error('recipient is cannot chat (following)');
+					throw new ApiError(errors.denied);
 				}
 			} else if (toUser.chatScope === 'mutual') {
 				const isMutual = await this.userFollowingService.isMutual(fromUser.id, toUser.id);
 				if (!isMutual) {
-					throw new Error('recipient is cannot chat (mutual)');
+					throw new ApiError(errors.denied);
 				}
 			}
 		}
 
 		if (!(await this.getChatAvailability(toUser.id)).write) {
-			throw new Error('recipient is cannot chat (policy)');
+			throw new ApiError(errors.denied);
 		}
 
 		const blocked = await this.userBlockingService.checkBlocked(toUser.id, fromUser.id);
 		if (blocked) {
-			throw new Error('blocked');
+			throw new ApiError(errors.denied);
 		}
-
-		const message = {
-			id: this.idService.gen(),
-			fromUserId: fromUser.id,
-			toUserId: toUser.id,
-			text: params.text ? params.text.trim() : null,
-			fileId: params.file ? params.file.id : null,
-			reads: [],
-			uri: params.uri ?? null,
-		} satisfies Partial<MiChatMessage>;
-
-		const inserted = await this.chatMessagesRepository.insertOne(message);
-
-		// 相手を許可しておく
-		if (!iApprovedOther) {
-			this.chatApprovalsRepository.insertOne({
-				id: this.idService.gen(),
-				userId: fromUser.id,
-				otherId: toUser.id,
-			});
-		}
-
-		const packedMessage = await this.chatEntityService.packMessageLiteFor1on1(inserted);
-
-		if (this.userEntityService.isLocalUser(toUser)) {
-			const redisPipeline = this.redisClient.pipeline();
-			redisPipeline.set(`newUserChatMessageExists:${toUser.id}:${fromUser.id}`, message.id);
-			redisPipeline.sadd(`newChatMessagesExists:${toUser.id}`, `user:${fromUser.id}`);
-			redisPipeline.exec();
-		}
-
-		if (this.userEntityService.isLocalUser(fromUser)) {
-			// 自分のストリーム
-			this.globalEventService.publishChatUserStream(fromUser.id, toUser.id, 'message', packedMessage);
-		}
-
-		if (this.userEntityService.isLocalUser(toUser)) {
-			// 相手のストリーム
-			this.globalEventService.publishChatUserStream(toUser.id, fromUser.id, 'message', packedMessage);
-		}
-
-		// 3秒経っても既読にならなかったらイベント発行
-		if (this.userEntityService.isLocalUser(toUser)) {
-			setTimeout(async () => {
-				const marker = await this.redisClient.get(`newUserChatMessageExists:${toUser.id}:${fromUser.id}`);
-
-				if (marker == null) return; // 既読
-
-				const packedMessageForTo = await this.chatEntityService.packMessageDetailed(inserted, toUser);
-				this.globalEventService.publishMainStream(toUser.id, 'newChatMessage', packedMessageForTo);
-				this.pushNotificationService.pushNotification(toUser.id, 'newChatMessage', packedMessageForTo);
-			}, 3000);
-		}
-
-		return packedMessage;
 	}
 
 	@bindThis
-	public async createMessageToRoom(fromUser: { id: MiUser['id']; host: MiUser['host']; }, toRoom: MiChatRoom, params: {
-		text?: string | null;
-		file?: MiDriveFile | null;
-		uri?: string | null;
-	}): Promise<Packed<'ChatMessageLiteForRoom'>> {
-		const memberships = (await this.chatRoomMembershipsRepository.findBy({ roomId: toRoom.id })).map(m => ({
-			userId: m.userId,
-			isMuted: m.isMuted,
-		})).concat({ // ownerはmembershipレコードを作らないため
-			userId: toRoom.ownerId,
-			isMuted: false,
-		});
-
-		if (!memberships.some(member => member.userId === fromUser.id)) {
-			throw new Error('you are not a member of the room');
+	public async publishEncryptedRoom(message: MiChatMessage) {
+		const room = await this.chatRoomsRepository.findOneBy({ id: message.toRoomId! });
+		if (!room || room.terminatedAt) return;
+		const packed = await this.chatEntityService.packMessageLiteForRoom(message);
+		this.globalEventService.publishChatRoomStream(room.id, 'message', packed);
+		if (message.kind !== 'message') return;
+		const members = await this.chatRoomMembershipsRepository.findBy({ roomId: room.id });
+		for (const member of [...members, { userId: room.ownerId, historyFloor: 1, isMuted: false }]) {
+			if (member.userId === message.fromUserId || member.historyFloor > message.epoch!) continue;
+			await this.redisClient.pipeline().set(`newRoomChatMessageExists:${member.userId}:${room.id}`, message.id)
+				.sadd(`newChatMessagesExists:${member.userId}`, `room:${room.id}`).exec();
+			const detailed = await this.chatEntityService.packMessageDetailed(message, { id: member.userId });
+			this.globalEventService.publishMainStream(member.userId, 'newChatMessage', detailed);
+			if (!member.isMuted) await this.pushNotificationService.pushNotification(member.userId, 'heartlinkWake', undefined);
 		}
+	}
 
-		const membershipsOtherThanMe = memberships.filter(member => member.userId !== fromUser.id);
-
-		const message = {
-			id: this.idService.gen(),
-			fromUserId: fromUser.id,
-			toRoomId: toRoom.id,
-			text: params.text ? params.text.trim() : null,
-			fileId: params.file ? params.file.id : null,
-			reads: [],
-			uri: params.uri ?? null,
-		} satisfies Partial<MiChatMessage>;
-
-		const inserted = await this.chatMessagesRepository.insertOne(message);
-
-		const packedMessage = await this.chatEntityService.packMessageLiteForRoom(inserted);
-
-		this.globalEventService.publishChatRoomStream(toRoom.id, 'message', packedMessage);
-
-		const redisPipeline = this.redisClient.pipeline();
-		for (const membership of membershipsOtherThanMe) {
-			if (membership.isMuted) continue;
-
-			redisPipeline.set(`newRoomChatMessageExists:${membership.userId}:${toRoom.id}`, message.id);
-			redisPipeline.sadd(`newChatMessagesExists:${membership.userId}`, `room:${toRoom.id}`);
-		}
-		redisPipeline.exec();
-
-		// 3秒経っても既読にならなかったらイベント発行
-		setTimeout(async () => {
-			const redisPipeline = this.redisClient.pipeline();
-			for (const membership of membershipsOtherThanMe) {
-				redisPipeline.get(`newRoomChatMessageExists:${membership.userId}:${toRoom.id}`);
-			}
-			const markers = await redisPipeline.exec();
-			if (markers == null) throw new Error('redis error');
-
-			if (markers.every(marker => marker[1] == null)) return;
-
-			const packedMessageForTo = await this.chatEntityService.packMessageDetailed(inserted);
-
-			for (let i = 0; i < membershipsOtherThanMe.length; i++) {
-				const marker = markers[i][1];
-				if (marker == null) continue;
-
-				this.globalEventService.publishMainStream(membershipsOtherThanMe[i].userId, 'newChatMessage', packedMessageForTo);
-				this.pushNotificationService.pushNotification(membershipsOtherThanMe[i].userId, 'newChatMessage', packedMessageForTo);
-			}
-		}, 3000);
-
-		return packedMessage;
+	@bindThis
+	public async publishEncryptedDm(inserted: MiChatMessage) {
+		const fromUser = { id: inserted.fromUserId };
+		const toUser = { id: inserted.toUserId! };
+		const packedMessage = await this.chatEntityService.packMessageLiteFor1on1(inserted);
+		this.globalEventService.publishChatUserStream(fromUser.id, toUser.id, 'message', packedMessage);
+		this.globalEventService.publishChatUserStream(toUser.id, fromUser.id, 'message', packedMessage);
+		if (inserted.kind !== 'message') return;
+		await this.redisClient.pipeline()
+			.set(`newUserChatMessageExists:${toUser.id}:${fromUser.id}`, inserted.id)
+			.sadd(`newChatMessagesExists:${toUser.id}`, `user:${fromUser.id}`)
+			.exec();
+		const detailed = await this.chatEntityService.packMessageDetailed(inserted, toUser);
+		this.globalEventService.publishMainStream(toUser.id, 'newChatMessage', detailed);
+		await this.pushNotificationService.pushNotification(toUser.id, 'heartlinkWake', undefined);
 	}
 
 	@bindThis
@@ -355,6 +245,8 @@ export class ChatService {
 
 	@bindThis
 	public async hasPermissionToViewRoomTimeline(meId: MiUser['id'], room: MiChatRoom) {
+		if (room.terminatedAt) return false;
+		if (room.protocolVersion === 1) return this.isRoomMember(room, meId);
 		if (await this.isRoomMember(room, meId)) {
 			return true;
 		} else {
@@ -368,7 +260,14 @@ export class ChatService {
 	}
 
 	@bindThis
+	public async canReadRoomMessage(viewer: string, messageId: string) {
+		return this.chatMessagesRepository.createQueryBuilder('message').where('message.id = :messageId', { messageId })
+			.andWhere(visibleRoomMessage, { viewer }).getExists();
+	}
+
+	@bindThis
 	public async deleteMessage(message: MiChatMessage) {
+		if (message.encryptionVersion !== 0) throw new ApiError(errors.upgrade);
 		await this.chatMessagesRepository.delete(message.id);
 
 		if (message.toUserId) {
@@ -390,7 +289,7 @@ export class ChatService {
 	}
 
 	@bindThis
-	public async userTimeline(meId: MiUser['id'], otherId: MiUser['id'], limit: number, sinceId?: MiChatMessage['id'] | null, untilId?: MiChatMessage['id'] | null) {
+	public async userTimeline(meId: MiUser['id'], otherId: MiUser['id'], limit: number, sinceId?: MiChatMessage['id'] | null, untilId?: MiChatMessage['id'] | null, legacyOnly = false) {
 		const query = this.queryService.makePaginationQuery(this.chatMessagesRepository.createQueryBuilder('message'), sinceId, untilId)
 			.andWhere(new Brackets(qb => {
 				qb
@@ -408,15 +307,18 @@ export class ChatService {
 			.setParameter('meId', meId)
 			.setParameter('otherId', otherId);
 
+		if (legacyOnly) query.andWhere('message.encryptionVersion = 0');
 		const messages = await query.take(limit).getMany();
 
 		return messages;
 	}
 
 	@bindThis
-	public async roomTimeline(roomId: MiChatRoom['id'], limit: number, sinceId?: MiChatMessage['id'] | null, untilId?: MiChatMessage['id'] | null) {
+	public async roomTimeline(viewer: string, roomId: MiChatRoom['id'], limit: number, sinceId?: MiChatMessage['id'] | null, untilId?: MiChatMessage['id'] | null, legacyOnly = false) {
 		const query = this.queryService.makePaginationQuery(this.chatMessagesRepository.createQueryBuilder('message'), sinceId, untilId)
 			.andWhere('message.toRoomId = :roomId', { roomId })
+			.andWhere(visibleRoomMessage, { viewer })
+			.andWhere(legacyOnly ? 'message.encryptionVersion = 0' : 'TRUE')
 			.leftJoinAndSelect('message.file', 'file')
 			.leftJoinAndSelect('message.fromUser', 'fromUser');
 
@@ -426,7 +328,7 @@ export class ChatService {
 	}
 
 	@bindThis
-	public async userHistory(meId: MiUser['id'], limit: number): Promise<MiChatMessage[]> {
+	public async userHistory(meId: MiUser['id'], limit: number, legacyOnly = false): Promise<MiChatMessage[]> {
 		const history: MiChatMessage[] = [];
 
 		const mutingQuery = this.mutingsRepository.createQueryBuilder('muting')
@@ -444,9 +346,11 @@ export class ChatService {
 						.orWhere('message.toUserId = :meId', { meId: meId });
 				}))
 				.andWhere('message.toRoomId IS NULL')
+				.andWhere("(message.encryptionVersion = 0 OR (message.kind = 'message' AND message.wire IS NOT NULL))")
 				.andWhere(`message.fromUserId NOT IN (${ mutingQuery.getQuery() })`)
 				.andWhere(`message.toUserId NOT IN (${ mutingQuery.getQuery() })`);
 
+			if (legacyOnly) query.andWhere('message.encryptionVersion = 0');
 			if (found.length > 0) {
 				query.andWhere('message.fromUserId NOT IN (:...found)', { found: found });
 				query.andWhere('message.toUserId NOT IN (:...found)', { found: found });
@@ -467,7 +371,7 @@ export class ChatService {
 	}
 
 	@bindThis
-	public async roomHistory(meId: MiUser['id'], limit: number): Promise<MiChatMessage[]> {
+	public async roomHistory(meId: MiUser['id'], limit: number, legacyOnly = false): Promise<MiChatMessage[]> {
 		// TODO: 一回のクエリにまとめられるかも
 		const [memberRoomIds, ownedRoomIds] = await Promise.all([
 			this.chatRoomMembershipsRepository.findBy({
@@ -491,7 +395,10 @@ export class ChatService {
 
 			const query = this.chatMessagesRepository.createQueryBuilder('message')
 				.orderBy('message.id', 'DESC')
-				.where('message.toRoomId IN (:...roomIds)', { roomIds });
+				.where('message.toRoomId IN (:...roomIds)', { roomIds })
+				.andWhere(visibleRoomMessage, { viewer: meId })
+				.andWhere(legacyOnly ? 'message.encryptionVersion = 0' : 'TRUE')
+				.andWhere("(message.encryptionVersion = 0 OR (message.kind = 'message' AND message.wire IS NOT NULL))");
 
 			if (found.length > 0) {
 				query.andWhere('message.toRoomId NOT IN (:...found)', { found: found });
@@ -576,10 +483,12 @@ export class ChatService {
 
 	@bindThis
 	public async hasPermissionToViewRoomInfo(meId: MiUser['id'], room: MiChatRoom) {
-		if (room.ownerId === meId) {
+		if (room.ownerId === meId && !room.terminatedAt) {
 			return true;
 		}
 
+		if (room.terminatedAt) return false;
+		if (room.protocolVersion === 1) return this.isRoomMember(room, meId);
 		if (await this.isRoomMember(room, meId)) {
 			return true;
 		}
@@ -625,7 +534,8 @@ export class ChatService {
 		}
 		await redisPipeline.exec();
 
-		await this.chatRoomsRepository.delete(room.id);
+		const deleted = await this.chatRoomsRepository.delete({ id: room.id, protocolVersion: 0 });
+		check(deleted.affected === 1, 'conflict');
 
 		if (deleter) {
 			const deleterIsModerator = await this.roleService.isModerator(deleter);
@@ -641,13 +551,13 @@ export class ChatService {
 
 	@bindThis
 	public async findMyRoomById(ownerId: MiUser['id'], roomId: MiChatRoom['id']) {
-		return this.chatRoomsRepository.findOneBy({ id: roomId, ownerId: ownerId });
+		return this.chatRoomsRepository.findOneBy({ id: roomId, ownerId: ownerId, terminatedAt: IsNull() });
 	}
 
 	@bindThis
 	public async findRoomById(roomId: MiChatRoom['id']) {
 		return this.chatRoomsRepository.findOne({
-			where: { id: roomId },
+			where: { id: roomId, terminatedAt: IsNull() },
 			relations: { owner: true },
 		});
 	}
@@ -660,9 +570,28 @@ export class ChatService {
 	}
 
 	@bindThis
+	public async checkRoomInvitationBlocks(inviterId: string, inviteeId: string) {
+		const [blocked, blocking] = await Promise.all([
+			this.userBlockingService.checkBlocked(inviteeId, inviterId),
+			this.userBlockingService.checkBlocked(inviterId, inviteeId),
+		]);
+		if (blocked) {
+			throw new Error('blocked');
+		}
+		if (blocking) {
+			throw new Error('blocking');
+		}
+	}
+
+	@bindThis
+	public notifyRoomInvitation(inviterId: string, invitation: MiChatRoomInvitation) {
+		this.notificationService.createNotification(invitation.userId, 'chatRoomInvitationReceived', { invitationId: invitation.id }, inviterId);
+	}
+
+	@bindThis
 	public async createRoomInvitation(inviterId: MiUser['id'], roomId: MiChatRoom['id'], inviteeId: MiUser['id']) {
 		if (inviterId === inviteeId) {
-			throw new Error('yourself');
+			throw new ApiError(errors.denied);
 		}
 
 		const room = await this.chatRoomsRepository.findOneByOrFail({ id: roomId, ownerId: inviterId });
@@ -681,16 +610,7 @@ export class ChatService {
 			throw new Error('room is full');
 		}
 
-		const [blocked, blocking] = await Promise.all([
-			this.userBlockingService.checkBlocked(inviteeId, inviterId),
-			this.userBlockingService.checkBlocked(inviterId, inviteeId),
-		]);
-		if (blocked) {
-			throw new Error('blocked');
-		}
-		if (blocking) {
-			throw new Error('blocking');
-		}
+		await this.checkRoomInvitationBlocks(inviterId, inviteeId);
 
 		const invitation = {
 			id: this.idService.gen(),
@@ -700,9 +620,7 @@ export class ChatService {
 
 		const created = await this.chatRoomInvitationsRepository.insertOne(invitation);
 
-		this.notificationService.createNotification(inviteeId, 'chatRoomInvitationReceived', {
-			invitationId: invitation.id,
-		}, inviterId);
+		this.notifyRoomInvitation(inviterId, created);
 
 		return created;
 	}
@@ -720,7 +638,7 @@ export class ChatService {
 	@bindThis
 	public async getOwnedRoomsWithPagination(ownerId: MiUser['id'], limit: number, sinceId?: MiChatRoom['id'] | null, untilId?: MiChatRoom['id'] | null) {
 		const query = this.queryService.makePaginationQuery(this.chatRoomsRepository.createQueryBuilder('room'), sinceId, untilId)
-			.andWhere('room.ownerId = :ownerId', { ownerId });
+			.andWhere('room.ownerId = :ownerId AND room.terminatedAt IS NULL', { ownerId });
 
 		const rooms = await query.take(limit).getMany();
 
@@ -731,7 +649,7 @@ export class ChatService {
 	public async getReceivedRoomInvitationsWithPagination(userId: MiUser['id'], limit: number, sinceId?: MiChatRoomInvitation['id'] | null, untilId?: MiChatRoomInvitation['id'] | null) {
 		const query = this.queryService.makePaginationQuery(this.chatRoomInvitationsRepository.createQueryBuilder('invitation'), sinceId, untilId)
 			.andWhere('invitation.userId = :userId', { userId })
-			.andWhere('invitation.ignored = FALSE');
+			.andWhere('invitation.ignored = FALSE AND invitation.consumedAt IS NULL AND (invitation.expiresAt IS NULL OR invitation.expiresAt > CURRENT_TIMESTAMP)');
 
 		const invitations = await query.take(limit).getMany();
 
@@ -740,34 +658,36 @@ export class ChatService {
 
 	@bindThis
 	public async joinToRoom(userId: MiUser['id'], roomId: MiChatRoom['id']) {
-		const invitation = await this.chatRoomInvitationsRepository.findOneByOrFail({ roomId, userId });
+		await this.chatRoomsRepository.manager.transaction(async tx => {
+			const room = await tx.findOne(MiChatRoom, { where: { id: roomId }, lock: { mode: 'pessimistic_write' } });
+			check(room?.protocolVersion === 0, 'conflict');
+			const invitation = await tx.findOneByOrFail(MiChatRoomInvitation, { roomId, userId, ignored: false });
+			const membershipsCount = await tx.countBy(MiChatRoomMembership, { roomId });
+			check(membershipsCount < MAX_ROOM_MEMBERS, 'conflict');
 
-		const membershipsCount = await this.chatRoomMembershipsRepository.countBy({ roomId });
-		if (membershipsCount >= MAX_ROOM_MEMBERS) {
-			throw new Error('room is full');
-		}
+			const membership = {
+				id: this.idService.gen(),
+				roomId: roomId,
+				userId: userId,
+			} satisfies Partial<MiChatRoomMembership>;
 
-		const membership = {
-			id: this.idService.gen(),
-			roomId: roomId,
-			userId: userId,
-		} satisfies Partial<MiChatRoomMembership>;
-
-		// TODO: transaction
-		await this.chatRoomMembershipsRepository.insertOne(membership);
-		await this.chatRoomInvitationsRepository.delete(invitation.id);
+			await tx.insert(MiChatRoomMembership, membership);
+			await tx.delete(MiChatRoomInvitation, invitation.id);
+		});
 	}
 
 	@bindThis
 	public async ignoreRoomInvitation(userId: MiUser['id'], roomId: MiChatRoom['id']) {
-		const invitation = await this.chatRoomInvitationsRepository.findOneByOrFail({ roomId, userId });
-		await this.chatRoomInvitationsRepository.update(invitation.id, { ignored: true });
+		await this.chatRoomInvitationsRepository.update({ roomId, userId, consumedAt: IsNull() }, { ignored: true });
 	}
 
 	@bindThis
 	public async leaveRoom(userId: MiUser['id'], roomId: MiChatRoom['id']) {
-		const membership = await this.chatRoomMembershipsRepository.findOneByOrFail({ roomId, userId });
-		await this.chatRoomMembershipsRepository.delete(membership.id);
+		await this.chatRoomsRepository.manager.transaction(async tx => {
+			const room = await tx.findOne(MiChatRoom, { where: { id: roomId }, lock: { mode: 'pessimistic_write' } });
+			check(room?.protocolVersion === 0, 'conflict');
+			await tx.delete(MiChatRoomMembership, { roomId, userId });
+		});
 
 		// 未読フラグを消す (「既読にする」というわけでもないのでreadメソッドは使わないでおく)
 		const redisPipeline = this.redisClient.pipeline();
@@ -778,8 +698,9 @@ export class ChatService {
 
 	@bindThis
 	public async muteRoom(userId: MiUser['id'], roomId: MiChatRoom['id'], mute: boolean) {
-		const membership = await this.chatRoomMembershipsRepository.findOneByOrFail({ roomId, userId });
-		await this.chatRoomMembershipsRepository.update(membership.id, { isMuted: mute });
+		const result = await this.chatRoomMembershipsRepository.createQueryBuilder().update().set({ isMuted: mute })
+			.where('"roomId" = :roomId AND "userId" = :userId AND EXISTS (SELECT 1 FROM chat_room WHERE id = :roomId AND "terminatedAt" IS NULL)', { roomId, userId }).execute();
+		check(result.affected, 'denied');
 	}
 
 	@bindThis
@@ -789,7 +710,7 @@ export class ChatService {
 	}): Promise<MiChatRoom> {
 		return this.chatRoomsRepository.createQueryBuilder().update()
 			.set(params)
-			.where('id = :id', { id: room.id })
+			.where('id = :id AND "protocolVersion" = 0', { id: room.id })
 			.returning('*')
 			.execute()
 			.then((response) => {
@@ -853,6 +774,7 @@ export class ChatService {
 			q.setParameters(ownedRoomsQuery.getParameters());
 		}
 
+		q.andWhere('message.encryptionVersion = 0').andWhere('(message.toRoomId IS NULL OR ' + visibleRoomMessage + ')', { viewer: meId });
 		q.andWhere('LOWER(message.text) LIKE :q', { q: `%${ sqlLikeEscape(query.toLowerCase()) }%` });
 
 		q.leftJoinAndSelect('message.file', 'file');
@@ -867,130 +789,9 @@ export class ChatService {
 	}
 
 	@bindThis
-	public async react(messageId: MiChatMessage['id'], userId: MiUser['id'], reaction_: string) {
-		let reaction;
-
-		const custom = reaction_.match(isCustomEmojiRegexp);
-
-		if (custom == null) {
-			reaction = normalizeEmojiString(reaction_);
-		} else {
-			const name = custom[1];
-			const emoji = (await this.customEmojiService.localEmojisCache.fetch()).get(name);
-
-			if (emoji == null) {
-				throw new Error('no such emoji');
-			} else {
-				reaction = `:${name}:`;
-			}
-		}
-
-		const message = await this.chatMessagesRepository.findOneBy({ id: messageId });
-		if (message == null) throw new ChatMessageAccessError('no such message');
-
-		if (message.fromUserId === userId) {
-			throw new ChatMessageAccessError('cannot react to own message');
-		}
-
-		if (message.toRoomId === null && message.toUserId !== userId) {
-			throw new ChatMessageAccessError('cannot react to others message');
-		}
-
-		const room = message.toRoomId ? await this.chatRoomsRepository.findOneByOrFail({ id: message.toRoomId }) : null;
-
-		if (room) {
-			if (!(await this.isRoomMember(room, userId))) {
-				throw new ChatMessageAccessError('cannot react to others message');
-			}
-		}
-
-		if (message.reactions.length >= MAX_REACTIONS_PER_MESSAGE) {
-			throw new Error('too many reactions');
-		}
-
-		await this.chatMessagesRepository.createQueryBuilder().update()
-			.set({
-				reactions: () => `array_append("reactions", :pair)`,
-			})
-			.where('id = :id', { id: message.id })
-			.setParameter('pair', `${userId}/${reaction}`)
-			.execute();
-
-		if (room) {
-			this.globalEventService.publishChatRoomStream(room.id, 'react', {
-				messageId: message.id,
-				user: await this.userEntityService.pack(userId),
-				reaction,
-			});
-		} else {
-			this.globalEventService.publishChatUserStream(message.fromUserId, message.toUserId!, 'react', {
-				messageId: message.id,
-				reaction,
-			});
-			this.globalEventService.publishChatUserStream(message.toUserId!, message.fromUserId, 'react', {
-				messageId: message.id,
-				reaction,
-			});
-		}
-	}
-
-	@bindThis
-	public async unreact(messageId: MiChatMessage['id'], userId: MiUser['id'], reaction_: string) {
-		let reaction;
-
-		const custom = reaction_.match(isCustomEmojiRegexp);
-
-		if (custom == null) {
-			reaction = normalizeEmojiString(reaction_);
-		} else { // 削除されたカスタム絵文字のリアクションを削除したいかもしれないので絵文字の存在チェックはする必要なし
-			const name = custom[1];
-			reaction = `:${name}:`;
-		}
-
-		const message = await this.chatMessagesRepository.findOneBy({ id: messageId });
-		if (message == null) throw new ChatMessageAccessError('no such message');
-
-		const room = message.toRoomId ? await this.chatRoomsRepository.findOneByOrFail({ id: message.toRoomId }) : null;
-
-		if (room) {
-			if (!(await this.isRoomMember(room, userId))) {
-				throw new ChatMessageAccessError('cannot unreact to others message');
-			}
-		} else if (message.fromUserId !== userId && message.toUserId !== userId) {
-			throw new ChatMessageAccessError('cannot unreact to others message');
-		}
-
-		await this.chatMessagesRepository.createQueryBuilder().update()
-			.set({
-				reactions: () => `array_remove("reactions", :pair)`,
-			})
-			.where('id = :id', { id: message.id })
-			.setParameter('pair', `${userId}/${reaction}`)
-			.execute();
-
-		// TODO: 実際に削除が行われたときのみイベントを発行する
-
-		if (room) {
-			this.globalEventService.publishChatRoomStream(room.id, 'unreact', {
-				messageId: message.id,
-				user: await this.userEntityService.pack(userId),
-				reaction,
-			});
-		} else {
-			this.globalEventService.publishChatUserStream(message.fromUserId, message.toUserId!, 'unreact', {
-				messageId: message.id,
-				reaction,
-			});
-			this.globalEventService.publishChatUserStream(message.toUserId!, message.fromUserId, 'unreact', {
-				messageId: message.id,
-				reaction,
-			});
-		}
-	}
-
-	@bindThis
 	public async getMyMemberships(userId: MiUser['id'], limit: number, sinceId?: MiChatRoomMembership['id'] | null, untilId?: MiChatRoomMembership['id'] | null) {
 		const query = this.queryService.makePaginationQuery(this.chatRoomMembershipsRepository.createQueryBuilder('membership'), sinceId, untilId)
+			.innerJoin('membership.room', 'room', 'room.terminatedAt IS NULL')
 			.andWhere('membership.userId = :userId', { userId });
 
 		const memberships = await query.take(limit).getMany();

@@ -40,6 +40,9 @@ export async function createNotification<K extends keyof PushNotificationDataMap
 }
 
 async function composeNotification(data: PushNotificationDataMap[keyof PushNotificationDataMap]): Promise<[string, NotificationOptions] | null> {
+	if (data.type === 'heartlinkWake') {
+		return ['心链有新消息', { data: { type: 'heartlinkWake' }, badge: iconUrl('messages') }];
+	}
 	const i18n = await (swLang.i18n ?? swLang.fetchLocale());
 	switch (data.type) {
 		/*

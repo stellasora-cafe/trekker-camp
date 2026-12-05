@@ -6141,6 +6141,448 @@ export interface Locale extends ILocale {
             "none": string;
         };
     };
+    "_heartlink": {
+        /**
+         * 验证联系人
+         */
+        "verifyContact": string;
+        /**
+         * 核对双方的公开验证码或当面扫码，确认心链端到端加密身份未被替换。
+         */
+        "verifyContactDescription": string;
+        /**
+         * 我的公开验证码
+         */
+        "myPublicCode": string;
+        /**
+         * 双人核对码
+         */
+        "bilateralCode": string;
+        /**
+         * 双人核对二维码
+         */
+        "bilateralQr": string;
+        /**
+         * 核对对方二维码内容
+         */
+        "scanOrPasteQr": string;
+        /**
+         * 粘贴扫描得到的核对载荷（Base64URL）
+         */
+        "scanOrPasteQrPlaceholder": string;
+        /**
+         * 核验并标记已验证
+         */
+        "verifyNow": string;
+        /**
+         * 联系人身份已验证
+         */
+        "statusVerified": string;
+        /**
+         * 尚未核对
+         */
+        "statusPending": string;
+        /**
+         * 对方加密身份已变更，请重新核对
+         */
+        "statusIdentityChanged": string;
+        /**
+         * 复制核对码
+         */
+        "copyCode": string;
+        /**
+         * 已复制核对码
+         */
+        "codeCopied": string;
+        /**
+         * 核对通过，已将此联系人标记为已验证并同步至您的设备。
+         */
+        "qrVerifySuccess": string;
+        /**
+         * 核对失败：身份、站点或验证码不匹配，请确认双方已更新至最新加密身份。
+         */
+        "qrVerifyFailed": string;
+        /**
+         * 设置 6 位心链加密密码
+         */
+        "pinSetupTitle": string;
+        /**
+         * 心链使用后量子端到端加密保护私聊与群聊。6 位数字密码仅用于在换新设备登录时恢复云端聊天记录，日常打开完全无感、无需重复输入。
+         */
+        "pinSetupDescription": string;
+        /**
+         * 输入 6 位心链密码以恢复历史
+         */
+        "pinUnlockTitle": string;
+        /**
+         * 检测到新设备登录。输入一次 6 位密码即可同步并解密您的全部云端心链历史。
+         */
+        "pinUnlockDescription": string;
+        /**
+         * 更换 6 位心链密码
+         */
+        "pinRotateTitle": string;
+        /**
+         * 更换密码后，新设备将使用新密码恢复加密历史，已登录设备保持无感解锁。
+         */
+        "pinRotateDescription": string;
+        /**
+         * 请输入 6 位数字密码
+         */
+        "pinPlaceholder": string;
+        /**
+         * 请再次输入 6 位数字密码
+         */
+        "pinConfirmPlaceholder": string;
+        /**
+         * 请输入当前账号登录密码以核验身份
+         */
+        "accountPasswordPlaceholder": string;
+        /**
+         * 两步验证码（如已开启两步验证）
+         */
+        "totpPlaceholder": string;
+        /**
+         * 我已妥善离线保存后备恢复码
+         */
+        "recoveryCodeAck": string;
+        /**
+         * 两次输入的 6 位密码不一致。
+         */
+        "pinMismatch": string;
+        /**
+         * 请输入恰好 6 位数字（0-9）。
+         */
+        "pinFormatError": string;
+        /**
+         * 启用加密心链
+         */
+        "pinSubmitSetup": string;
+        /**
+         * 解锁并同步历史
+         */
+        "pinSubmitUnlock": string;
+        /**
+         * 确认更换密码
+         */
+        "pinSubmitRotate": string;
+        /**
+         * 正在安全处理密钥，请稍候…
+         */
+        "pinProcessing": string;
+        /**
+         * 密码错误次数已达上限，当前金库槽已锁定。请使用已登录设备更换密码或使用 256 位后备恢复码。
+         */
+        "pinLocked": string;
+        /**
+         * 心链金库暂不可用，请稍后重试。
+         */
+        "pinUnavailable": string;
+        /**
+         * 密码验证未通过，请核对后重试。
+         */
+        "pinWrong": string;
+        /**
+         * 256 位后备恢复码（可选）
+         */
+        "recoveryCodeTitle": string;
+        /**
+         * 您也可以在设置中随时生成并离线保存 256 位后备恢复码，用于遗忘 6 位密码时的兜底找回。
+         */
+        "recoveryCodeDescription": string;
+        /**
+         * 生成后备恢复码
+         */
+        "generateRecoveryCode": string;
+        /**
+         * 复制恢复码
+         */
+        "copyRecoveryCode": string;
+        /**
+         * 后备恢复码已复制，请妥善离线保存。
+         */
+        "recoveryCodeCopied": string;
+        /**
+         * 心链已升级为端到端加密，当前会话为只读。设置 6 位密码后即可继续发送消息。
+         */
+        "readonlyNeedSelfSetup": string;
+        /**
+         * 立即设置 6 位密码
+         */
+        "readonlySetupNow": string;
+        /**
+         * 当前设备尚未解锁心链加密密钥，解锁后即可查看并发送加密消息。
+         */
+        "readonlyNeedUnlock": string;
+        /**
+         * 输入 6 位密码解锁
+         */
+        "readonlyUnlockNow": string;
+        /**
+         * 对方尚未启用加密心链，当前旧会话为只读（仍可查看与删除历史记录）。
+         */
+        "readonlyPeerNotUpgraded": string;
+        /**
+         * 群内仍有成员尚未启用加密心链，当前旧群聊为只读（仍可查看历史记录）。
+         */
+        "readonlyRoomNotUpgraded": string;
+        /**
+         * 成员或设备权限刚发生变更，正在等待在线成员完成密钥轮换…
+         */
+        "readonlyRekeyPending": string;
+        /**
+         * 检测到此浏览器留有升级前的本地草稿，为避免多账号串扰未自动填充。
+         */
+        "legacyDraftNotice": string;
+        /**
+         * 认领到当前输入框
+         */
+        "legacyDraftClaim": string;
+        /**
+         * 清除旧草稿
+         */
+        "legacyDraftClear": string;
+        /**
+         * 新成员可见历史消息
+         */
+        "roomHistoryVisible": string;
+        /**
+         * 开启后（默认），新加入的成员可查看入群前的群聊历史；关闭后仅可查看入群后的消息。
+         */
+        "roomHistoryVisibleCaption": string;
+        /**
+         * 加密附件
+         */
+        "encryptedAttachment": string;
+        /**
+         * 正在解密心链消息…
+         */
+        "decryptingMessage": string;
+        /**
+         * 此消息无法在当前设备解密。
+         */
+        "unableToDecrypt": string;
+        /**
+         * 正在后台同步并检索更早的加密消息…
+         */
+        "searchingOlderEncrypted": string;
+        /**
+         * 已在本地完成安全检索
+         */
+        "encryptedSearchDone": string;
+        /**
+         * 举报加密心链私聊
+         */
+        "reportEncryptedTitle": string;
+        /**
+         * 仅会将您勾选的消息及说明用独立案件密钥加密后提交给案件审核版主，不会暴露其他聊天记录。每条消息均附带密码学防篡改签收证明。
+         */
+        "reportEncryptedCaption": string;
+        /**
+         * 附带上下文消息（最多共 5 条，含主消息）
+         */
+        "reportContextMessages": string;
+        /**
+         * 同时披露此消息的加密附件
+         */
+        "reportIncludeAttachment": string;
+        /**
+         * 心链举报申诉
+         */
+        "appealsPageTitle": string;
+        /**
+         * 当前没有待处理的心链申诉案件。
+         */
+        "appealsEmpty": string;
+        /**
+         * 允许举证窗口：#{min} 至 #{max}（累计最多 {maxItems} 条）
+         */
+        "appealWindowLabel": ParameterizedString<"min" | "max" | "maxItems">;
+        /**
+         * 答复截止时间
+         */
+        "appealDeadlineLabel": string;
+        /**
+         * 选择要提交给版主的聊天记录（支持选择双方消息以还原上下文）
+         */
+        "appealSelectMessages": string;
+        /**
+         * 申诉说明
+         */
+        "appealStatementLabel": string;
+        /**
+         * 说明上下文经过或补充情况，将与所选加密记录一并仅对本案版主可见。
+         */
+        "appealStatementPlaceholder": string;
+        /**
+         * 确认加密提交所选 {count} 条记录
+         */
+        "appealConfirmDisclosure": ParameterizedString<"count">;
+        /**
+         * 申诉证据已通过密码学验真并加密提交给审核版主。
+         */
+        "appealSubmitSuccess": string;
+        /**
+         * 部分证据校验未通过，整批已拒收，请勿修改原始消息后重试。
+         */
+        "appealTamperedRejected": string;
+        /**
+         * 已删除（本机保留有可验真原件）
+         */
+        "appealDeletedHasCopy": string;
+        /**
+         * 已删除（无本地原件，版主仍可见权威删除墓碑）
+         */
+        "appealDeletedNoCopy": string;
+        /**
+         * 全部举报
+         */
+        "adminFilterAll": string;
+        /**
+         * 普通举报
+         */
+        "adminFilterLegacy": string;
+        /**
+         * 心链加密案件
+         */
+        "adminFilterHeartlink": string;
+        /**
+         * 心链端到端加密案件审核
+         */
+        "adminCaseTitle": string;
+        /**
+         * 冻结窗口：#{min} – #{max}
+         */
+        "adminCaseWindow": ParameterizedString<"min" | "max">;
+        /**
+         * 待通知被举报者
+         */
+        "adminCaseStateOpen": string;
+        /**
+         * 等待被举报者申诉
+         */
+        "adminCaseStateNotified": string;
+        /**
+         * 已收到申诉
+         */
+        "adminCaseStateAppealSubmitted": string;
+        /**
+         * 等待被举报者补件
+         */
+        "adminCaseStateSupplementRequested": string;
+        /**
+         * 版主复核中
+         */
+        "adminCaseStateReviewing": string;
+        /**
+         * 已结案
+         */
+        "adminCaseStateResolved": string;
+        /**
+         * 通知被举报者申诉（14天）
+         */
+        "adminNotifyRespondent": string;
+        /**
+         * 请求补充记录（7天，限1次）
+         */
+        "adminRequestSupplement": string;
+        /**
+         * 请输入对被举报者可见的补件说明
+         */
+        "adminSupplementPrompt": string;
+        /**
+         * 裁决：维持举报
+         */
+        "adminResolveUpheld": string;
+        /**
+         * 裁决：撤销举报
+         */
+        "adminResolveOverturned": string;
+        /**
+         * 裁决：调整处置
+         */
+        "adminResolveModified": string;
+        /**
+         * 举报方提交
+         */
+        "adminSourceReporter": string;
+        /**
+         * 申诉方补充
+         */
+        "adminSourceRespondent": string;
+        /**
+         * 发送者签名与正文已验真（不能单独证明对方已展示）
+         */
+        "adminVerifySenderBody": string;
+        /**
+         * 对端已验真接收
+         */
+        "adminVerifyPeerVerified": string;
+        /**
+         * #{seq} 存在未披露普通消息
+         */
+        "adminSlotUndisclosed": ParameterizedString<"seq">;
+        /**
+         * #{seq} 已被删除（正文未披露，保留权威删除墓碑）
+         */
+        "adminSlotDeletedUndisclosed": ParameterizedString<"seq">;
+        /**
+         * #{seq} 已删除但原件已验真
+         */
+        "adminSlotDeletedVerified": ParameterizedString<"seq">;
+        /**
+         * #{seq} 会话控制事件
+         */
+        "adminSlotControl": ParameterizedString<"seq">;
+        /**
+         * #{seq} 权威记录不可用或已裁剪
+         */
+        "adminSlotUnavailable": ParameterizedString<"seq">;
+        /**
+         * 当事人陈述（与已验真原文分开展示）
+         */
+        "adminStatementsTitle": string;
+        /**
+         * 窗口截断原因
+         */
+        "adminStopReasonsLabel": string;
+        /**
+         * 请输入裁决决定说明（将按规则向相关方展示）
+         */
+        "adminResolveDecisionPrompt": string;
+        /**
+         * 已验真附件 ({bytes} B)
+         */
+        "adminAttachmentVerified": ParameterizedString<"bytes">;
+        /**
+         * 使用本机加密设备验证身份并拉取申诉
+         */
+        "appealAuthSuspendedButton": string;
+        /**
+         * 停权账号用户 ID
+         */
+        "appealAuthUserIdPlaceholder": string;
+        /**
+         * 校验失败已拒收审计（不计入时间线）
+         */
+        "adminTamperedAuditTitle": string;
+        /**
+         * 案件状态已更新。
+         */
+        "adminCaseActionDone": string;
+        /**
+         * 心链私聊委派授权（一键 7 天滑动续期）
+         */
+        "agentOAuthNoticeTitle": string;
+        /**
+         * 批准后，该代理仅能访问获准范围的加密私聊，无法获取您的 6 位密码或账号根密钥，且无权操作群聊、标已读或删记录。令牌每 7 天自动刷新，只要您在任意设备打开旅人营地即无感续期，可随时在安全设置中一键撤销。
+         */
+        "agentOAuthNoticeBody": string;
+        /**
+         * 需要解锁本机心链密钥以签发代理委派证书。
+         */
+        "agentOAuthNeedUnlock": string;
+    };
     "_emojiPalette": {
         /**
          * 表情符号托盘
@@ -10185,6 +10627,14 @@ export interface Locale extends ILocale {
          * 查看心链
          */
         "read:chat": string;
+        /**
+         * 通过委派代理读取获准的心链私聊
+         */
+        "heartlink:agent:read": string;
+        /**
+         * 通过委派代理在获准的心链私聊中收发消息
+         */
+        "heartlink:agent:write": string;
     };
     "_auth": {
         /**

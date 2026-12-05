@@ -62,7 +62,10 @@ process.on('exit', code => {
 
 //#endregion
 
-if (!envOption.disableClustering) {
+if (process.argv[2] === 'heartlink-moderation') {
+	const { serve } = await import('../server/heartlink-moderation-service.js');
+	await serve();
+} else if (!envOption.disableClustering) {
 	if (cluster.isPrimary) {
 		const { masterMain } = await import('./master.js');
 		await masterMain();

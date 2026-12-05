@@ -42,6 +42,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { onActivated, onDeactivated, onMounted, ref } from 'vue';
 import * as Misskey from 'misskey-js';
+import { toBase64Url } from '@trekker-camp/heartlink-crypto';
 import { useInterval } from '@@/js/use-interval.js';
 import XMessage from './XMessage.vue';
 import MkButton from '@/components/MkButton.vue';
@@ -55,6 +56,7 @@ import MkInput from '@/components/MkInput.vue';
 import MkFoldableSection from '@/components/MkFoldableSection.vue';
 import MkInfo from '@/components/MkInfo.vue';
 import MkChatHistories from '@/components/MkChatHistories.vue';
+import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
 
 const $i = ensureSignin();
 
@@ -101,8 +103,28 @@ async function createRoom() {
 	});
 	if (canceled) return;
 
-	const room = await misskeyApi('chat/rooms/create', {
+	await heartlinkRuntime.unlock($i.id).catch(() => {});
+	if (heartlinkRuntime.state.status !== 'unlocked') {
+		const hasCloud = await misskeyApi('heartlink/directory/get', { userId: $i.id }).then(() => true).catch(() => false);
+		const unlocked = await new Promise<boolean>((resolve) => {
+			void os.popupAsyncWithDialog(import('@/components/HeartlinkPinModal.vue').then(x => x.default), {
+				mode: hasCloud ? 'unlock' : 'setup',
+			}, {
+				done: () => resolve(true),
+				canceled: () => resolve(false),
+				closed: () => resolve(heartlinkRuntime.state.status === 'unlocked'),
+			}).then(({ dispose }) => {
+				// dispose handled by modal close
+				void dispose;
+			});
+		});
+		if (!unlocked) return;
+	}
+
+	const room = await heartlinkRuntime.createEncryptedRoom({
 		name: result,
+		description: '',
+		historyVisibleToNewMembers: true,
 	});
 
 	router.push('/chat/room/:roomId', {
@@ -113,8 +135,40 @@ async function createRoom() {
 }
 
 async function search() {
+	const query = searchQuery.value.trim();
+	if (!query) return;
+
+	await heartlinkRuntime.unlock($i.id).catch(() => {});
+	if (heartlinkRuntime.state.status === 'unlocked') {
+		const histories = await misskeyApi('chat/history', { limit: 50 }).catch(() => []);
+		const hitIds = new Set<string>();
+		for (const item of histories) {
+			const convBytes = item.toRoomId
+				? await heartlinkRuntime.call('computeRoomConvId', [item.toRoomId])
+				: await heartlinkRuntime.call('computeDmConvId', [$i.id, item.fromUserId === $i.id ? item.toUserId! : item.fromUserId]);
+			const hits = await heartlinkRuntime.call('search', [toBase64Url(convBytes), query]).catch(() => []);
+			for (const h of hits) hitIds.add(h.messageId);
+		}
+		const found: Misskey.entities.ChatMessage[] = [];
+		for (const id of hitIds) {
+			const shown = await misskeyApi('chat/messages/show', { messageId: id }).catch(() => null);
+			if (shown) {
+				const raw = shown as unknown as Parameters<typeof heartlinkRuntime.decryptChatMessage>[0];
+				if (raw.encryptionVersion === 1 && raw.wire) {
+					const dec = await heartlinkRuntime.decryptChatMessage(raw).catch(() => null);
+					found.push({ ...shown, text: dec?.verified ? (dec.text ?? null) : i18n.ts._heartlink.unableToDecrypt });
+				} else {
+					found.push(shown);
+				}
+			}
+		}
+		searchResults.value = found;
+		searched.value = true;
+		return;
+	}
+
 	const res = await misskeyApi('chat/messages/search', {
-		query: searchQuery.value,
+		query,
 	});
 
 	searchResults.value = res;

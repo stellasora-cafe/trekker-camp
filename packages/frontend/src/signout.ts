@@ -12,20 +12,27 @@ import { clear } from '@/utility/idb-proxy.js';
 import { $i } from '@/i.js';
 import { encodePushSubscriptionKey } from '@/utility/encode-push-subscription-key.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
+
+import { pendingWipes } from '@/utility/heartlink/idb-store.js';
 
 let signingOut: Promise<void> | null = null;
 
 export function signout(options: { revoked?: boolean } = {}) {
-	return signingOut ??= performSignout(options);
+	return signingOut ??= performSignout(options).catch(error => {
+		signingOut = null;
+		throw error;
+	});
 }
 
 async function performSignout(options: { revoked?: boolean }) {
 	if (!$i) return;
 
 	waiting();
+	await heartlinkRuntime.lockAndWipeForSignout($i.id).catch(() => heartlinkRuntime.lock());
 
 	if (!options.revoked && store.s.enablePreferencesAutoCloudBackup) {
-		await cloudBackup();
+		await cloudBackup().catch(() => {});
 	}
 	if (!options.revoked && $i.token.startsWith('cs_')) {
 		try {
@@ -35,7 +42,12 @@ async function performSignout(options: { revoked?: boolean }) {
 		} catch { /* Local signout is still available while offline. */ }
 	}
 
-	localStorage.clear();
+	const wipes = new Set(pendingWipes());
+	if (wipes.size) {
+		for (const key of Object.keys(localStorage)) if (!wipes.has(key)) localStorage.removeItem(key);
+	} else {
+		localStorage.clear();
+	}
 
 	const idbAbortController = new AbortController();
 	const timeout = window.setTimeout(() => idbAbortController.abort(), 5000);
