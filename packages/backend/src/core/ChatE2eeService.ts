@@ -153,7 +153,8 @@ export class ChatE2eeService {
 		const unique = [...new Set(deviceIds)];
 		const result = [];
 		for (const deviceId of unique) {
-			const rows: { preKeyId: number; publicKey: string; }[] = await this.db.query(
+			// TypeORM 对 DELETE / UPDATE 返回 [rows, affected]，不是行数组。
+			const returned: unknown = await this.db.query(
 				`WITH picked AS (
 					SELECT id FROM "chat_e2ee_onetime_prekey"
 					WHERE "userId" = $1 AND "deviceId" = $2
@@ -167,10 +168,15 @@ export class ChatE2eeService {
 				RETURNING otk."preKeyId", otk."publicKey"`,
 				[userId, deviceId],
 			);
-			const row = rows[0];
+			const records = Array.isArray(returned) && Array.isArray(returned[0])
+				? returned[0] as { preKeyId?: number; publicKey?: string; }[]
+				: returned as { preKeyId?: number; publicKey?: string; }[];
+			const row = records?.[0];
 			result.push({
 				deviceId,
-				oneTimePreKey: row ? { id: row.preKeyId, publicKey: row.publicKey } : null,
+				oneTimePreKey: typeof row?.publicKey === 'string' && typeof row.preKeyId === 'number'
+					? { id: row.preKeyId, publicKey: row.publicKey }
+					: null,
 			});
 		}
 		return result;

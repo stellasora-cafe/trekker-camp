@@ -143,7 +143,9 @@ async function sendInner(recipientUserId: string, text: string, acceptIdentityCh
 				deviceIds: [device.deviceId],
 			});
 			oneTimePreKey = claimed.find(item => item.deviceId === device.deviceId)?.oneTimePreKey ?? null;
-			if (oneTimePreKey == null) throw new Error('peer-not-ready');
+			if (oneTimePreKey == null || typeof oneTimePreKey.publicKey !== 'string' || typeof oneTimePreKey.id !== 'number') {
+				throw new Error('peer-not-ready');
+			}
 		}
 		prepared.push({ ...device, oneTimePreKey });
 	}
