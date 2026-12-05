@@ -10,15 +10,19 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<div :class="$style.header"><MkUserName v-if="!isMe && prefer.s['chat.showSenderName'] && message.fromUser != null" :user="message.fromUser"/></div>
 		<MkFukidashi :class="$style.fukidashi" :tail="isMe ? 'right' : 'left'" :fullWidth="message.file != null" :accented="isMe">
 			<Mfm
-				v-if="message.text"
+				v-if="shownText"
 				ref="text"
 				class="_selectable"
-				:text="message.text"
+				:text="shownText"
 				:i="$i"
 				:nyaize="'respect'"
 				:enableEmojiMenu="true"
 				:enableEmojiMenuReaction="true"
 			/>
+			<div v-else-if="encryptedStatus" :class="$style.e2eeStatus">
+				<button v-if="encryptedStatus === 'identity-changed'" class="_textButton" type="button" @click="acceptIdentity">{{ i18n.ts._chat.e2eeIdentityChanged }}</button>
+				<span v-else>{{ encryptedStatus === 'no-local-plaintext' ? i18n.ts._chat.e2eeNoLocalPlaintext : encryptedStatus === 'cannot-decrypt' ? i18n.ts._chat.e2eeCannotDecrypt : i18n.ts._chat.e2eePreparing }}</span>
+			</div>
 			<MkMediaList v-if="message.file" :mediaList="[message.file]" :user="message.fromUser"/>
 		</MkFukidashi>
 		<MkUrlPreview v-for="url in urls" :key="url" :url="url" style="margin: 8px 0;"/>
@@ -73,6 +77,7 @@ import MkReactionIcon from '@/components/MkReactionIcon.vue';
 import { prefer } from '@/preferences.js';
 import { DI } from '@/di.js';
 import { getHTMLElementOrNull } from '@/utility/get-dom-node-or-null.js';
+import { acceptHeartChainIdentity, heartChainFailure, heartChainPlaintext } from '@/heart-chain/session.js';
 
 const $i = ensureSignin();
 
@@ -82,7 +87,14 @@ const props = defineProps<{
 }>();
 
 const isMe = computed(() => props.message.fromUserId === $i.id);
-const urls = computed(() => props.message.text ? extractUrlFromMfm(mfm.parse(props.message.text)) : []);
+const messageE2ee = computed(() => 'e2ee' in props.message ? (props.message as { e2ee?: unknown }).e2ee : null);
+const shownText = computed(() => messageE2ee.value != null ? (heartChainPlaintext[props.message.id] ?? '') : (props.message.text ?? ''));
+const encryptedStatus = computed(() => messageE2ee.value != null && shownText.value === '' ? (heartChainFailure[props.message.id] ?? 'preparing') : null);
+const urls = computed(() => shownText.value ? extractUrlFromMfm(mfm.parse(shownText.value)) : []);
+
+function acceptIdentity(): void {
+	void acceptHeartChainIdentity(props.message.id);
+}
 
 provide(DI.mfmEmojiReactCallback, (reaction) => {
 	if ($i.policies.chatAvailability !== 'available') return;
@@ -156,7 +168,7 @@ function showMenu(ev: PointerEvent, contextmenu = false) {
 		text: i18n.ts.copyContent,
 		icon: 'ti ti-copy',
 		action: () => {
-			copyToClipboard(props.message.text ?? '');
+			copyToClipboard(shownText.value);
 		},
 	});
 
@@ -228,6 +240,10 @@ function showMenu(ev: PointerEvent, contextmenu = false) {
 			flex-direction: row-reverse;
 		}
 	}
+}
+
+.e2eeStatus {
+	opacity: 0.8;
 }
 
 .avatar {

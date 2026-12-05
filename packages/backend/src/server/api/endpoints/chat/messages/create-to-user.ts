@@ -3,14 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import ms from 'ms';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { GetterService } from '@/server/api/GetterService.js';
-import { DI } from '@/di-symbols.js';
 import { ApiError } from '@/server/api/error.js';
 import { ChatService } from '@/core/ChatService.js';
-import type { DriveFilesRepository, MiUser } from '@/models/_.js';
+import { ChatE2eeService, HeartChainProtocolError } from '@/core/ChatE2eeService.js';
 
 export const meta = {
 	tags: ['chat'],
@@ -57,6 +56,36 @@ export const meta = {
 			id: '25587321-b0e6-449c-9239-f8925092942c',
 		},
 
+		plaintextNotAllowed: {
+			message: 'One-to-one heart-chain messages must be ciphertext. The server does not accept plaintext.',
+			code: 'PLAINTEXT_CHAT_NOT_ALLOWED',
+			id: '5a9c3e27-4d18-4b6f-9a02-7c1e8d5b3f60',
+		},
+
+		invalidEnvelope: {
+			message: 'The heart-chain envelope is not usable.',
+			code: 'INVALID_E2EE_ENVELOPE',
+			id: 'd4e8a1c6-9b32-4f57-8c10-6a2d5e7b9f03',
+		},
+
+		remoteRecipient: {
+			message: 'Encrypted heart-chain messages are not delivered to remote accounts.',
+			code: 'REMOTE_E2EE_RECIPIENT',
+			id: '9a4e2c18-3d7b-4f65-8a21-0c6e5b9d4f73',
+		},
+
+		noDevice: {
+			message: 'The heart-chain device for this message does not exist.',
+			code: 'E2EE_DEVICE_NOT_FOUND',
+			id: 'e6b1c4a8-2d70-4f93-9b15-7c3a8e0d6f42',
+		},
+
+		noOneTimePreKey: {
+			message: 'The heart-chain signed prekey does not match the recipient device.',
+			code: 'NO_ONE_TIME_PREKEY',
+			id: '7d3a9c52-1e84-4b60-a9f3-6c2d8e5b0a17',
+		},
+
 		youHaveBeenBlocked: {
 			message: 'You cannot send a message because you have been blocked by this user.',
 			code: 'YOU_HAVE_BEEN_BLOCKED',
@@ -71,6 +100,7 @@ export const paramDef = {
 		text: { type: 'string', nullable: true, maxLength: 2000 },
 		fileId: { type: 'string', format: 'misskey:id' },
 		toUserId: { type: 'string', format: 'misskey:id' },
+		e2ee: { type: 'object', additionalProperties: true },
 	},
 	required: ['toUserId'],
 } as const;
@@ -78,30 +108,16 @@ export const paramDef = {
 @Injectable()
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
 	constructor(
-		@Inject(DI.driveFilesRepository)
-		private driveFilesRepository: DriveFilesRepository,
-
 		private getterService: GetterService,
 		private chatService: ChatService,
+		private chatE2eeService: ChatE2eeService,
 	) {
 		super(meta, paramDef, async (ps, me) => {
 			await this.chatService.checkChatAvailability(me.id, 'write');
 
-			let file = null;
-			if (ps.fileId != null) {
-				file = await this.driveFilesRepository.findOneBy({
-					id: ps.fileId,
-					userId: me.id,
-				});
-
-				if (file == null) {
-					throw new ApiError(meta.errors.noSuchFile);
-				}
-			}
-
-			// テキストが無いかつ添付ファイルも無かったらエラー
-			if (ps.text == null && file == null) {
-				throw new ApiError(meta.errors.contentRequired);
+			// 一对一心链只收密文。附件仍是网盘明文，也不能走这条路径。
+			if (ps.e2ee == null || ps.text != null || ps.fileId != null) {
+				throw new ApiError(meta.errors.plaintextNotAllowed);
 			}
 
 			// Myself
@@ -114,9 +130,22 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				throw err;
 			});
 
+			if (toUser.host != null) throw new ApiError(meta.errors.remoteRecipient);
+
+			let envelope;
+			try {
+				envelope = await this.chatE2eeService.assertDeliverable(me.id, toUser.id, ps.e2ee);
+			} catch (err) {
+				if (err instanceof HeartChainProtocolError) {
+					if (err.code === 'no-device') throw new ApiError(meta.errors.noDevice);
+					if (err.code === 'no-prekey') throw new ApiError(meta.errors.noOneTimePreKey);
+					throw new ApiError(meta.errors.invalidEnvelope);
+				}
+				throw err;
+			}
+
 			return await this.chatService.createMessageToUser(me, toUser, {
-				text: ps.text,
-				file: file,
+				e2ee: envelope,
 			});
 		});
 	}

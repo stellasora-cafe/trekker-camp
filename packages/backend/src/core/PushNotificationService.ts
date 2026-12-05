@@ -14,6 +14,7 @@ import type { MiMeta, MiSwSubscription, SwSubscriptionsRepository } from '@/mode
 import { bindThis } from '@/decorators.js';
 import { RedisKVCache } from '@/misc/cache.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
+import { redactHeartChainPush } from '@/core/heart-chain/envelope.js';
 
 // Defined also packages/sw/types.ts#L13
 type PushNotificationsTypes = {
@@ -116,9 +117,10 @@ export class PushNotificationService implements OnApplicationShutdown {
 				},
 			};
 
+			const pushBody = type === 'newChatMessage' ? redactHeartChainPush(body) : ((type === 'notification' || type === 'unreadAntennaNote') ? truncateBody(type, body) : body);
 			push.sendNotification(pushSubscription, JSON.stringify({
 				type,
-				body: (type === 'notification' || type === 'unreadAntennaNote') ? truncateBody(type, body) : body,
+				body: pushBody,
 				userId,
 				dateTime: Date.now(),
 			}), {

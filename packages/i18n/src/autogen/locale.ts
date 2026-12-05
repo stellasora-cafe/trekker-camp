@@ -6140,6 +6140,58 @@ export interface Locale extends ILocale {
              */
             "none": string;
         };
+        /**
+         * 一对一心链的正文只在你的设备上加密。服务器保存的是密文，读不到原文。这不是能对抗国家级对手的强隐私产品。如果所有设备都丢了，又没有恢复密码，历史就无法找回。
+         */
+        "e2eeNotice": string;
+        /**
+         * 群聊还没有端到端加密，服务器可以读到这里的正文。
+         */
+        "e2eeRoomNotEncrypted": string;
+        /**
+         * 这台浏览器无法完成端到端加密，这条没有发出，也没有改发明文。
+         */
+        "e2eeUnavailable": string;
+        /**
+         * 对方还没有在自己的设备上准备好心链密钥，这条没有发出。
+         */
+        "e2eePeerNotReady": string;
+        /**
+         * 这台设备解不开这条心链。
+         */
+        "e2eeCannotDecrypt": string;
+        /**
+         * 正在解开这条心链。
+         */
+        "e2eePreparing": string;
+        /**
+         * 这条是本机发出的，明文只留在发送时的设备上。
+         */
+        "e2eeNoLocalPlaintext": string;
+        /**
+         * 对方的设备密钥变了。确认后才会继续。请用安全号码核对。
+         */
+        "e2eeIdentityChanged": string;
+        /**
+         * 这台浏览器没有可用的心链密钥，或和服务器上登记的公钥不一致。重新登记后，旧密文无法在这里解开。要继续吗？
+         */
+        "e2eeResetDevice": string;
+        /**
+         * 安全号码
+         */
+        "e2eeSafetyNumber": string;
+        /**
+         * 和对方当面或用另一条可信渠道核对这组号码。号码覆盖当前登记的全部设备公钥。二维码稍后再做。
+         */
+        "e2eeSafetyNumberDescription": string;
+        /**
+         * 一对一心链的附件还没有加密，这条没有发出。
+         */
+        "e2eeNoAttachment": string;
+        /**
+         * 加密消息
+         */
+        "e2eeHistoryPlaceholder": string;
     };
     "_emojiPalette": {
         /**

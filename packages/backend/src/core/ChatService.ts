@@ -135,9 +135,14 @@ export class ChatService {
 		text?: string | null;
 		file?: MiDriveFile | null;
 		uri?: string | null;
+		e2ee?: { v: number; [key: string]: unknown } | null;
 	}): Promise<Packed<'ChatMessageLiteFor1on1'>> {
 		if (fromUser.id === toUser.id) {
 			throw new Error('yourself');
+		}
+
+		if (params.e2ee != null && (fromUser.host != null || toUser.host != null)) {
+			throw new Error('remote e2ee recipient');
 		}
 
 		const approvals = await this.chatApprovalsRepository.createQueryBuilder('approval')
@@ -185,14 +190,17 @@ export class ChatService {
 			throw new Error('blocked');
 		}
 
+		const encrypted = params.e2ee != null;
 		const message = {
 			id: this.idService.gen(),
 			fromUserId: fromUser.id,
 			toUserId: toUser.id,
-			text: params.text ? params.text.trim() : null,
-			fileId: params.file ? params.file.id : null,
+			text: encrypted ? null : (params.text ? params.text.trim() : null),
+			fileId: encrypted ? null : (params.file ? params.file.id : null),
 			reads: [],
-			uri: params.uri ?? null,
+			// 心链密文不进入 ActivityPub。uri 保持为空，避免被当成可再发布的明文。
+			uri: encrypted ? null : (params.uri ?? null),
+			e2ee: encrypted ? params.e2ee! : null,
 		} satisfies Partial<MiChatMessage>;
 
 		const inserted = await this.chatMessagesRepository.insertOne(message);
@@ -269,6 +277,7 @@ export class ChatService {
 			fileId: params.file ? params.file.id : null,
 			reads: [],
 			uri: params.uri ?? null,
+			e2ee: null,
 		} satisfies Partial<MiChatMessage>;
 
 		const inserted = await this.chatMessagesRepository.insertOne(message);
@@ -853,6 +862,7 @@ export class ChatService {
 			q.setParameters(ownedRoomsQuery.getParameters());
 		}
 
+		q.andWhere('message.e2ee IS NULL');
 		q.andWhere('LOWER(message.text) LIKE :q', { q: `%${ sqlLikeEscape(query.toLowerCase()) }%` });
 
 		q.leftJoinAndSelect('message.file', 'file');

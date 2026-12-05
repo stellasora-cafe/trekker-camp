@@ -268,24 +268,36 @@ async function composeNotification(data: PushNotificationDataMap[keyof PushNotif
 				data,
 				renotify: true,
 			}];
-		case 'newChatMessage':
-			if (data.body.toRoom != null) {
-				return [`${data.body.toRoom.name}: ${getUserName(data.body.fromUser)}: ${data.body.text}`, {
-					icon: data.body.fromUser.avatarUrl ?? undefined,
+		case 'newChatMessage': {
+			const chatBody = data.body as typeof data.body & { e2ee?: { v?: number } | null };
+			if (chatBody.e2ee != null) {
+				return [`${getUserName(chatBody.fromUser)}`, {
+					body: i18n.ts._chat.newMessage,
+					icon: chatBody.fromUser.avatarUrl ?? undefined,
 					badge: iconUrl('messages'),
-					tag: `chat:room:${data.body.toRoomId}`,
-					data,
-					renotify: true,
-				}];
-			} else {
-				return [`${getUserName(data.body.fromUser)}: ${data.body.text}`, {
-					icon: data.body.fromUser.avatarUrl ?? undefined,
-					badge: iconUrl('messages'),
-					tag: `chat:user:${data.body.fromUserId}`,
+					tag: chatBody.toRoomId != null ? `chat:room:${chatBody.toRoomId}` : `chat:user:${chatBody.fromUserId}`,
 					data,
 					renotify: true,
 				}];
 			}
+			if (chatBody.toRoom != null) {
+				return [`${chatBody.toRoom.name}: ${getUserName(chatBody.fromUser)}: ${chatBody.text}`, {
+					icon: chatBody.fromUser.avatarUrl ?? undefined,
+					badge: iconUrl('messages'),
+					tag: `chat:room:${chatBody.toRoomId}`,
+					data,
+					renotify: true,
+				}];
+			} else {
+				return [`${getUserName(chatBody.fromUser)}: ${chatBody.text}`, {
+					icon: chatBody.fromUser.avatarUrl ?? undefined,
+					badge: iconUrl('messages'),
+					tag: `chat:user:${chatBody.fromUserId}`,
+					data,
+					renotify: true,
+				}];
+			}
+		}
 		default:
 			return null;
 	}

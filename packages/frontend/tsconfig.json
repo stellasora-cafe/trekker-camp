@@ -25,7 +25,8 @@
 		"skipLibCheck": true,
 		"paths": {
 			"@/*": ["./src/*"],
-			"@@/*": ["../frontend-shared/*"]
+			"@@/*": ["../frontend-shared/*"],
+			"@heart-chain/*": ["../heart-chain-e2ee/pkg/*"]
 		},
 		"typeRoots": [
 			"./@types",

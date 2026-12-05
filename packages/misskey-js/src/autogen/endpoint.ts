@@ -233,6 +233,15 @@ import type {
 	ChartsUserReactionsResponse,
 	ChartsUsersRequest,
 	ChartsUsersResponse,
+	ChatE2eeBundlesRequest,
+	ChatE2eeBundlesResponse,
+	ChatE2eeMineResponse,
+	ChatE2eePrekeysRequest,
+	ChatE2eePrekeysResponse,
+	ChatE2eePrekeysClaimRequest,
+	ChatE2eePrekeysClaimResponse,
+	ChatE2eeRegisterRequest,
+	ChatE2eeRegisterResponse,
 	ChatHistoryRequest,
 	ChatHistoryResponse,
 	ChatMessagesCreateToRoomRequest,
@@ -848,6 +857,11 @@ export type Endpoints = {
 	'charts/user/pv': { req: ChartsUserPvRequest; res: ChartsUserPvResponse };
 	'charts/user/reactions': { req: ChartsUserReactionsRequest; res: ChartsUserReactionsResponse };
 	'charts/users': { req: ChartsUsersRequest; res: ChartsUsersResponse };
+	'chat/e2ee/bundles': { req: ChatE2eeBundlesRequest; res: ChatE2eeBundlesResponse };
+	'chat/e2ee/mine': { req: EmptyRequest; res: ChatE2eeMineResponse };
+	'chat/e2ee/prekeys': { req: ChatE2eePrekeysRequest; res: ChatE2eePrekeysResponse };
+	'chat/e2ee/prekeys/claim': { req: ChatE2eePrekeysClaimRequest; res: ChatE2eePrekeysClaimResponse };
+	'chat/e2ee/register': { req: ChatE2eeRegisterRequest; res: ChatE2eeRegisterResponse };
 	'chat/history': { req: ChatHistoryRequest; res: ChatHistoryResponse };
 	'chat/messages/create-to-room': { req: ChatMessagesCreateToRoomRequest; res: ChatMessagesCreateToRoomResponse };
 	'chat/messages/create-to-user': { req: ChatMessagesCreateToUserRequest; res: ChatMessagesCreateToUserResponse };

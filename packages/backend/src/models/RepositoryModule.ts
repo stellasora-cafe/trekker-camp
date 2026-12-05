@@ -81,6 +81,8 @@ import {
 	MiUserSecurityKey,
 	MiWebhook,
 	MiChatMessage,
+	MiChatE2eeDevice,
+	MiChatE2eeOneTimePreKey,
 	MiChatRoom,
 	MiChatRoomMembership,
 	MiChatRoomInvitation,
@@ -515,6 +517,18 @@ const $chatMessagesRepository: Provider = {
 	inject: [DI.db],
 };
 
+const $chatE2eeDevicesRepository: Provider = {
+	provide: DI.chatE2eeDevicesRepository,
+	useFactory: (db: DataSource) => db.getRepository(MiChatE2eeDevice).extend(miRepository as MiRepository<MiChatE2eeDevice>),
+	inject: [DI.db],
+};
+
+const $chatE2eeOneTimePreKeysRepository: Provider = {
+	provide: DI.chatE2eeOneTimePreKeysRepository,
+	useFactory: (db: DataSource) => db.getRepository(MiChatE2eeOneTimePreKey).extend(miRepository as MiRepository<MiChatE2eeOneTimePreKey>),
+	inject: [DI.db],
+};
+
 const $chatRoomsRepository: Provider = {
 	provide: DI.chatRoomsRepository,
 	useFactory: (db: DataSource) => db.getRepository(MiChatRoom).extend(miRepository as MiRepository<MiChatRoom>),
@@ -625,6 +639,8 @@ const $reversiGamesRepository: Provider = {
 		$flashLikesRepository,
 		$userMemosRepository,
 		$chatMessagesRepository,
+		$chatE2eeDevicesRepository,
+		$chatE2eeOneTimePreKeysRepository,
 		$chatRoomsRepository,
 		$chatRoomMembershipsRepository,
 		$chatRoomInvitationsRepository,
@@ -704,6 +720,8 @@ const $reversiGamesRepository: Provider = {
 		$flashLikesRepository,
 		$userMemosRepository,
 		$chatMessagesRepository,
+		$chatE2eeDevicesRepository,
+		$chatE2eeOneTimePreKeysRepository,
 		$chatRoomsRepository,
 		$chatRoomMembershipsRepository,
 		$chatRoomInvitationsRepository,

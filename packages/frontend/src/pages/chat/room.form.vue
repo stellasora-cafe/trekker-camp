@@ -22,7 +22,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<footer :class="$style.footer">
 		<div v-if="file" :class="$style.file" @click="file = null">{{ file.name }}</div>
 		<div :class="$style.buttons">
-			<button class="_button" :class="$style.button" @click="chooseFile"><i class="ti ti-photo-plus"></i></button>
+			<button v-if="!user" class="_button" :class="$style.button" @click="chooseFile"><i class="ti ti-photo-plus"></i></button>
 			<button class="_button" :class="$style.button" @click="insertEmoji"><i class="ti ti-mood-happy"></i></button>
 			<button class="_button" :class="[$style.button, $style.send]" :disabled="!canSend || sending" :title="i18n.ts.send" @click="send">
 				<template v-if="!sending"><i class="ti ti-send"></i></template><template v-if="sending"><MkLoading :em="true"/></template>
@@ -47,6 +47,7 @@ import { prefer } from '@/preferences.js';
 import { Autocomplete } from '@/utility/autocomplete.js';
 import { emojiPicker } from '@/utility/emoji-picker.js';
 import { checkDragDataType, getDragData } from '@/drag-and-drop.js';
+import { sendHeartChainMessage } from '@/heart-chain/session.js';
 
 const props = defineProps<{
 	user?: Misskey.entities.UserDetailed | null;
@@ -62,7 +63,7 @@ const sending = ref(false);
 const textareaReadOnly = ref(false);
 let autocompleteInstance: Autocomplete | null = null;
 
-const canSend = computed(() => (text.value != null && text.value !== '') || file.value != null);
+const canSend = computed(() => props.user ? text.value.trim() !== '' : ((text.value != null && text.value !== '') || file.value != null));
 
 function getDraftKey() {
 	return props.user ? 'user:' + props.user.id : 'room:' + props.room?.id;
@@ -77,6 +78,11 @@ async function onPaste(ev: ClipboardEvent) {
 
 	const clipboardData = ev.clipboardData;
 	const items = clipboardData.items;
+
+	if (props.user && items[0]?.kind === 'file') {
+		os.alert({ type: 'error', text: i18n.ts._chat.e2eeNoAttachment });
+		return;
+	}
 
 	if (items.length === 1) {
 		if (items[0].kind === 'file') {
@@ -127,6 +133,12 @@ function onDragover(ev: DragEvent) {
 
 function onDrop(ev: DragEvent): void {
 	if (!ev.dataTransfer) return;
+
+	if (props.user && (ev.dataTransfer.files.length > 0 || getDragData(ev, 'driveFiles') != null)) {
+		ev.preventDefault();
+		os.alert({ type: 'error', text: i18n.ts._chat.e2eeNoAttachment });
+		return;
+	}
 
 	// ファイルだったら
 	if (ev.dataTransfer.files.length === 1) {
@@ -194,15 +206,28 @@ function send() {
 	sending.value = true;
 
 	if (props.user) {
-		misskeyApi('chat/messages/create-to-user', {
-			toUserId: props.user.id,
-			text: text.value ? text.value : undefined,
-			fileId: file.value ? file.value.id : undefined,
-		}).then(message => {
+		const body = text.value;
+		sendHeartChainMessage(props.user.id, body, false).then(() => {
 			clear();
-		}).catch(err => {
-			console.error(err);
-		}).then(() => {
+		}).catch(async err => {
+			const code = err instanceof Error ? err.message : '';
+			if (code === 'cancelled') return;
+			if (code === 'identity-changed') {
+				const { canceled } = await os.confirm({ type: 'warning', text: i18n.ts._chat.e2eeIdentityChanged });
+				if (canceled) return;
+				try {
+					await sendHeartChainMessage(props.user!.id, body, true);
+					clear();
+				} catch {
+					await os.alert({ type: 'error', text: i18n.ts._chat.e2eeUnavailable });
+				}
+				return;
+			}
+			await os.alert({
+				type: 'error',
+				text: code === 'peer-not-ready' ? i18n.ts._chat.e2eePeerNotReady : i18n.ts._chat.e2eeUnavailable,
+			});
+		}).finally(() => {
 			sending.value = false;
 		});
 	} else if (props.room) {

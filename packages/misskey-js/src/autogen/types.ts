@@ -1431,6 +1431,51 @@ export type paths = {
          */
         post: operations['charts___users'];
     };
+    '/chat/e2ee/bundles': {
+        /**
+         * chat/e2ee/bundles
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *read:chat*
+         */
+        post: operations['chat___e2ee___bundles'];
+    };
+    '/chat/e2ee/mine': {
+        /**
+         * chat/e2ee/mine
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *read:chat*
+         */
+        post: operations['chat___e2ee___mine'];
+    };
+    '/chat/e2ee/prekeys': {
+        /**
+         * chat/e2ee/prekeys
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:chat*
+         */
+        post: operations['chat___e2ee___prekeys'];
+    };
+    '/chat/e2ee/prekeys/claim': {
+        /**
+         * chat/e2ee/prekeys/claim
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:chat*
+         */
+        post: operations['chat___e2ee___prekeys___claim'];
+    };
+    '/chat/e2ee/register': {
+        /**
+         * chat/e2ee/register
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:chat*
+         */
+        post: operations['chat___e2ee___register'];
+    };
     '/chat/history': {
         /**
          * chat/history
@@ -5797,6 +5842,11 @@ export type components = {
             toRoomId?: string | null;
             toRoom?: components['schemas']['ChatRoom'] | null;
             text?: string | null;
+            e2ee?: ({
+                v: number;
+            } & {
+                [key: string]: unknown;
+            }) | null;
             fileId?: string | null;
             file?: components['schemas']['DriveFile'] | null;
             isRead?: boolean;
@@ -5814,6 +5864,11 @@ export type components = {
             toUserId?: string | null;
             toRoomId?: string | null;
             text?: string | null;
+            e2ee?: ({
+                v: number;
+            } & {
+                [key: string]: unknown;
+            }) | null;
             fileId?: string | null;
             file?: components['schemas']['DriveFile'] | null;
             reactions: {
@@ -5828,6 +5883,11 @@ export type components = {
             fromUserId: string;
             toUserId: string;
             text?: string | null;
+            e2ee?: ({
+                v: number;
+            } & {
+                [key: string]: unknown;
+            }) | null;
             fileId?: string | null;
             file?: components['schemas']['DriveFile'] | null;
             reactions: {
@@ -5842,6 +5902,11 @@ export type components = {
             fromUser: components['schemas']['UserLite'];
             toRoomId: string;
             text?: string | null;
+            e2ee?: ({
+                v: number;
+            } & {
+                [key: string]: unknown;
+            }) | null;
             fileId?: string | null;
             file?: components['schemas']['DriveFile'] | null;
             reactions: {
@@ -17502,6 +17567,420 @@ export interface operations {
             };
         };
     };
+    chat___e2ee___bundles: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** Format: misskey:id */
+                    userId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        userId: string;
+                        deviceId: number;
+                        registrationId: number;
+                        identityEd25519: string;
+                        identityX25519: string;
+                        identityX25519Sig: string;
+                        signedPreKeyId: number;
+                        signedPreKey: string;
+                        signedPreKeySig: string;
+                        kyberPreKeyId: number;
+                        kyberPublic: string;
+                        kyberSig: string;
+                        oneTimePreKeyCount: number;
+                    }[];
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    chat___e2ee___mine: {
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        deviceId: number;
+                        deviceClass: string;
+                        identityEd25519: string;
+                        oneTimePreKeyCount: number;
+                    } | null;
+                };
+            };
+            /** @description OK (without any results) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    chat___e2ee___prekeys: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    oneTimePreKeys: {
+                        id: number;
+                        publicKey: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        oneTimePreKeyCount: number;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    chat___e2ee___prekeys___claim: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** Format: misskey:id */
+                    userId: string;
+                    deviceIds: number[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        deviceId: number;
+                        oneTimePreKey: {
+                            id: number;
+                            publicKey: string;
+                        } | null;
+                    }[];
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    chat___e2ee___register: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    registrationId: number;
+                    identityEd25519: string;
+                    identityX25519: string;
+                    identityX25519Sig: string;
+                    signedPreKeyId: number;
+                    signedPreKey: string;
+                    signedPreKeySig: string;
+                    kyberPreKeyId: number;
+                    kyberPublic: string;
+                    kyberSig: string;
+                    oneTimePreKeys: {
+                        id: number;
+                        publicKey: string;
+                    }[];
+                    /** @enum {string} */
+                    deviceClass: 'companion' | 'primary';
+                    deviceId?: number | null;
+                    /** @default false */
+                    replace?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        deviceId: number;
+                        oneTimePreKeyCount: number;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
     chat___history: {
         requestBody: {
             content: {
@@ -17657,6 +18136,9 @@ export interface operations {
                     fileId?: string;
                     /** Format: misskey:id */
                     toUserId: string;
+                    e2ee?: {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };

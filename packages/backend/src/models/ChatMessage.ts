@@ -55,6 +55,12 @@ export class MiChatMessage {
 	})
 	public text: string | null;
 
+	/** 心链端到端信封。有值时 text 与 fileId 必须为空，服务器没有解密密钥。 */
+	@Column('jsonb', {
+		nullable: true,
+	})
+	public e2ee: { v: number; [key: string]: unknown } | null;
+
 	@Column('varchar', {
 		length: 512, nullable: true,
 	})

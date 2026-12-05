@@ -24,7 +24,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<MkAcct :class="$style.messageHeaderUsername" :user="item.other!"/>
 				<MkTime :time="item.message.createdAt" :class="$style.messageHeaderTime"/>
 			</header>
-			<div :class="$style.messageBodyText"><span v-if="item.isMe" :class="$style.youSaid">{{ i18n.ts.you }}:</span>{{ item.message.text }}</div>
+			<div :class="$style.messageBodyText"><span v-if="item.isMe" :class="$style.youSaid">{{ i18n.ts.you }}:</span>{{ historyPreview(item.message) }}</div>
 		</div>
 	</MkA>
 </div>
@@ -41,6 +41,11 @@ import { i18n } from '@/i18n.js';
 import { ensureSignin } from '@/i.js';
 
 const $i = ensureSignin();
+
+function historyPreview(message: { text?: string | null; e2ee?: unknown }): string {
+	if ('e2ee' in message && message.e2ee != null && (message.text == null || message.text === '')) return i18n.ts._chat.e2eeHistoryPlaceholder;
+	return message.text ?? '';
+}
 
 const history = ref<{
 	id: string;

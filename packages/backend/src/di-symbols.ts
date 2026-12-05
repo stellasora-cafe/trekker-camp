@@ -85,6 +85,8 @@ export const DI = {
 	flashLikesRepository: Symbol('flashLikesRepository'),
 	userMemosRepository: Symbol('userMemosRepository'),
 	chatMessagesRepository: Symbol('chatMessagesRepository'),
+	chatE2eeDevicesRepository: Symbol('chatE2eeDevicesRepository'),
+	chatE2eeOneTimePreKeysRepository: Symbol('chatE2eeOneTimePreKeysRepository'),
 	chatApprovalsRepository: Symbol('chatApprovalsRepository'),
 	chatRoomsRepository: Symbol('chatRoomsRepository'),
 	chatRoomMembershipsRepository: Symbol('chatRoomMembershipsRepository'),

@@ -55,6 +55,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<div v-if="user && (!user.canChat || user.host !== null)">
 				<MkInfo warn>{{ i18n.ts._chat.chatNotAvailableInOtherAccount }}</MkInfo>
 			</div>
+			<MkInfo v-else-if="user">{{ i18n.ts._chat.e2eeNotice }}</MkInfo>
+			<MkInfo v-if="room" warn>{{ i18n.ts._chat.e2eeRoomNotEncrypted }}</MkInfo>
 
 			<MkInfo v-if="$i.policies.chatAvailability !== 'available'" warn>{{ $i.policies.chatAvailability === 'readonly' ? i18n.ts._chat.chatIsReadOnlyForThisAccountOrServer : i18n.ts._chat.chatNotAvailableForThisAccountOrServer }}</MkInfo>
 		</div>
@@ -113,6 +115,7 @@ import { useRouter } from '@/router.js';
 import { useMutationObserver } from '@/composables/use-mutation-observer.js';
 import MkInfo from '@/components/MkInfo.vue';
 import { makeDateSeparatedTimelineComputedRef } from '@/utility/timeline-date-separate.js';
+import { heartChainSafetyNumber, syncHeartChainTimeline } from '@/heart-chain/session.js';
 
 const $i = ensureSignin();
 const router = useRouter();
@@ -204,6 +207,7 @@ async function initialize() {
 
 		user.value = u;
 		messages.value = m.map(x => normalizeMessage(x));
+		if (u.host == null) void syncHeartChainTimeline($i.id, messages.value);
 
 		if (messages.value.length === LIMIT) {
 			canFetchMore.value = true;
@@ -305,6 +309,7 @@ async function fetchMore() {
 	});
 
 	messages.value.push(...newMessages.map(x => normalizeMessage(x)));
+	if (props.userId && user.value?.host == null) void syncHeartChainTimeline($i.id, messages.value);
 
 	canFetchMore.value = newMessages.length === LIMIT;
 	moreFetching.value = false;
@@ -342,6 +347,7 @@ async function recoverMessages() {
 			if (touched.has(message.id) || (oldest != null && message.id < oldest)) merged.set(message.id, message);
 		}
 		messages.value = [...merged.values()].sort((a, b) => a.id > b.id ? -1 : a.id < b.id ? 1 : 0);
+		if (props.userId && user.value?.host == null) void syncHeartChainTimeline($i.id, messages.value);
 	} catch { /* Keep the current conversation and draft during reconnect. */ } finally { recoveryTouched = null; }
 }
 
@@ -351,6 +357,7 @@ function onMessage(message: Misskey.entities.ChatMessageLite) {
 	sound.playMisskeySfx('chatMessage');
 
 	messages.value.unshift(normalizeMessage(message));
+	if (props.userId && user.value?.host == null) void syncHeartChainTimeline($i.id, messages.value);
 
 	// TODO: DOM的にバックグラウンドになっていないかどうかも考慮する
 	if (message.fromUserId !== $i.id && !window.document.hidden && isActivated) {
@@ -459,6 +466,24 @@ async function leaveRoom() {
 
 function showMenu(ev: PointerEvent) {
 	const menuItems: MenuItem[] = [];
+
+	if (user.value && user.value.host == null) {
+		menuItems.push({
+			text: i18n.ts._chat.e2eeSafetyNumber,
+			icon: 'ti ti-shield-lock',
+			action: () => {
+				heartChainSafetyNumber(user.value!.id).then(number => {
+					os.alert({
+						type: 'info',
+						title: i18n.ts._chat.e2eeSafetyNumber,
+						text: `${i18n.ts._chat.e2eeSafetyNumberDescription}\n\n${number}`,
+					});
+				}).catch(() => {
+					os.alert({ type: 'error', text: i18n.ts._chat.e2eePeerNotReady });
+				});
+			},
+		});
+	}
 
 	if (room.value) {
 		if (room.value.ownerId === $i.id) {

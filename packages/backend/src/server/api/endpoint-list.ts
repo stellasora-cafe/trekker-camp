@@ -448,6 +448,11 @@ export * as 'chat/rooms/invitations/create' from './endpoints/chat/rooms/invitat
 export * as 'chat/rooms/invitations/ignore' from './endpoints/chat/rooms/invitations/ignore.js';
 export * as 'chat/rooms/invitations/inbox' from './endpoints/chat/rooms/invitations/inbox.js';
 export * as 'chat/rooms/invitations/outbox' from './endpoints/chat/rooms/invitations/outbox.js';
+export * as 'chat/e2ee/bundles' from './endpoints/chat/e2ee/bundles.js';
+export * as 'chat/e2ee/mine' from './endpoints/chat/e2ee/mine.js';
+export * as 'chat/e2ee/prekeys' from './endpoints/chat/e2ee/prekeys.js';
+export * as 'chat/e2ee/prekeys/claim' from './endpoints/chat/e2ee/prekeys/claim.js';
+export * as 'chat/e2ee/register' from './endpoints/chat/e2ee/register.js';
 export * as 'chat/history' from './endpoints/chat/history.js';
 export * as 'chat/read-all' from './endpoints/chat/read-all.js';
 export * as 'v2/admin/emoji/list' from './endpoints/v2/admin/emoji/list.js';

@@ -80,6 +80,8 @@ import { MiRoleAssignment } from '@/models/RoleAssignment.js';
 import { MiFlash } from '@/models/Flash.js';
 import { MiFlashLike } from '@/models/FlashLike.js';
 import { MiUserMemo } from '@/models/UserMemo.js';
+import { MiChatE2eeDevice } from '@/models/ChatE2eeDevice.js';
+import { MiChatE2eeOneTimePreKey } from '@/models/ChatE2eeOneTimePreKey.js';
 import { MiChatMessage } from '@/models/ChatMessage.js';
 import { MiChatRoom } from '@/models/ChatRoom.js';
 import { MiChatRoomMembership } from '@/models/ChatRoomMembership.js';
@@ -250,6 +252,8 @@ export const entities = [
 	MiFlashLike,
 	MiUserMemo,
 	MiChatMessage,
+	MiChatE2eeDevice,
+	MiChatE2eeOneTimePreKey,
 	MiChatRoom,
 	MiChatRoomMembership,
 	MiChatRoomInvitation,

@@ -46,6 +46,17 @@ export const packedChatMessageSchema = {
 			type: 'string',
 			optional: true, nullable: true,
 		},
+		e2ee: {
+			type: 'object',
+			optional: true, nullable: true,
+			additionalProperties: true,
+			properties: {
+				v: {
+					type: 'number',
+					optional: false, nullable: false,
+				},
+			},
+		},
 		fileId: {
 			type: 'string',
 			optional: true, nullable: true,
@@ -114,6 +125,17 @@ export const packedChatMessageLiteSchema = {
 			type: 'string',
 			optional: true, nullable: true,
 		},
+		e2ee: {
+			type: 'object',
+			optional: true, nullable: true,
+			additionalProperties: true,
+			properties: {
+				v: {
+					type: 'number',
+					optional: false, nullable: false,
+				},
+			},
+		},
 		fileId: {
 			type: 'string',
 			optional: true, nullable: true,
@@ -169,6 +191,17 @@ export const packedChatMessageLiteFor1on1Schema = {
 			type: 'string',
 			optional: true, nullable: true,
 		},
+		e2ee: {
+			type: 'object',
+			optional: true, nullable: true,
+			additionalProperties: true,
+			properties: {
+				v: {
+					type: 'number',
+					optional: false, nullable: false,
+				},
+			},
+		},
 		fileId: {
 			type: 'string',
 			optional: true, nullable: true,
@@ -223,6 +256,17 @@ export const packedChatMessageLiteForRoomSchema = {
 		text: {
 			type: 'string',
 			optional: true, nullable: true,
+		},
+		e2ee: {
+			type: 'object',
+			optional: true, nullable: true,
+			additionalProperties: true,
+			properties: {
+				v: {
+					type: 'number',
+					optional: false, nullable: false,
+				},
+			},
 		},
 		fileId: {
 			type: 'string',

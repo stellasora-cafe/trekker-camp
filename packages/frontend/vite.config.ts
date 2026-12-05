@@ -125,6 +125,12 @@ export function getConfig(): UserConfig {
 		clearScreen: false,
 
 		server: {
+			fs: {
+				allow: [
+					path.resolve(__dirname),
+					path.resolve(__dirname, '../..'),
+				],
+			},
 			// The backend allows access from any addresses, so vite also allows access from any addresses.
 			host: '0.0.0.0',
 			allowedHosts: host ? [host] : undefined,
@@ -165,6 +171,7 @@ export function getConfig(): UserConfig {
 			extensions,
 			alias: [
 				{ find: '@/', replacement: __dirname + '/src/' },
+				{ find: '@heart-chain/', replacement: path.resolve(__dirname, '../heart-chain-e2ee/pkg/') + '/' },
 				{ find: '@@/', replacement: __dirname + '/../frontend-shared/' },
 				// Separately managed camp assets, including MiSans, keep their
 				// runtime URLs in development and in the published CSS.

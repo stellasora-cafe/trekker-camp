@@ -1114,6 +1114,33 @@ type ChartsUsersRequest = operations['charts___users']['requestBody']['content']
 type ChartsUsersResponse = operations['charts___users']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
+type ChatE2eeBundlesRequest = operations['chat___e2ee___bundles']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChatE2eeBundlesResponse = operations['chat___e2ee___bundles']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type ChatE2eeMineResponse = operations['chat___e2ee___mine']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type ChatE2eePrekeysClaimRequest = operations['chat___e2ee___prekeys___claim']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChatE2eePrekeysClaimResponse = operations['chat___e2ee___prekeys___claim']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type ChatE2eePrekeysRequest = operations['chat___e2ee___prekeys']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChatE2eePrekeysResponse = operations['chat___e2ee___prekeys']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type ChatE2eeRegisterRequest = operations['chat___e2ee___register']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChatE2eeRegisterResponse = operations['chat___e2ee___register']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
 type ChatHistoryRequest = operations['chat___history']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
@@ -1811,6 +1838,15 @@ declare namespace entities {
         ChartsUserReactionsResponse,
         ChartsUsersRequest,
         ChartsUsersResponse,
+        ChatE2eeBundlesRequest,
+        ChatE2eeBundlesResponse,
+        ChatE2eeMineResponse,
+        ChatE2eePrekeysRequest,
+        ChatE2eePrekeysResponse,
+        ChatE2eePrekeysClaimRequest,
+        ChatE2eePrekeysClaimResponse,
+        ChatE2eeRegisterRequest,
+        ChatE2eeRegisterResponse,
         ChatHistoryRequest,
         ChatHistoryResponse,
         ChatMessagesCreateToRoomRequest,
