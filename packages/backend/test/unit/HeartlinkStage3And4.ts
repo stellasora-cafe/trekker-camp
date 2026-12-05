@@ -284,7 +284,7 @@ describe('Heartlink Stage 3 and 4 on PostgreSQL', () => {
 		const ticket = await cases.auth({ ...challenge, signature: authSig('auth') });
 		expect(await cases.appealAccess('list', null, { ...challenge, ...ticket, signature: authSig('list') })).toBe('alice');
 		const http = Fastify({ trustProxy: true });
-		const api = new ApiCallService({ enableIpLogging: false } as never, config, {} as never, {
+		const api = new ApiCallService({} as never, { enableIpLogging: false } as never, config, {} as never, {
 			authenticate: async (bearer: string | null) => bearer ? [await db.manager.findOneByOrFail(MiUser, { id: 'alice' }), null] : [null, null],
 		} as never, { limit: vi.fn() } as never, { getUserPolicies: async () => ({ rateLimitFactor: 1 }) } as never, { logger: {} } as never,
 		{ startSpan: (_: string, cb: () => unknown) => cb() } as never, agents);

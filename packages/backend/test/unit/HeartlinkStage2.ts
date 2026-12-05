@@ -140,7 +140,7 @@ async function download(actor: string, params: { convId: string; blobId: string;
 	const server = Fastify();
 	const authenticate = { authenticate: async () => [{ id: actor }, null, null] };
 	const telemetry = { startSpan: async (_name: string, run: () => Promise<unknown>) => run() };
-	const api = new ApiCallService({ enableIpLogging: false } as never, config, {} as never, authenticate as never, {} as never, roles,
+	const api = new ApiCallService({} as never, { enableIpLogging: false } as never, config, {} as never, authenticate as never, {} as never, roles,
 		{ logger: {} } as never, telemetry as never, {} as never);
 	const endpoint = { name: 'heartlink/files/download', meta: downloadMeta, params: downloadParams, exec: new Download(files).exec };
 	try {
