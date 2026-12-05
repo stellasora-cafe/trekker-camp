@@ -190,7 +190,7 @@ export class ChatE2eeService {
 		for (const copy of envelope.copies) {
 			const device = await this.chatE2eeDevicesRepository.findOneBy({ userId: copy.userId, deviceId: copy.deviceId });
 			if (device == null) throw new HeartChainProtocolError('no-device');
-			if (copy.type === 'initial' && copy.handshake && device.signedPreKeyId !== copy.handshake.signedPreKeyId) {
+			if (copy.type === 'initial' && copy.handshake && (device.signedPreKeyId !== copy.handshake.signedPreKeyId || device.kyberPreKeyId !== copy.handshake.kyberPreKeyId)) {
 				throw new HeartChainProtocolError('no-prekey');
 			}
 		}
@@ -240,15 +240,18 @@ export class ChatE2eeService {
 	@bindThis
 	private async insertPreKeys(userId: string, deviceId: number, keys: { id: number; publicKey: string; }[]): Promise<void> {
 		if (keys.length === 0) return;
-		const stored = await this.chatE2eeOneTimePreKeysRepository.countBy({ userId, deviceId });
-		if (stored + keys.length > MAX_STORED_PREKEYS) throw new HeartChainProtocolError('too-many');
-		for (const key of keys) {
-			await this.db.query(
-				`INSERT INTO "chat_e2ee_onetime_prekey" ("id", "userId", "deviceId", "preKeyId", "publicKey")
-				 VALUES ($1, $2, $3, $4, $5)
-				 ON CONFLICT ("userId", "deviceId", "preKeyId") DO NOTHING`,
-				[this.idService.gen(), userId, deviceId, key.id, key.publicKey],
-			);
-		}
+		await this.db.transaction(async manager => {
+			await manager.query(`SELECT id FROM "chat_e2ee_device" WHERE "userId" = $1 FOR UPDATE`, [userId]);
+			const stored = await manager.count(MiChatE2eeOneTimePreKey, { where: { userId, deviceId } });
+			if (stored + keys.length > MAX_STORED_PREKEYS) throw new HeartChainProtocolError('too-many');
+			for (const key of keys) {
+				await manager.query(
+					`INSERT INTO "chat_e2ee_onetime_prekey" ("id", "userId", "deviceId", "preKeyId", "publicKey")
+					 VALUES ($1, $2, $3, $4, $5)
+					 ON CONFLICT ("userId", "deviceId", "preKeyId") DO NOTHING`,
+					[this.idService.gen(), userId, deviceId, key.id, key.publicKey],
+				);
+			}
+		});
 	}
 }

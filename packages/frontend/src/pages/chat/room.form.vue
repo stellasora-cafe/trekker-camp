@@ -79,7 +79,7 @@ async function onPaste(ev: ClipboardEvent) {
 	const clipboardData = ev.clipboardData;
 	const items = clipboardData.items;
 
-	if (props.user && items[0]?.kind === 'file') {
+	if (props.user && Array.from(items).some(item => item.kind === 'file')) {
 		os.alert({ type: 'error', text: i18n.ts._chat.e2eeNoAttachment });
 		return;
 	}

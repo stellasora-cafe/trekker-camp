@@ -42,8 +42,9 @@ mod wasm_api {
         state_json: &str,
         user_id: &str,
         device_id: u32,
+        identity_ed25519: &str,
     ) -> Result<bool, JsValue> {
-        crate::has_session(state_json, user_id, device_id).map_err(js_err)
+        crate::has_session(state_json, user_id, device_id, identity_ed25519).map_err(js_err)
     }
 
     #[wasm_bindgen(js_name = heartChainPublicBundle)]
@@ -303,6 +304,20 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(rejected.code, "identity-changed");
+        assert!(has_session(
+            &encrypted["state"].to_string(),
+            "bob",
+            1,
+            bob["bundle"]["identityEd25519"].as_str().unwrap(),
+        )
+        .unwrap());
+        assert!(!has_session(
+            &encrypted["state"].to_string(),
+            "bob",
+            1,
+            replacement["bundle"]["identityEd25519"].as_str().unwrap(),
+        )
+        .unwrap());
         let accepted = encrypt(
             &encrypted["state"].to_string(),
             "alice",
@@ -330,6 +345,87 @@ mod tests {
             forward,
             safety_number(&left, &json!(["c"]).to_string()).unwrap()
         );
+    }
+
+    #[test]
+    fn simultaneous_initial_messages_converge() {
+        let alice = device();
+        let bob = device();
+        let to_bob = peer_bundle("bob", 1, &bob["bundle"], 0);
+        let to_alice = peer_bundle("alice", 1, &alice["bundle"], 0);
+        let from_alice = serde_json::from_str::<Value>(
+            &encrypt(
+                &alice["state"].to_string(),
+                "alice",
+                1,
+                &json!([to_bob]).to_string(),
+                "甲",
+                false,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let from_bob = serde_json::from_str::<Value>(
+            &encrypt(
+                &bob["state"].to_string(),
+                "bob",
+                1,
+                &json!([to_alice]).to_string(),
+                "乙",
+                false,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let alice_state = serde_json::from_str::<Value>(
+            &decrypt(
+                &from_alice["state"].to_string(),
+                "alice",
+                1,
+                &from_bob["envelope"].to_string(),
+                false,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let bob_state = serde_json::from_str::<Value>(
+            &decrypt(
+                &from_bob["state"].to_string(),
+                "bob",
+                1,
+                &from_alice["envelope"].to_string(),
+                false,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(alice_state["plaintext"], "乙");
+        assert_eq!(bob_state["plaintext"], "甲");
+        let next = serde_json::from_str::<Value>(
+            &encrypt(
+                &alice_state["state"].to_string(),
+                "alice",
+                1,
+                &json!([peer_bundle("bob", 1, &bob["bundle"], 1)]).to_string(),
+                "丙",
+                false,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(next["envelope"]["copies"][0]["type"], "ratchet");
+        let opened = serde_json::from_str::<Value>(
+            &decrypt(
+                &bob_state["state"].to_string(),
+                "bob",
+                1,
+                &next["envelope"].to_string(),
+                false,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(opened["plaintext"], "丙");
     }
 
     #[test]

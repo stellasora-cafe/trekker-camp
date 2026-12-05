@@ -8,7 +8,7 @@ import { ensureSignin } from '@/i.js';
 import { i18n } from '@/i18n.js';
 import * as os from '@/os.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
-import { heartChainStoreGet, heartChainStoreSet } from '@/heart-chain/store.js';
+import { heartChainStoreGet, heartChainStoreSet, heartChainStoreSetMany } from '@/heart-chain/store.js';
 
 type Wasm = typeof import('@heart-chain/heart_chain_crypto.js');
 
@@ -51,19 +51,31 @@ export const heartChainFailure = reactive<Record<string, 'cannot-decrypt' | 'ide
 
 let wasmPromise: Promise<Wasm> | null = null;
 let queue: Promise<void> = Promise.resolve();
-let lastUserId = '';
-let lastMessages: HeartChainTimelineMessage[] = [];
+const timelines = new Map<string, HeartChainTimelineMessage[]>();
 const acceptedIdentity = new Set<string>();
 
 function wasm(): Promise<Wasm> {
-	wasmPromise ??= import('@heart-chain/heart_chain_crypto.js');
+	wasmPromise ??= (async () => {
+		const [glue, wasmUrl] = await Promise.all([
+			import('@heart-chain/heart_chain_crypto.js'),
+			import('@heart-chain/heart_chain_crypto_bg.wasm?url'),
+		]);
+		await glue.default({ module_or_path: wasmUrl.default });
+		return glue;
+	})();
 	return wasmPromise;
 }
 
 function enqueue<T>(task: () => Promise<T>): Promise<T> {
-	const run = queue.then(task, task);
-	queue = run.then(() => undefined, () => undefined);
-	return run;
+	const run = () => {
+		if (typeof navigator !== 'undefined' && navigator.locks != null) {
+			return navigator.locks.request('heart-chain-e2ee', task);
+		}
+		return task();
+	};
+	const chained = queue.then(run, run);
+	queue = chained.then(() => undefined, () => undefined);
+	return chained;
 }
 
 function codeOf(error: unknown): string {
@@ -78,12 +90,6 @@ function post<T>(endpoint: string, data: Record<string, unknown> = {}): Promise<
 
 function stateKey(userId: string): string {
 	return `state:${userId}`;
-}
-
-async function remember(messageId: string, text: string): Promise<void> {
-	heartChainPlaintext[messageId] = text;
-	delete heartChainFailure[messageId];
-	await heartChainStoreSet(`plain:${messageId}`, text);
 }
 
 async function ensureInner(userId: string): Promise<string> {
@@ -129,7 +135,7 @@ async function sendInner(recipientUserId: string, text: string, acceptIdentityCh
 
 	const prepared = [];
 	for (const device of devices) {
-		const has = api.heartChainHasSession(state, recipientUserId, device.deviceId);
+		const has = api.heartChainHasSession(state, recipientUserId, device.deviceId, device.identityEd25519);
 		let oneTimePreKey: { id: number; publicKey: string } | null = null;
 		if (!has) {
 			const claimed = await post<{ deviceId: number; oneTimePreKey: { id: number; publicKey: string } | null }[]>('chat/e2ee/prekeys/claim', {
@@ -149,13 +155,20 @@ async function sendInner(recipientUserId: string, text: string, acceptIdentityCh
 		throw new Error(codeOf(err));
 	}
 	const initial = encrypted.envelope.copies.some(copy => copy.type === 'initial');
-	if (!initial) await heartChainStoreSet(stateKey(userId), JSON.stringify(encrypted.state));
+	const persisted = JSON.stringify(encrypted.state);
+	// 后续消息先落会话再请求。请求失败会空跳一次链密钥，但不会在丢响应后重用同一把消息密钥。
+	// 第一条握手失败则不落会话，避免对端从未建立时本地已经往前走。
+	if (!initial) await heartChainStoreSet(stateKey(userId), persisted);
 	const message = await post<{ id: string }>('chat/messages/create-to-user', {
 		toUserId: recipientUserId,
 		e2ee: encrypted.envelope,
 	});
-	if (initial) await heartChainStoreSet(stateKey(userId), JSON.stringify(encrypted.state));
-	await remember(message.id, text);
+	await heartChainStoreSetMany([
+		[stateKey(userId), persisted],
+		[`plain:${message.id}`, text],
+	]);
+	heartChainPlaintext[message.id] = text;
+	delete heartChainFailure[message.id];
 }
 
 async function syncInner(userId: string, messages: HeartChainTimelineMessage[]): Promise<void> {
@@ -182,8 +195,12 @@ async function syncInner(userId: string, messages: HeartChainTimelineMessage[]):
 		try {
 			const decrypted = JSON.parse(api.heartChainDecrypt(state, userId, 1, JSON.stringify(message.e2ee), acceptedIdentity.has(message.id))) as { state: unknown; plaintext: string };
 			state = JSON.stringify(decrypted.state);
-			await heartChainStoreSet(stateKey(userId), state);
-			await remember(message.id, decrypted.plaintext);
+			await heartChainStoreSetMany([
+				[stateKey(userId), state],
+				[`plain:${message.id}`, decrypted.plaintext],
+			]);
+			heartChainPlaintext[message.id] = decrypted.plaintext;
+			delete heartChainFailure[message.id];
 		} catch (err) {
 			const code = codeOf(err);
 			if (code === 'identity-changed') {
@@ -199,15 +216,14 @@ export function sendHeartChainMessage(recipientUserId: string, text: string, acc
 	return enqueue(() => sendInner(recipientUserId, text, acceptIdentityChange));
 }
 
-export function syncHeartChainTimeline(userId: string, messages: HeartChainTimelineMessage[]): Promise<void> {
-	lastUserId = userId;
-	lastMessages = messages;
+export function syncHeartChainTimeline(userId: string, peerUserId: string, messages: HeartChainTimelineMessage[]): Promise<void> {
+	timelines.set(peerUserId, messages);
 	return enqueue(() => syncInner(userId, messages));
 }
 
-export function acceptHeartChainIdentity(messageId: string): Promise<void> {
+export function acceptHeartChainIdentity(messageId: string, peerUserId: string): Promise<void> {
 	acceptedIdentity.add(messageId);
-	return enqueue(() => syncInner(lastUserId, lastMessages));
+	return enqueue(() => syncInner(ensureSignin().id, timelines.get(peerUserId) ?? []));
 }
 
 export async function heartChainSafetyNumber(remoteUserId: string): Promise<string> {

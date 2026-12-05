@@ -57,6 +57,7 @@ type HeartChainHandshake = {
 	kemCiphertext: string;
 	signedPreKeyId: number;
 	oneTimePreKeyId: number;
+	kyberPreKeyId: number;
 	identityEd25519: string;
 	identityX25519: string;
 	identityX25519Sig: string;
@@ -166,6 +167,7 @@ export function assertHeartChainEnvelope(value: unknown, fromUserId: string, toU
 				kemCiphertext: copy.handshake.kemCiphertext as string,
 				signedPreKeyId: requirePositiveInt(copy.handshake.signedPreKeyId),
 				oneTimePreKeyId: requirePositiveInt(copy.handshake.oneTimePreKeyId),
+				kyberPreKeyId: requirePositiveInt(copy.handshake.kyberPreKeyId),
 				identityEd25519: copy.handshake.identityEd25519 as string,
 				identityX25519: copy.handshake.identityX25519 as string,
 				identityX25519Sig: copy.handshake.identityX25519Sig as string,

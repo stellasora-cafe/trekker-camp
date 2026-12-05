@@ -207,7 +207,7 @@ async function initialize() {
 
 		user.value = u;
 		messages.value = m.map(x => normalizeMessage(x));
-		if (u.host == null) void syncHeartChainTimeline($i.id, messages.value);
+		if (u.host == null) void syncHeartChainTimeline($i.id, u.id, messages.value);
 
 		if (messages.value.length === LIMIT) {
 			canFetchMore.value = true;
@@ -309,7 +309,7 @@ async function fetchMore() {
 	});
 
 	messages.value.push(...newMessages.map(x => normalizeMessage(x)));
-	if (props.userId && user.value?.host == null) void syncHeartChainTimeline($i.id, messages.value);
+	if (props.userId && user.value?.host == null) void syncHeartChainTimeline($i.id, props.userId, messages.value);
 
 	canFetchMore.value = newMessages.length === LIMIT;
 	moreFetching.value = false;
@@ -347,7 +347,7 @@ async function recoverMessages() {
 			if (touched.has(message.id) || (oldest != null && message.id < oldest)) merged.set(message.id, message);
 		}
 		messages.value = [...merged.values()].sort((a, b) => a.id > b.id ? -1 : a.id < b.id ? 1 : 0);
-		if (props.userId && user.value?.host == null) void syncHeartChainTimeline($i.id, messages.value);
+		if (props.userId && user.value?.host == null) void syncHeartChainTimeline($i.id, props.userId, messages.value);
 	} catch { /* Keep the current conversation and draft during reconnect. */ } finally { recoveryTouched = null; }
 }
 
@@ -357,7 +357,7 @@ function onMessage(message: Misskey.entities.ChatMessageLite) {
 	sound.playMisskeySfx('chatMessage');
 
 	messages.value.unshift(normalizeMessage(message));
-	if (props.userId && user.value?.host == null) void syncHeartChainTimeline($i.id, messages.value);
+	if (props.userId && user.value?.host == null) void syncHeartChainTimeline($i.id, props.userId, messages.value);
 
 	// TODO: DOM的にバックグラウンドになっていないかどうかも考慮する
 	if (message.fromUserId !== $i.id && !window.document.hidden && isActivated) {
@@ -478,8 +478,12 @@ function showMenu(ev: PointerEvent) {
 						title: i18n.ts._chat.e2eeSafetyNumber,
 						text: `${i18n.ts._chat.e2eeSafetyNumberDescription}\n\n${number}`,
 					});
-				}).catch(() => {
-					os.alert({ type: 'error', text: i18n.ts._chat.e2eePeerNotReady });
+				}).catch(err => {
+					if (err instanceof Error && err.message === 'cancelled') return;
+					os.alert({
+						type: 'error',
+						text: err instanceof Error && err.message === 'peer-not-ready' ? i18n.ts._chat.e2eePeerNotReady : i18n.ts._chat.e2eeUnavailable,
+					});
 				});
 			},
 		});

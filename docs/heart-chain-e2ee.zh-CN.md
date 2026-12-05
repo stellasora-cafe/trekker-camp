@@ -56,6 +56,8 @@ ML-KEM 使用 RustCrypto 的 `ml-kem` 0.3.4。这个实现没有独立审计结�
 
 发送方在链向前走了之后，解不开自己刚发出的那条 Olm 密文。发送设备把明文按服务器消息 id 留在本机。解密会推进会话，只能成功一次，所以要先把新的会话状态和明文缓存写进设备，再允许界面重绘。不要在 Vue 重新挂载时再解一次。
 
+已经建立会话之后，先把推进过的棘轮写入 IndexedDB，再把密文交给服务器。请求失败会空跳一次链密钥。如果等响应成功再写，响应丢失后的重试会重用同一把消息密钥。第一条握手失败则不落会话。会话状态和对应明文放在同一次 IndexedDB 事务里。多个标签页用 Web Locks 串行读写，避免互相覆盖棘轮。
+
 ## 算法标识
 
 每条协议消息都带版本和算法标识，以后可以换算法。第一版只接受这一组，大小写和字符串必须一致：
@@ -72,7 +74,11 @@ ML-KEM 使用 RustCrypto 的 `ml-kem` 0.3.4。这个实现没有独立审计结�
 | `alg.impl` | `vodozemac` |
 | `alg.implVersion` | `0.12.0` |
 
-信封里用 `initial` 表示第一次握手，用 `ratchet` 表示之后的消息。不把握手叫 `prekey`，以免和 Olm 的 PreKey 消息类型撞名。`olmType` 是 Olm 的 0 或 1，`body` 是这条 Olm 消息的 base64。握手字段只出现在 `initial` 上：临时公钥、ML-KEM 密文、已签名预密钥 id、一次性预密钥 id、发起方的 Ed25519 / X25519 公钥和 X25519 签名。
+信封里用 `initial` 表示第一次握手，用 `ratchet` 表示之后的消息。不把握手叫 `prekey`，以免和 Olm 的 PreKey 消息类型撞名。`olmType` 是 Olm 的 0 或 1，`body` 是这条 Olm 消息的 base64。握手字段只出现在 `initial` 上：临时公钥、ML-KEM 密文、已签名预密钥 id、ML-KEM 预密钥 id、一次性预密钥 id、发起方的 Ed25519 / X25519 公钥和 X25519 签名。
+
+双方同时发出第一条 `initial` 时，各自先留一条出站会话。收到对方的 `initial` 仍用对应的一次性预密钥建立入站会话并解开正文，再按 vodozemac 的 session id 字典序留下较小的那条。两端用同一规则，之后的消息落在同一条棘轮上。
+
+加密消息不向服务器请求链接预览。预览会把解开后的网址交回服务器。
 
 服务器保存的是整份信封。它不解密。
 
@@ -116,7 +122,7 @@ ML-KEM 使用 RustCrypto 的 `ml-kem` 0.3.4。这个实现没有独立审计结�
 
 远程用户（`host` 不为空）不能收加密心链。联邦和端到端加密不混用：心链密文不会被重新打包成 ActivityPub 的明文。当前代码路径本来就没有把心链投递出去；加密消息再明确禁止 `uri` 和远程收件人。
 
-领取公钥包时不消耗一次性预密钥。客户端确认本地还没有会话之后，再单独领取一把。这样已经有会话的消息不会把对方的一次性预密钥浪费掉。
+领取公钥包时不消耗一次性预密钥。客户端确认本地还没有这条身份的会话之后，再单独领取一把。身份公钥变了就视为没有会话，确认之后重新领取。已经有会话的消息不会把对方的一次性预密钥浪费掉。领取还要满足和发消息一样的拉黑与心链范围限制，避免陌生人把预密钥领光。
 
 第一版的设备政策：
 
@@ -183,8 +189,8 @@ ML-KEM 使用 RustCrypto 的 `ml-kem` 0.3.4。这个实现没有独立审计结�
 cd packages/heart-chain-e2ee/crypto
 CARGO_BUILD_JOBS=2 cargo test
 CARGO_BUILD_JOBS=2 cargo build --release --target wasm32-unknown-unknown
-wasm-bindgen --target bundler --out-dir ../pkg \
+wasm-bindgen --target web --out-dir ../pkg \
   target/wasm32-unknown-unknown/release/heart_chain_crypto.wasm
 ```
 
-`packages/heart-chain-e2ee/pkg` 里的胶水代码和 wasm 随仓库提交，网页构建不需要在每一台机器上重编。`crypto/target` 不提交。
+`packages/heart-chain-e2ee/pkg` 里的胶水代码和 wasm 随仓库提交，网页构建不需要在每一台机器上重编。`crypto/target` 不提交。胶水使用 `wasm-bindgen --target web`。页面用 `init({ module_or_path })` 装载 wasm 的 URL，不把 wasm 当成 ES 模块导入。

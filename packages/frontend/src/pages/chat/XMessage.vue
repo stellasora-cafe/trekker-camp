@@ -77,7 +77,7 @@ import MkReactionIcon from '@/components/MkReactionIcon.vue';
 import { prefer } from '@/preferences.js';
 import { DI } from '@/di.js';
 import { getHTMLElementOrNull } from '@/utility/get-dom-node-or-null.js';
-import { acceptHeartChainIdentity, heartChainFailure, heartChainPlaintext } from '@/heart-chain/session.js';
+import { acceptHeartChainIdentity, heartChainFailure, heartChainPlaintext, heartChainSafetyNumber } from '@/heart-chain/session.js';
 
 const $i = ensureSignin();
 
@@ -90,10 +90,27 @@ const isMe = computed(() => props.message.fromUserId === $i.id);
 const messageE2ee = computed(() => 'e2ee' in props.message ? (props.message as { e2ee?: unknown }).e2ee : null);
 const shownText = computed(() => messageE2ee.value != null ? (heartChainPlaintext[props.message.id] ?? '') : (props.message.text ?? ''));
 const encryptedStatus = computed(() => messageE2ee.value != null && shownText.value === '' ? (heartChainFailure[props.message.id] ?? 'preparing') : null);
-const urls = computed(() => shownText.value ? extractUrlFromMfm(mfm.parse(shownText.value)) : []);
+const urls = computed(() => messageE2ee.value != null || shownText.value === '' ? [] : extractUrlFromMfm(mfm.parse(shownText.value)));
 
-function acceptIdentity(): void {
-	void acceptHeartChainIdentity(props.message.id);
+async function acceptIdentity(): Promise<void> {
+	const peerId = props.message.fromUserId === $i.id ? ('toUserId' in props.message ? props.message.toUserId : null) : props.message.fromUserId;
+	if (peerId == null) return;
+	let number = '';
+	try {
+		number = await heartChainSafetyNumber(peerId);
+	} catch (err) {
+		if (err instanceof Error && err.message === 'cancelled') return;
+		await os.alert({
+			type: 'error',
+			text: err instanceof Error && err.message === 'peer-not-ready' ? i18n.ts._chat.e2eePeerNotReady : i18n.ts._chat.e2eeUnavailable,
+		});
+		return;
+	}
+	const { canceled } = await os.confirm({
+		type: 'warning',
+		text: `${i18n.ts._chat.e2eeIdentityChanged}\n\n${i18n.ts._chat.e2eeSafetyNumber}\n${number}`,
+	});
+	if (!canceled) await acceptHeartChainIdentity(props.message.id, peerId);
 }
 
 provide(DI.mfmEmojiReactCallback, (reaction) => {

@@ -4,7 +4,7 @@ export const memory: WebAssembly.Memory;
 export const heartChainDecrypt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
 export const heartChainEncrypt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number, number, number];
 export const heartChainGenerateDevice: () => [number, number, number, number];
-export const heartChainHasSession: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
+export const heartChainHasSession: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
 export const heartChainLocalIdentity: (a: number, b: number) => [number, number, number, number];
 export const heartChainPublicBundle: (a: number, b: number) => [number, number, number, number];
 export const heartChainReplenish: (a: number, b: number, c: number) => [number, number, number, number];

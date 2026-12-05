@@ -40,12 +40,19 @@ export async function heartChainStoreGet<T>(key: string): Promise<T | null> {
 }
 
 export async function heartChainStoreSet(key: string, value: unknown): Promise<void> {
+	await heartChainStoreSetMany([[key, value]]);
+}
+
+export async function heartChainStoreSetMany(entries: [string, unknown][]): Promise<void> {
+	if (entries.length === 0) return;
 	const db = await openDb();
 	try {
 		await new Promise<void>((resolve, reject) => {
-			const request = db.transaction(STORE, 'readwrite').objectStore(STORE).put(value, key);
-			request.onsuccess = () => resolve();
-			request.onerror = () => reject(request.error ?? new Error('unavailable'));
+			const store = db.transaction(STORE, 'readwrite').objectStore(STORE);
+			for (const [key, value] of entries) store.put(value, key);
+			store.transaction.oncomplete = () => resolve();
+			store.transaction.onerror = () => reject(store.transaction.error ?? new Error('unavailable'));
+			store.transaction.onabort = () => reject(store.transaction.error ?? new Error('unavailable'));
 		});
 	} finally {
 		db.close();

@@ -42,9 +42,27 @@ function readJson(filePath) {
 	return JSON.parse(fs.readFileSync(filePath, 'utf8'));
 }
 
-function getWorkspacePackageDirs(rootDir) {
+function workspacePatterns(rootDir) {
 	const rootPackageJson = readJson(path.join(rootDir, 'package.json'));
-	const directories = rootPackageJson.workspaces
+	if (Array.isArray(rootPackageJson.workspaces)) return rootPackageJson.workspaces;
+	const yamlPath = path.join(rootDir, 'pnpm-workspace.yaml');
+	const patterns = [];
+	let inPackages = false;
+	for (const line of fs.readFileSync(yamlPath, 'utf8').split('\n')) {
+		if (/^packages:\s*$/.test(line)) {
+			inPackages = true;
+			continue;
+		}
+		if (!inPackages) continue;
+		const match = line.match(/^\s+-\s+['"]?([^'"#]+?)['"]?\s*(?:#.*)?$/);
+		if (match) patterns.push(match[1].trim());
+		else if (/^\S/.test(line)) break;
+	}
+	return patterns;
+}
+
+function getWorkspacePackageDirs(rootDir) {
+	const directories = workspacePatterns(rootDir)
 		.flatMap((workspace) => workspace.includes('*') ? [...fs.globSync(workspace, { cwd: rootDir })] : [workspace])
 		.map((workspace) => path.resolve(rootDir, workspace))
 		.filter((workspaceDir) => fs.existsSync(path.join(workspaceDir, 'package.json')));

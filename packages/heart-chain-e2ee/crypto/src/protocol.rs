@@ -161,6 +161,7 @@ struct Handshake {
     kem_ciphertext: String,
     signed_pre_key_id: u32,
     one_time_pre_key_id: u32,
+    kyber_pre_key_id: u32,
     identity_ed25519: String,
     identity_x25519: String,
     identity_x25519_sig: String,
@@ -395,12 +396,18 @@ pub fn replenish(state_json: &str, count: u32) -> Result<String, CryptoError> {
     )
 }
 
-pub fn has_session(state_json: &str, user_id: &str, device_id: u32) -> Result<bool, CryptoError> {
+pub fn has_session(
+    state_json: &str,
+    user_id: &str,
+    device_id: u32,
+    identity_ed25519: &str,
+) -> Result<bool, CryptoError> {
     let state = parse_state(state_json)?;
-    Ok(state
-        .sessions
-        .iter()
-        .any(|session| session.user_id == user_id && session.device_id == device_id))
+    Ok(state.sessions.iter().any(|session| {
+        session.user_id == user_id
+            && session.device_id == device_id
+            && session.identity_ed25519 == identity_ed25519
+    }))
 }
 
 pub fn public_bundle(state_json: &str) -> Result<String, CryptoError> {
@@ -477,11 +484,6 @@ fn agree_as_alice(
     peer: &PeerBundle,
     one_time: &Curve25519PublicKey,
 ) -> Result<(AgreementPublic, Curve25519SecretKey), CryptoError> {
-    verify(
-        &peer.identity_ed25519,
-        &unb64(&peer.identity_x25519)?,
-        &peer.identity_x25519_sig,
-    )?;
     let peer_x25519 = Curve25519PublicKey::from_slice(&unb64(&peer.identity_x25519)?)
         .map_err(|_| err("invalid-bundle"))?;
     verify(
@@ -528,7 +530,9 @@ fn agree_as_bob(
     account: &Account,
     handshake: &Handshake,
 ) -> Result<([u8; 32], [u8; 32], Curve25519PublicKey), CryptoError> {
-    if handshake.signed_pre_key_id != state.signed_pre_key_id || handshake.one_time_pre_key_id == 0
+    if handshake.signed_pre_key_id != state.signed_pre_key_id
+        || handshake.kyber_pre_key_id != state.kyber_pre_key_id
+        || handshake.one_time_pre_key_id == 0
     {
         return Err(err("unknown-prekey"));
     }
@@ -541,14 +545,17 @@ fn agree_as_bob(
         .map_err(|_| err("invalid-envelope"))?;
     let ephemeral = Curve25519PublicKey::from_slice(&unb64(&handshake.ephemeral_key)?)
         .map_err(|_| err("invalid-envelope"))?;
-    let signed_secret =
-        Curve25519SecretKey::from_slice(&unb64_exact(&state.signed_pre_key_secret_b64)?);
+    let mut signed_secret_bytes = unb64_exact(&state.signed_pre_key_secret_b64)?;
+    let signed_secret = Curve25519SecretKey::from_slice(&signed_secret_bytes);
+    signed_secret_bytes.zeroize();
     let one_time = state
         .one_time_pre_keys
         .iter()
         .find(|item| item.id == handshake.one_time_pre_key_id)
         .ok_or(err("unknown-prekey"))?;
-    let one_time_secret = Curve25519SecretKey::from_slice(&unb64_exact(&one_time.secret_b64)?);
+    let mut one_time_secret_bytes = unb64_exact(&one_time.secret_b64)?;
+    let one_time_secret = Curve25519SecretKey::from_slice(&one_time_secret_bytes);
+    one_time_secret_bytes.zeroize();
     let (dk, _) = kyber_keys_from_seed(&unb64(&state.kyber_seed_b64)?)?;
     let kem_ct = unb64(&handshake.kem_ciphertext)?;
     let shared = dk
@@ -778,6 +785,7 @@ pub fn encrypt(
                 kem_ciphertext: b64(&agreement.kem_ciphertext),
                 signed_pre_key_id: peer.signed_pre_key_id,
                 one_time_pre_key_id: one_time_public.id,
+                kyber_pre_key_id: peer.kyber_pre_key_id,
                 identity_ed25519: b64(account.identity_keys().ed25519.as_bytes()),
                 identity_x25519: b64(account.identity_keys().curve25519.as_bytes()),
                 identity_x25519_sig: sign(&account, account.identity_keys().curve25519.as_bytes()),
@@ -828,15 +836,68 @@ pub fn decrypt(
         accept_identity_change,
     )?;
 
-    let plaintext = if let Some(mut session) = load_session(
+    let existing = load_session(
         &state,
         &envelope.sender.user_id,
         envelope.sender.device_id,
         &envelope.sender.identity_ed25519,
-    )? {
-        if copy.kind != "ratchet" {
-            return Err(err("invalid-envelope"));
+    )?;
+
+    // 双方同时发出第一条 initial 时，各有一条出站会话。入站握手照常解开，
+    // 再按 session id 的字典序留下较小的那条，两端会收敛到同一条棘轮。
+    let plaintext = if copy.kind == "initial" {
+        let handshake = copy.handshake.as_ref().ok_or(err("invalid-envelope"))?;
+        if handshake.identity_ed25519 != envelope.sender.identity_ed25519 {
+            return Err(err("bad-signature"));
         }
+        let account = open_account(&state)?;
+        let (mut root, mut chain, ephemeral) = agree_as_bob(&state, &account, handshake)?;
+        let message = olm_from_parts(copy.olm_type, &copy.body)?;
+        let one_time = state
+            .one_time_pre_keys
+            .iter()
+            .find(|item| item.id == handshake.one_time_pre_key_id)
+            .ok_or(err("unknown-prekey"))?;
+        let one_time_public = x25519_public(&Curve25519SecretKey::from_slice(&unb64_exact(
+            &one_time.secret_b64,
+        )?));
+        let alice_identity = Curve25519PublicKey::from_slice(&unb64(&handshake.identity_x25519)?)
+            .map_err(|_| err("invalid-envelope"))?;
+        let mut inbound = Session::from_root_key_material_inbound(
+            SessionConfig::version_1(),
+            session_keys(&alice_identity, &ephemeral, &one_time_public),
+            &root,
+            &chain,
+            ratchet_public(&message),
+        );
+        let bytes = match inbound.decrypt(&message) {
+            Ok(bytes) => bytes,
+            Err(_) => {
+                root.zeroize();
+                chain.zeroize();
+                return Err(err("decrypt-failed"));
+            }
+        };
+        root.zeroize();
+        chain.zeroize();
+        let text = open_payload(&bytes)?;
+        state
+            .one_time_pre_keys
+            .retain(|item| item.id != handshake.one_time_pre_key_id);
+        let chosen = match existing {
+            Some(current) if current.session_id() < inbound.session_id() => current,
+            _ => inbound,
+        };
+        save_session(
+            &mut state,
+            &envelope.sender.user_id,
+            envelope.sender.device_id,
+            &envelope.sender.identity_ed25519,
+            &chosen,
+        )?;
+        text
+    } else if copy.kind == "ratchet" {
+        let mut session = existing.ok_or(err("invalid-envelope"))?;
         let message = olm_from_parts(copy.olm_type, &copy.body)?;
         let bytes = session
             .decrypt(&message)
@@ -850,48 +911,7 @@ pub fn decrypt(
         )?;
         open_payload(&bytes)?
     } else {
-        if copy.kind != "initial" {
-            return Err(err("invalid-envelope"));
-        }
-        let handshake = copy.handshake.as_ref().ok_or(err("invalid-envelope"))?;
-        if handshake.identity_ed25519 != envelope.sender.identity_ed25519 {
-            return Err(err("bad-signature"));
-        }
-        let account = open_account(&state)?;
-        let (root, chain, ephemeral) = agree_as_bob(&state, &account, handshake)?;
-        let message = olm_from_parts(copy.olm_type, &copy.body)?;
-        let one_time = state
-            .one_time_pre_keys
-            .iter()
-            .find(|item| item.id == handshake.one_time_pre_key_id)
-            .ok_or(err("unknown-prekey"))?;
-        let one_time_public = x25519_public(&Curve25519SecretKey::from_slice(&unb64_exact(
-            &one_time.secret_b64,
-        )?));
-        let alice_identity = Curve25519PublicKey::from_slice(&unb64(&handshake.identity_x25519)?)
-            .map_err(|_| err("invalid-envelope"))?;
-        let mut session = Session::from_root_key_material_inbound(
-            SessionConfig::version_1(),
-            session_keys(&alice_identity, &ephemeral, &one_time_public),
-            &root,
-            &chain,
-            ratchet_public(&message),
-        );
-        let bytes = session
-            .decrypt(&message)
-            .map_err(|_| err("decrypt-failed"))?;
-        let text = open_payload(&bytes)?;
-        state
-            .one_time_pre_keys
-            .retain(|item| item.id != handshake.one_time_pre_key_id);
-        save_session(
-            &mut state,
-            &envelope.sender.user_id,
-            envelope.sender.device_id,
-            &envelope.sender.identity_ed25519,
-            &session,
-        )?;
-        text
+        return Err(err("invalid-envelope"));
     };
 
     serde_json::to_string(&json!({ "state": state, "plaintext": plaintext }))

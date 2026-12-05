@@ -5,6 +5,7 @@
 
 import { PrimaryColumn, Entity, Index, JoinColumn, Column, ManyToOne } from 'typeorm';
 import { id } from './util/id.js';
+import type { HeartChainEnvelope } from '@/core/heart-chain/envelope.js';
 import { MiUser } from './User.js';
 import { MiDriveFile } from './DriveFile.js';
 import { MiChatRoom } from './ChatRoom.js';
@@ -59,7 +60,7 @@ export class MiChatMessage {
 	@Column('jsonb', {
 		nullable: true,
 	})
-	public e2ee: { v: number; [key: string]: unknown } | null;
+	public e2ee: HeartChainEnvelope | null;
 
 	@Column('varchar', {
 		length: 512, nullable: true,

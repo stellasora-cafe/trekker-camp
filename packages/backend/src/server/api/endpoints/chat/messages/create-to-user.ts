@@ -144,9 +144,14 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				throw err;
 			}
 
-			return await this.chatService.createMessageToUser(me, toUser, {
-				e2ee: envelope,
-			});
+			try {
+				return await this.chatService.createMessageToUser(me, toUser, {
+					e2ee: envelope,
+				});
+			} catch (err) {
+				if (err instanceof Error && err.message === 'blocked') throw new ApiError(meta.errors.youHaveBeenBlocked);
+				throw err;
+			}
 		});
 	}
 }
