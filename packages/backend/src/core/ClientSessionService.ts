@@ -118,7 +118,7 @@ export class ClientSessionService implements OnApplicationShutdown {
 			const found = await this.users.findOneBy({ id: session.userId });
 			return found && found.host === null ? found as MiLocalUser : undefined;
 		});
-		if (!user || user.host !== null || user.isSuspended || user.isDeleted) return null;
+		if (!user || user.host !== null || user.isSuspended) return null;
 
 		const now = Date.now();
 		if (now - session.lastActiveAt.getTime() >= LAST_ACTIVE_TOUCH_INTERVAL_MS) {

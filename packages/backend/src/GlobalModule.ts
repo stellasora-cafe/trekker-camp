@@ -95,7 +95,7 @@ const $redis: Provider = {
 const $redisForPub: Provider = {
 	provide: DI.redisForPub,
 	useFactory: (config: Config) => {
-		return createRedisClient(config.redisForPubsub, 'pub', { enableAutoPipelining: true });
+		return createRedisClient(config.redisForPubsub, 'pub');
 	},
 	inject: [DI.config],
 };
@@ -104,6 +104,7 @@ const $redisForSub: Provider = {
 	provide: DI.redisForSub,
 	useFactory: (config: Config) => {
 		const redis = createRedisClient(config.redisForPubsub, 'sub');
+		redis.setMaxListeners(32);
 		redis.subscribe(config.host).catch((err) => {
 			redisLogger.error(`Redis(sub) subscribe failed: ${err instanceof Error ? err.message : String(err)}`);
 		});

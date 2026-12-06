@@ -132,6 +132,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 	private userPoliciesCache: MemoryKVCache<{
 		policies: RolePolicies;
 		metaPoliciesRef: MiMeta['policies'];
+		cachedAt: number;
 		expiresAt: number;
 	}>;
 	private notificationService: NotificationService;
@@ -405,7 +406,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 
 		const now = Date.now();
 		const cached = this.userPoliciesCache.get(userId);
-		if (cached != null && cached.metaPoliciesRef === this.meta.policies && now < cached.expiresAt) {
+		if (cached != null && cached.metaPoliciesRef === this.meta.policies && now >= cached.cachedAt && now < cached.expiresAt) {
 			return cached.policies;
 		}
 
@@ -509,6 +510,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 		this.userPoliciesCache.set(userId, {
 			policies: result,
 			metaPoliciesRef: this.meta.policies,
+			cachedAt: now,
 			expiresAt: earliestExpiry,
 		});
 
@@ -648,6 +650,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 			lastUsedAt: new Date(),
 		});
 
+		this.userPoliciesCache.delete(userId);
 		this.globalEventService.publishInternalEvent('userRoleAssigned', created);
 
 		const user = await this.usersRepository.findOneByOrFail({ id: userId });
@@ -691,6 +694,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 			lastUsedAt: now,
 		});
 
+		this.userPoliciesCache.delete(userId);
 		this.globalEventService.publishInternalEvent('userRoleUnassigned', existing);
 
 		if (moderator) {
@@ -746,6 +750,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 			policies: values.policies,
 		});
 
+		this.userPoliciesCache.clear();
 		this.globalEventService.publishInternalEvent('roleCreated', created);
 
 		if (moderator) {
@@ -767,6 +772,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 		});
 
 		const updated = await this.rolesRepository.findOneByOrFail({ id: role.id });
+		this.userPoliciesCache.clear();
 		this.globalEventService.publishInternalEvent('roleUpdated', updated);
 
 		if (moderator) {
@@ -781,6 +787,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 	@bindThis
 	public async delete(role: MiRole, moderator?: MiUser): Promise<void> {
 		await this.rolesRepository.delete({ id: role.id });
+		this.userPoliciesCache.clear();
 		this.globalEventService.publishInternalEvent('roleDeleted', role);
 
 		if (moderator) {
