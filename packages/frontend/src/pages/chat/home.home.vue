@@ -118,7 +118,7 @@ async function createRoom() {
 		const hasCloud = await misskeyApi('heartlink/directory/get', { userId: $i.id }).then(() => true).catch(() => false);
 		const unlocked = await new Promise<boolean>((resolve) => {
 			void os.popupAsyncWithDialog(import('@/components/HeartlinkPinModal.vue').then(x => x.default), {
-				mode: hasCloud ? 'unlock' : 'setup',
+				mode: hasCloud && !heartlinkRuntime.state.hasPendingOnboarding ? 'unlock' : 'setup',
 			}, {
 				done: () => resolve(true),
 				canceled: () => resolve(false),

@@ -22,6 +22,7 @@ export interface RuntimeState {
 	readonly userId: string | null;
 	readonly status: 'locked' | 'opening' | 'setup' | 'unlocked';
 	readonly storageMode: StorageMode | null;
+	readonly hasPendingOnboarding: boolean;
 	readonly error: HeartlinkErrorCode | null;
 }
 
@@ -34,7 +35,7 @@ export interface InitialCommit {
 }
 
 export class HeartlinkRuntime extends EventTarget {
-	private snapshot: RuntimeState = { userId: null, status: 'locked', storageMode: null, error: null };
+	private snapshot: RuntimeState = { userId: null, status: 'locked', storageMode: null, hasPendingOnboarding: false, error: null };
 	private client: HeartlinkWorkerClient | undefined;
 	private channel?: BroadcastChannel;
 	private urls = new Map<string, Set<string>>();
@@ -83,7 +84,7 @@ export class HeartlinkRuntime extends EventTarget {
 		this.update({ userId, status: 'opening' });
 		this.opening = retryPendingWipe(origin, userId).then(() => client.open(origin, userId, this.pins)).then(ready => {
 			if (this.client !== client) throw new Error('ACCOUNT_LOCKED');
-			this.update({ storageMode: ready.storageMode, status: ready.hasIdentity ? 'unlocked' : 'setup' });
+			this.update({ storageMode: ready.storageMode, status: ready.hasIdentity ? 'unlocked' : 'setup', hasPendingOnboarding: Boolean(ready.hasPendingOnboarding) });
 			if (ready.hasIdentity) void this.call('resumeAgents', [], { priority: 'background' }).catch(() => {});
 		}).catch(error => {
 			if (this.client === client) {
@@ -101,7 +102,7 @@ export class HeartlinkRuntime extends EventTarget {
 		try {
 			const value = await client.call(method, args, options);
 			if (this.client !== client) throw new Error('ACCOUNT_LOCKED');
-			if (method === 'completeOnboardingWithPin' || method === 'recoverDeviceWithPin') this.update({ status: 'unlocked', error: null });
+			if (method === 'completeOnboardingWithPin' || method === 'recoverDeviceWithPin') this.update({ status: 'unlocked', hasPendingOnboarding: false, error: null });
 			return value;
 		} catch (error) {
 			const rawMsg = error instanceof Error ? error.message : '';
@@ -248,7 +249,7 @@ export class HeartlinkRuntime extends EventTarget {
 		for (const convId of this.urls.keys()) this.releaseConversation(convId);
 		this.channel?.close();
 		this.channel = undefined;
-		this.update({ userId: null, status: 'locked', storageMode: null, error: null });
+		this.update({ userId: null, status: 'locked', storageMode: null, hasPendingOnboarding: false, error: null });
 	}
 
 	async lockAndWipeForSignout(userId: string, origin = window.location.origin) {

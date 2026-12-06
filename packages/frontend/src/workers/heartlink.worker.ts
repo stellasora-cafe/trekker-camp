@@ -57,7 +57,8 @@ async function run({ request, controller }: Pending) {
 		if (job.method === 'open') {
 			if (session || job.args[0] !== self.location.origin) throw new Error('ACCOUNT_LOCKED');
 			session = await openSession(...job.args);
-			value = { storageMode: session.store.storageMode, hasIdentity: Boolean(await session.store.loadSecret('active-device')) && !await session.store.loadSecret('onboarding') };
+			const hasPendingOnboarding = Boolean(await session.store.loadSecret('onboarding'));
+			value = { storageMode: session.store.storageMode, hasIdentity: Boolean(await session.store.loadSecret('active-device')) && !hasPendingOnboarding, hasPendingOnboarding };
 		} else {
 			if (!session) throw new Error('ACCOUNT_LOCKED');
 			const methods = operations(session, relay(port, controller.signal), controller.signal);

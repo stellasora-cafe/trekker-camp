@@ -96,6 +96,7 @@ const sending = ref(false);
 const textareaReadOnly = ref(false);
 const runtimeStatus = ref(heartlinkRuntime.state.status);
 const storageMode = ref(heartlinkRuntime.state.storageMode);
+const hasPendingOnboarding = ref(heartlinkRuntime.state.hasPendingOnboarding);
 const hasCloudIdentity = ref(false);
 const serverReadonly = ref<'peer_not_upgraded' | 'room_not_upgraded' | 'rekey_pending' | null>(null);
 const legacyDraftAvailable = ref(false);
@@ -104,7 +105,7 @@ const selectedFileName = computed(() => localFile.value?.name ?? driveFile.value
 const canSend = computed(() => (text.value != null && text.value !== '') || localFile.value != null || driveFile.value != null);
 
 const readonlyReason = computed(() => {
-	if (runtimeStatus.value === 'setup') return hasCloudIdentity.value ? 'need_unlock' : 'need_setup';
+	if (runtimeStatus.value === 'setup') return hasCloudIdentity.value && !hasPendingOnboarding.value ? 'need_unlock' : 'need_setup';
 	if (runtimeStatus.value === 'locked') return 'need_unlock';
 	return serverReadonly.value;
 });
@@ -127,6 +128,7 @@ function getDraftKey() {
 function syncRuntimeStatus() {
 	runtimeStatus.value = heartlinkRuntime.state.status;
 	storageMode.value = heartlinkRuntime.state.storageMode;
+	hasPendingOnboarding.value = heartlinkRuntime.state.hasPendingOnboarding;
 }
 
 function clearFile() {
