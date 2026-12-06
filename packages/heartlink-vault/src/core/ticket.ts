@@ -29,12 +29,14 @@ export function newTicketClaims(origin: string, userId: string, op: Operation, n
 }
 type TicketTarget = Pick<TicketClaims, 'origin' | 'userId' | 'op' | 'nodeId'>;
 
+const clockSkewMs = 10000;
+
 export function authenticateTicket(ticket: Cbor, expected: TicketTarget, key: HybridPair, now: number) {
 	const [body, signature] = tuple(ticket, 2);
 	const [origin, user, op, node, jti, start, end] = tuple(body, 7);
 	requireValid(origin === expected.origin && user === expected.userId && op === expected.op && operations.includes(expected.op));
 	requireValid(nodes.includes(expected.nodeId) && node === expected.nodeId);
-	requireValid(integer(start) <= now && integer(end) > now && Number(end) - Number(start) <= 60000);
+	requireValid(integer(start) <= now + clockSkewMs && integer(end) > now && Number(end) - Number(start) <= 60000);
 	requireValid(hybridVerify(origin, 'vault-ticket', body, pair(signature), key));
 	return { jti: name(jti), issuedAt: integer(start), expiresAt: integer(end) };
 }
@@ -43,7 +45,7 @@ export async function verifyVaultTicket(ticket: Cbor, expected: TicketTarget, ke
 	const { jti, issuedAt, expiresAt } = authenticateTicket(ticket, expected, key, clock());
 	requireValid(!await tx.get('ticket', jti), 'Ticket already consumed');
 	const now = clock();
-	requireValid(issuedAt <= now && now < expiresAt);
+	requireValid(issuedAt <= now + clockSkewMs && now < expiresAt);
 	tx.put('ticket', jti, expiresAt, expiresAt);
 }
 

@@ -52,7 +52,7 @@ handle {
 		}
 		handle @identicon_custom {
 			header Cache-Control "no-cache"
-			redir /client-assets/camp/avatars/default-v1.png 302
+			redir * /client-assets/camp/avatars/default-v1.png 302
 		}
 		@media_go path /url /proxy/* /video-thumbnail /video-thumbnail/thumbnail.webp
 		handle @media_go {

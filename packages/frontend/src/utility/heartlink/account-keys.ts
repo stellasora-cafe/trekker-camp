@@ -205,7 +205,7 @@ export class AccountKeys {
 			const response = await vault.call(node, 'status', ['attest-active', 1]);
 			if (response === null) return null;
 			const [fields, sig] = response as readonly [readonly hl.Cbor[], Hybrid];
-			hl.requireValid(hl.sameCbor(fields.slice(0, 3), [this.origin, this.userId, node]) && Number(fields[7]) <= Date.now() && Date.now() < Number(fields[8]) && Number(fields[8]) - Number(fields[7]) <= 60000 &&
+			hl.requireValid(hl.sameCbor(fields.slice(0, 3), [this.origin, this.userId, node]) && Number(fields[7]) <= Date.now() + 10000 && Date.now() < Number(fields[8]) && Number(fields[8]) - Number(fields[7]) <= 60000 &&
 				hl.hybridVerify(this.origin, 'vault-slot-attestation', fields, sig, this.pins!.nodeKeys[node]));
 			return fields.slice(3, 7);
 		}));

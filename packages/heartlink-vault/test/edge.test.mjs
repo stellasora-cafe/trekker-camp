@@ -83,6 +83,10 @@ test('CF authenticates hello before namespace lookup and only a durable session 
 	assert.equal(await instance.storage.getAlarm(), null);
 	assert.equal((await f.wire('cf', 'hello', ['eval', valid, hello])).status, 200);
 	assert.ok(await instance.storage.getAlarm());
+	const skewed = signVaultTicket(newTicketClaims(f.origin, f.userId, 'eval', 'cf', Date.now() + 5000), f.site.secretKey);
+	assert.equal((await f.wire('cf', 'hello', ['eval', skewed, hello])).status, 200);
+	const tooFarAhead = signVaultTicket(newTicketClaims(f.origin, f.userId, 'eval', 'cf', Date.now() + 15000), f.site.secretKey);
+	assert.equal((await f.wire('cf', 'hello', ['eval', tooFarAhead, hello])).status, 400);
 });
 
 test('Postgres expiry cleanup stays under the account lock and consumption checks the deadline after reading jti', async t => {
