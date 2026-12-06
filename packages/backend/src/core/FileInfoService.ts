@@ -15,6 +15,7 @@ import isSvg from 'is-svg';
 import probeImageSize from 'probe-image-size';
 import { sharpBmp } from '@misskey-dev/sharp-read-bmp';
 import * as blurhash from 'blurhash';
+import { blurhashFast } from '@/misc/native-accel.js';
 import { createTempDir } from '@/misc/create-temp.js';
 import { SensitiveMediaDetectionService } from '@/core/SensitiveMediaDetectionService.js';
 import { LoggerService } from '@/core/LoggerService.js';
@@ -496,6 +497,8 @@ export class FileInfoService {
 			.ensureAlpha()
 			.resize(64, 64, { fit: 'inside' })
 			.toBuffer({ resolveWithObject: true });
+		const fast = await blurhashFast(buffer, info.width, info.height, 5, 5);
+		if (fast != null) return fast;
 		return blurhash.encode(new Uint8ClampedArray(buffer), info.width, info.height, 5, 5);
 	}
 }

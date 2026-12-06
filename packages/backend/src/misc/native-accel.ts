@@ -230,3 +230,21 @@ export async function hmacSha256HexFast(key: string, data: string, client = nati
 	const value = await client.request('hmac_sha256', { key, data });
 	return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value) ? value : createHmac('sha256', key).update(data).digest('hex');
 }
+
+export async function blurhashFast(
+	rgba: Uint8Array,
+	width: number,
+	height: number,
+	xComp: number,
+	yComp: number,
+	client = nativeAccel,
+): Promise<string | undefined> {
+	const value = await client.request('blurhash', {
+		width,
+		height,
+		xComp,
+		yComp,
+		rgbaBase64: Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength).toString('base64'),
+	});
+	return typeof value === 'string' && value.length >= 6 ? value : undefined;
+}

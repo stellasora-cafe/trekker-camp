@@ -43,18 +43,39 @@ handle {
 		@edgeone expression `{env.CAMP_EDGEONE_ORIGIN_SECRET} != "" && {http.request.header.X-Camp-Origin-Secret} == {env.CAMP_EDGEONE_ORIGIN_SECRET} && {http.request.header.EO-Connecting-IP} != ""`
 		vars @edgeone camp_client_ip {http.request.header.EO-Connecting-IP}
 		request_header -X-Camp-Origin-Secret
-		reverse_proxy web:3000 {
-			transport http {
-				dial_timeout 3s
-				keepalive 60s
-				keepalive_idle_conns 128
-				keepalive_idle_conns_per_host 128
+		@media_go path /identicon/* /url /proxy/* /video-thumbnail /video-thumbnail/thumbnail.webp
+		handle @media_go {
+			reverse_proxy media-go:3090 web:3000 {
+				lb_policy first
+				fail_duration 10s
+				max_fails 1
+				unhealthy_status 502 503 504
+				transport http {
+					dial_timeout 1s
+					keepalive 60s
+					keepalive_idle_conns 64
+				}
+				header_up X-Forwarded-For {vars.camp_client_ip}
+				@unavailable status 502 503 504
+				handle_response @unavailable {
+					error 503
+				}
 			}
-			header_up X-Forwarded-For {vars.camp_client_ip}
-			header_down X-Camp-Page app
-			@unavailable status 502 503 504
-			handle_response @unavailable {
-				error 503
+		}
+		handle {
+			reverse_proxy web:3000 {
+				transport http {
+					dial_timeout 3s
+					keepalive 60s
+					keepalive_idle_conns 128
+					keepalive_idle_conns_per_host 128
+				}
+				header_up X-Forwarded-For {vars.camp_client_ip}
+				header_down X-Camp-Page app
+				@unavailable status 502 503 504
+				handle_response @unavailable {
+					error 503
+				}
 			}
 		}
 	}
