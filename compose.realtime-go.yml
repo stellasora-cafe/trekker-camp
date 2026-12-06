@@ -1,0 +1,28 @@
+services:
+  realtime-go:
+    build: ./services/camp-realtime-go
+    restart: unless-stopped
+    stop_grace_period: 35s
+    environment:
+      CAMP_LISTEN_ADDR: ":8080"
+      CAMP_STREAM_SHARED_SECRET: ${CAMP_STREAM_SHARED_SECRET:-}
+      CAMP_REDIS_ADDR: ${CAMP_REDIS_ADDR:-}
+      CAMP_REDIS_CHANNEL: ${CAMP_REDIS_CHANNEL:-}
+      CAMP_REDIS_PASSWORD: ${CAMP_REDIS_PASSWORD:-}
+      CAMP_UPSTREAM_ORIGIN: ${CAMP_UPSTREAM_ORIGIN:-}
+      CAMP_WEBHOOK_WORKERS: ${CAMP_WEBHOOK_WORKERS:-8}
+      CAMP_WEBHOOK_QUEUE: ${CAMP_WEBHOOK_QUEUE:-1024}
+    ports:
+      - "127.0.0.1:3104:8080"
+    networks:
+      - internal_network
+      - external_network
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+networks:
+  internal_network:
+    internal: true
+  external_network:
