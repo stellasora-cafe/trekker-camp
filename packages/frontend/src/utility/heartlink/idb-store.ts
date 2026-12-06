@@ -52,15 +52,29 @@ function deleteDatabaseBounded(name: string, timeoutMs = 3000): Promise<void> {
 	});
 }
 
-function zeroBuffers(value: unknown) {
-	if (value instanceof Uint8Array) {
-		value.fill(0);
-	} else if (value instanceof ArrayBuffer) {
+function zeroBuffers(value: unknown, seen = new WeakSet<object>()) {
+	if (ArrayBuffer.isView(value)) {
+		new Uint8Array(value.buffer, value.byteOffset, value.byteLength).fill(0);
+		return;
+	}
+	if (value instanceof ArrayBuffer) {
 		new Uint8Array(value).fill(0);
-	} else if (value && typeof value === 'object') {
-		for (const item of Object.values(value)) {
-			if (item instanceof Uint8Array) item.fill(0);
-			else if (item instanceof ArrayBuffer) new Uint8Array(item).fill(0);
+		return;
+	}
+	if (value && typeof value === 'object') {
+		if (seen.has(value)) return;
+		seen.add(value);
+		if (Array.isArray(value)) {
+			for (const item of value) zeroBuffers(item, seen);
+		} else if (value instanceof Map) {
+			for (const [k, v] of value) {
+				zeroBuffers(k, seen);
+				zeroBuffers(v, seen);
+			}
+		} else if (value instanceof Set) {
+			for (const item of value) zeroBuffers(item, seen);
+		} else {
+			for (const item of Object.values(value)) zeroBuffers(item, seen);
 		}
 	}
 }

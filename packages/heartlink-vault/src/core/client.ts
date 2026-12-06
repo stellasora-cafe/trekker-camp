@@ -288,7 +288,11 @@ export class ThresholdVaultClient {
 				const states = await this.evalStates().catch(() => []);
 				if (states.filter(s => s.locked).length >= 2) throw new Error('PIN_LOCKED');
 				if (states.length >= 2) {
-					const remaining = Math.floor(states.reduce((sum, s) => sum + (s.locked ? 0 : s.remaining), 0) / 2);
+					// Maximum 2-of-3 pairs drawable from sorted unlocked counts [a >= b >= c]:
+					// exact 2-matching upper bound is min(b + c, floor((a + b + c) / 2)).
+					const sorted = states.map(s => (s.locked ? 0 : Math.max(0, s.remaining))).sort((a, b) => b - a);
+					const rest = (sorted[1] ?? 0) + (sorted[2] ?? 0);
+					const remaining = Math.min(rest, Math.floor((sorted[0] + rest) / 2));
 					const pinErr = Object.assign(new Error(`PIN_WRONG:${remaining}`), { cause: err, remainingAttempts: remaining });
 					throw pinErr;
 				}

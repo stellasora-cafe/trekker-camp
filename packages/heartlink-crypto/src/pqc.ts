@@ -69,7 +69,13 @@ export function xwingDecapsulate(secretKey: Uint8Array, ciphertext: Uint8Array) 
 		} catch {
 			dh = new Uint8Array(32);
 		}
-		return combine(ml_kem768.decapsulate(ciphertext.subarray(0, 1088), kem.secretKey), dh, ctX, x25519.getPublicKey(scalar));
+		const kemShared = ml_kem768.decapsulate(ciphertext.subarray(0, 1088), kem.secretKey);
+		try {
+			return combine(kemShared, dh, ctX, x25519.getPublicKey(scalar));
+		} finally {
+			kemShared.fill(0);
+			dh.fill(0);
+		}
 	} finally {
 		kem.secretKey.fill(0);
 		scalar.fill(0);

@@ -501,16 +501,19 @@ export class HeartlinkAbuseService {
 
 	private async reassignOrphanedCases() {
 		const moderators = await this.roles.getModeratorIds({ includeRoot: true, includeAdmins: true, excludeExpire: true });
+		if (moderators.length === 0) return;
 		const activeMods = new Set(moderators);
 		const openCases = await this.db.manager.createQueryBuilder(HeartlinkAbuseCase, 'c')
 			.innerJoin(HeartlinkAbuseAppeal, 'a', 'a.reportId = c.reportId')
 			.where("a.state <> 'resolved' AND a.purgedAt IS NULL")
 			.getMany();
+		let cursor = 0;
 		for (const candidate of openCases) {
 			const current = data(candidate).assignee;
 			if (current && activeMods.has(current)) continue;
-			const replacement = moderators.find(id => id !== candidate.reporterSubject && id !== candidate.respondentSubject);
-			if (!replacement) continue;
+			const eligible = moderators.filter(id => id !== candidate.reporterSubject && id !== candidate.respondentSubject);
+			if (eligible.length === 0) continue;
+			const replacement = eligible[cursor++ % eligible.length];
 			await this.db.transaction(async tx => {
 				const c = await tx.findOne(HeartlinkAbuseCase, { where: { reportId: candidate.reportId }, lock: { mode: 'pessimistic_write' } });
 				if (!c) return;

@@ -227,3 +227,15 @@ test('dropped eval response retries same node idempotently without burning extra
 	assert.equal(dropped, true);
 	for (const node of nodes) assert.equal((await f.state(node))[5], 7);
 });
+
+test('remaining PIN attempts bound reflects asymmetric node exhaustion accurately', async t => {
+	const f = await setup(t);
+	const meta = await f.client.registerPin(f.opts);
+	// Mock evalStates to simulate asymmetric exhaustion: [7, 1, 0] -> only 1 pair remains, not floor(8/2)=4.
+	t.mock.method(f.client, 'evalStates', async () => [
+		{ node: 'vps', locked: false, remaining: 7, nextAllowedAt: 0 },
+		{ node: 'cf', locked: false, remaining: 1, nextAllowedAt: 0 },
+		{ node: 'vercel', locked: true, remaining: 0, nextAllowedAt: 0 },
+	]);
+	await assert.rejects(f.client.recoverWithPin('999999', meta, ['vps', 'cf']), /PIN_WRONG:1$/);
+});

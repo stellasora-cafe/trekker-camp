@@ -30,6 +30,11 @@ export async function sealWithSalt(secret: Uint8Array, origin: string, ctx: Cbor
 		key.fill(0);
 		rawKey.fill(0);
 	}
-	const ciphertext = await crypto.subtle.encrypt(params, aes, Uint8Array.from(plaintext));
-	return [salt.slice(), commitment, new Uint8Array(ciphertext)];
+	const rawPlain = Uint8Array.from(plaintext);
+	try {
+		const ciphertext = await crypto.subtle.encrypt(params, aes, rawPlain);
+		return [salt.slice(), commitment, new Uint8Array(ciphertext)];
+	} finally {
+		rawPlain.fill(0);
+	}
 }

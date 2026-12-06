@@ -105,7 +105,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, useTemplateRef } from 'vue';
+import { computed, onBeforeUnmount, ref, useTemplateRef } from 'vue';
 import MkModal from '@/components/MkModal.vue';
 import MkInput from '@/components/MkInput.vue';
 import MkButton from '@/components/MkButton.vue';
@@ -204,10 +204,23 @@ function copyRecoveryCode() {
 	os.success();
 }
 
+function clearSecrets(includeRecoveryCode = true) {
+	pin.value = '';
+	confirmPin.value = '';
+	password.value = '';
+	totpToken.value = '';
+	if (includeRecoveryCode) recoveryCode.value = null;
+}
+
 function finishWithRecoveryCode() {
+	clearSecrets(true);
 	emit('done');
 	modal.value?.close();
 }
+
+onBeforeUnmount(() => {
+	clearSecrets(true);
+});
 
 async function submit() {
 	errorMessage.value = null;
@@ -232,6 +245,7 @@ async function submit() {
 				token,
 			});
 			if (res.recoveryCode) {
+				clearSecrets(false);
 				recoveryCode.value = res.recoveryCode;
 				return;
 			}
@@ -242,6 +256,7 @@ async function submit() {
 				token,
 			});
 			if (res.recoveryCode) {
+				clearSecrets(false);
 				recoveryCode.value = res.recoveryCode;
 				return;
 			}
@@ -251,6 +266,7 @@ async function submit() {
 			});
 		}
 
+		clearSecrets(true);
 		emit('done');
 		modal.value?.close();
 	} catch (err) {
