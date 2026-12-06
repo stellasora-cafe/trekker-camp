@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<a ref="el" :href="to" :class="active ? activeClass : null" @click="nav" @contextmenu.prevent.stop="onContextmenu">
+<a ref="el" :href="to" :class="active ? activeClass : null" @click="nav" @pointerenter="prefetch" @focus="prefetch" @touchstart.passive="prefetch" @contextmenu.prevent.stop="onContextmenu">
 	<slot></slot>
 </a>
 </template>
@@ -20,6 +20,7 @@ import * as os from '@/os.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
 import { i18n } from '@/i18n.js';
 import { useRouter } from '@/router.js';
+import { prefetchPath } from '@/utility/navigation-prefetch.js';
 
 const props = withDefaults(defineProps<{
 	to: string;
@@ -85,6 +86,11 @@ function onContextmenu(ev: PointerEvent) {
 
 function openWindow() {
 	os.pageWindow(props.to);
+}
+
+function prefetch() {
+	if (behavior.value === 'browser') return;
+	prefetchPath(router, props.to);
 }
 
 function nav(ev: PointerEvent) {

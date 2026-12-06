@@ -36,6 +36,8 @@ import MkOfflineGate from '@/components/MkOfflineGate.vue';
 
 export async function common(createRoot: () => Promise<Component>) {
 	console.info(`Misskey v${version}`);
+	// ルートコンポーネントのチャンク取得をストア初期化と並行して即座に開始する
+	const rootComponentPromise = createRoot();
 	startOfflineRecovery();
 	watch(offline, (value, previous) => {
 		if (!value && previous) {
@@ -125,8 +127,7 @@ export async function common(createRoot: () => Promise<Component>) {
 	html.setAttribute('lang', lang);
 	//#endregion
 
-	await store.ready;
-	await deckStore.ready;
+	await Promise.all([store.ready, deckStore.ready]);
 	if (discardedSessionAccountId != null) {
 		const tokens = { ...store.s.accountTokens };
 		delete tokens[host + '/' + discardedSessionAccountId];
@@ -255,17 +256,13 @@ export async function common(createRoot: () => Promise<Component>) {
 			console.log('account cache found. refreshing...');
 		}
 
-		if (isDesktopClient()) void refreshCurrentAccount();
-		else await refreshCurrentAccount();
+		// キャッシュ済みアカウントで即座にマウントし、最新情報の取得と検証はバックグラウンドで行う
+		void refreshCurrentAccount();
 	}
 	//#endregion
 
-	if (isDesktopClient()) void fetchCustomEmojis(true).catch(() => {});
-	else {
-		try {
-			await fetchCustomEmojis(true);
-		} catch (err) { /* empty */ }
-	}
+	// カスタム絵文字もIDBキャッシュを利用しつつバックグラウンドで最新化する
+	void fetchCustomEmojis(true).catch(() => {});
 
 	// analytics
 	fetchInstanceMetaPromise.then(async () => {
@@ -280,7 +277,7 @@ export async function common(createRoot: () => Promise<Component>) {
 		});
 	});
 
-	const rootComponent = await createRoot();
+	const rootComponent = await rootComponentPromise;
 	const app = isDesktopClient() ? createApp(MkOfflineGate, { component: markRaw(rootComponent) }) : createApp(rootComponent);
 
 	if (_DEV_) {
@@ -290,6 +287,12 @@ export async function common(createRoot: () => Promise<Component>) {
 	widgets(app);
 	directives(app);
 	components(app);
+
+	if (window.document.readyState === 'loading') {
+		await new Promise<void>(resolve => {
+			window.document.addEventListener('DOMContentLoaded', () => resolve(), { once: true });
+		});
+	}
 
 	// https://github.com/misskey-dev/misskey/pull/8575#issuecomment-1114239210
 	// なぜか2回実行されることがあるため、mountするdivを1つに制限する
@@ -309,11 +312,10 @@ export async function common(createRoot: () => Promise<Component>) {
 		return root;
 	})();
 
-	await initTelemetry(instance, app);
+	void initTelemetry(instance, app).catch(error => console.error('Failed to init telemetry:', error));
 
 	const plugins = () => launchPlugins().catch(error => console.error('Failed to launch plugins:', error));
-	if (isDesktopClient()) void plugins();
-	else await plugins();
+	void plugins();
 
 	app.mount(rootEl);
 
@@ -362,6 +364,6 @@ function removeSplash() {
 		// transitionendイベントが発火しない場合があるため
 		window.setTimeout(() => {
 			splash.remove();
-		}, 1000);
+		}, 150);
 	}
 }

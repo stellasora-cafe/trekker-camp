@@ -33,8 +33,9 @@ import { definePage } from '@/page.js';
 import { i18n } from '@/i18n.js';
 import { $i } from '@/i.js';
 import { serverContext, assertServerContext } from '@/server-context.js';
+import { consumePrefetchedUser } from '@/utility/navigation-prefetch.js';
+import XHome from './home.vue';
 
-const XHome = defineAsyncComponent(() => import('./home.vue'));
 const XNotes = defineAsyncComponent(() => import('./notes.vue'));
 const XFiles = defineAsyncComponent(() => import('./files.vue'));
 const XActivity = defineAsyncComponent(() => import('./activity.vue'));
@@ -62,9 +63,13 @@ const tab = ref(props.page);
 const user = ref<null | Misskey.entities.UserDetailed>(CTX_USER);
 const error = ref<any>(null);
 
+let fetchGeneration = 0;
+
 // 初回読込時専用（使える場合はサーバーコンテキストから取得する）
 function fetchUser(): void {
 	if (props.acct == null) return;
+	const generation = ++fetchGeneration;
+	error.value = null;
 
 	const { username, host } = Misskey.acct.parse(props.acct);
 
@@ -74,12 +79,11 @@ function fetchUser(): void {
 	}
 
 	user.value = null;
-	misskeyApi('users/show', {
-		username,
-		host,
-	}).then(u => {
+	consumePrefetchedUser(username, host).then(u => {
+		if (generation !== fetchGeneration) return;
 		user.value = u;
 	}).catch(err => {
+		if (generation !== fetchGeneration) return;
 		error.value = err;
 	});
 }
