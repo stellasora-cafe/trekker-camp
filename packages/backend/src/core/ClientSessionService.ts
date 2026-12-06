@@ -109,7 +109,8 @@ export class ClientSessionService implements OnApplicationShutdown {
 		if (!/^cs_[A-Za-z0-9_-]{43}$/.test(token)) return null;
 		const tokenHash = digest(token);
 		const cacheKey = `${kind}:${tokenHash}`;
-		const session = await this.sessionCache.fetchMaybe(cacheKey, async () => {
+		const sessionFromCache = this.sessionCache.get(cacheKey);
+		const session = sessionFromCache ?? await this.sessionCache.fetchMaybe(cacheKey, async () => {
 			return (await this.sessions.findOneBy({ tokenHash, kind })) ?? undefined;
 		});
 		if (!session) return null;
@@ -119,6 +120,17 @@ export class ClientSessionService implements OnApplicationShutdown {
 			return found && found.host === null ? found as MiLocalUser : undefined;
 		});
 		if (!user || user.host !== null || user.isSuspended) return null;
+
+		if (user.isDeleted) {
+			// Accounts queued for physical deletion can be removed via ON DELETE CASCADE
+			// without emitting clientSessionRevoked; evict caches and verify live DB state.
+			this.sessionCache.delete(cacheKey);
+			this.cacheService.localUserByIdCache.delete(session.userId);
+			if (sessionFromCache) {
+				const liveSession = await this.sessions.findOneBy({ tokenHash, kind });
+				if (!liveSession) return null;
+			}
+		}
 
 		const now = Date.now();
 		if (now - session.lastActiveAt.getTime() >= LAST_ACTIVE_TOUCH_INTERVAL_MS) {

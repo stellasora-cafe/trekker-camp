@@ -143,4 +143,24 @@ describe('ClientSessionService caching & invalidation', () => {
 		expect(await h.service.authenticate(validToken, 'web')).toBeNull();
 		expect(h.sessionsRepo.findOneBy).toHaveBeenCalledTimes(2);
 	});
+
+	test('bypasses session cache for accounts queued for deletion so physical delete revokes immediately', async () => {
+		const h = createHarness();
+		disposables.push(() => {
+			h.service.onApplicationShutdown();
+			h.localUserByIdCache.dispose();
+		});
+		h.usersRepo.findOneBy.mockResolvedValue({
+			id: 'user-1',
+			host: null,
+			isSuspended: false,
+			isDeleted: true,
+		} as any);
+
+		expect(await h.service.authenticate(validToken, 'web')).not.toBeNull();
+
+		// Simulate physical DB cascade delete without Redis pubsub event
+		h.sessionsRepo.findOneBy.mockResolvedValueOnce(null as any);
+		expect(await h.service.authenticate(validToken, 'web')).toBeNull();
+	});
 });
