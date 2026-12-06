@@ -24,6 +24,32 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 		<X2fa/>
 
+		<SearchMarker :keywords="['heartlink', 'pin', 'chat', 'e2ee', '加密', '心链']">
+			<FormSection>
+				<template #label><SearchLabel>{{ i18n.ts._heartlink.securitySectionTitle }}</SearchLabel></template>
+				<FormSlot>
+					<div class="_buttons">
+						<MkButton v-if="heartlinkUnlocked" primary @click="openHeartlinkModal('rotate')">
+							<i class="ti ti-key"></i> <SearchLabel>{{ i18n.ts._heartlink.securityRotatePin }}</SearchLabel>
+						</MkButton>
+						<MkButton v-else-if="heartlinkNeedsUnlock" primary @click="openHeartlinkModal('unlock')">
+							<i class="ti ti-lock-open"></i> <SearchLabel>{{ i18n.ts._heartlink.readonlyUnlockNow }}</SearchLabel>
+						</MkButton>
+						<MkButton v-else primary @click="openHeartlinkModal('setup')">
+							<i class="ti ti-shield-lock"></i> <SearchLabel>{{ i18n.ts._heartlink.readonlySetupNow }}</SearchLabel>
+						</MkButton>
+						<MkButton v-if="heartlinkHasCloud && !heartlinkPendingOnboarding" danger @click="confirmResetHeartlink">
+							<i class="ti ti-alert-triangle"></i> <SearchLabel>{{ i18n.ts._heartlink.forgotPinReset }}</SearchLabel>
+						</MkButton>
+					</div>
+					<template #caption>
+						<div>{{ heartlinkStatusCaption }}</div>
+						<div>{{ i18n.ts._heartlink.securitySectionDescription }}</div>
+					</template>
+				</FormSlot>
+			</FormSection>
+		</SearchMarker>
+
 		<SearchMarker :keywords="['signin', 'login', 'history', 'log']">
 			<FormSection>
 				<template #label><SearchLabel>{{ i18n.ts.signinHistory }}</SearchLabel></template>
@@ -57,22 +83,90 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, markRaw } from 'vue';
+import { computed, markRaw, onMounted, onUnmounted, ref } from 'vue';
 import X2fa from './2fa.vue';
 import FormSection from '@/components/form/section.vue';
 import FormSlot from '@/components/form/slot.vue';
 import MkButton from '@/components/MkButton.vue';
 import MkPagination from '@/components/MkPagination.vue';
 import * as os from '@/os.js';
+import { ensureSignin } from '@/i.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
 import { i18n } from '@/i18n.js';
 import { definePage } from '@/page.js';
 import MkFeatureBanner from '@/components/MkFeatureBanner.vue';
 import { Paginator } from '@/utility/paginator.js';
 
+const $i = ensureSignin();
+
 const paginator = markRaw(new Paginator('i/signin-history', {
 	limit: 5,
 }));
+
+const heartlinkStatus = ref(heartlinkRuntime.state.status);
+const heartlinkPendingOnboarding = ref(heartlinkRuntime.state.hasPendingOnboarding);
+const heartlinkHasCloud = ref(false);
+
+const heartlinkUnlocked = computed(() => heartlinkStatus.value === 'unlocked');
+const heartlinkNeedsUnlock = computed(() => !heartlinkUnlocked.value && heartlinkHasCloud.value && !heartlinkPendingOnboarding.value);
+const heartlinkStatusCaption = computed(() => {
+	if (heartlinkUnlocked.value) return i18n.ts._heartlink.securityStatusUnlocked;
+	if (heartlinkNeedsUnlock.value) return i18n.ts._heartlink.securityStatusLocked;
+	return i18n.ts._heartlink.securityStatusNotSetup;
+});
+
+function syncHeartlinkState() {
+	heartlinkStatus.value = heartlinkRuntime.state.status;
+	heartlinkPendingOnboarding.value = heartlinkRuntime.state.hasPendingOnboarding;
+}
+
+async function refreshHeartlinkStatus() {
+	try {
+		await heartlinkRuntime.unlock($i.id);
+	} catch {
+		// Runtime state update handles locked/setup display.
+	}
+	syncHeartlinkState();
+	heartlinkHasCloud.value = await misskeyApi('heartlink/directory/get', { userId: $i.id }).then(() => true).catch(() => false);
+}
+
+async function openHeartlinkModal(mode: 'setup' | 'unlock' | 'rotate' | 'reset') {
+	const { dispose } = await os.popupAsyncWithDialog(import('@/components/HeartlinkPinModal.vue').then(x => x.default), {
+		mode,
+	}, {
+		done: () => {
+			void refreshHeartlinkStatus();
+			if (mode === 'rotate') {
+				os.alert({ type: 'success', text: i18n.ts._heartlink.securityRotateSuccess });
+			} else if (mode === 'reset') {
+				os.alert({ type: 'success', text: i18n.ts._heartlink.securityResetSuccess });
+			} else {
+				os.success();
+			}
+		},
+		closed: () => dispose(),
+	});
+}
+
+async function confirmResetHeartlink() {
+	const { canceled } = await os.confirm({
+		type: 'warning',
+		title: i18n.ts._heartlink.pinResetConfirmTitle,
+		text: i18n.ts._heartlink.pinResetConfirmText,
+	});
+	if (canceled) return;
+	await openHeartlinkModal('reset');
+}
+
+onMounted(() => {
+	heartlinkRuntime.addEventListener('change', syncHeartlinkState);
+	void refreshHeartlinkStatus();
+});
+
+onUnmounted(() => {
+	heartlinkRuntime.removeEventListener('change', syncHeartlinkState);
+});
 
 async function change() {
 	const { canceled: canceled2, result: newPassword } = await os.inputText({

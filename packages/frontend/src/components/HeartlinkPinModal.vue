@@ -30,6 +30,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 		<template v-else>
 			<div :class="$style.form" class="_gaps_s">
+				<MkInfo v-if="activeMode === 'reset'" warn>{{ i18n.ts._heartlink.pinResetWarning }}</MkInfo>
+
 				<MkInput
 					v-model="pin"
 					type="password"
@@ -43,14 +45,23 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<template #prefix><i class="ti ti-key"></i></template>
 				</MkInput>
 
-				<MkButton
-					v-if="props.mode === 'unlock'"
-					small
-					:disabled="submitting"
-					@click="toggleRecoveryCode"
-				>
-					{{ useRecoveryCode ? i18n.ts._heartlink.usePinCode : i18n.ts._heartlink.useRecoveryCode }}
-				</MkButton>
+				<div v-if="activeMode === 'unlock'" class="_buttons">
+					<MkButton
+						small
+						:disabled="submitting"
+						@click="toggleRecoveryCode"
+					>
+						{{ useRecoveryCode ? i18n.ts._heartlink.usePinCode : i18n.ts._heartlink.useRecoveryCode }}
+					</MkButton>
+					<MkButton
+						small
+						danger
+						:disabled="submitting"
+						@click="startReset"
+					>
+						{{ i18n.ts._heartlink.forgotPinReset }}
+					</MkButton>
+				</div>
 
 				<MkInput
 					v-if="requiresConfirm"
@@ -95,7 +106,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 			<div :class="$style.actions" class="_buttons">
 				<MkButton v-if="!mandatory" :disabled="submitting" @click="cancel">{{ i18n.ts.cancel }}</MkButton>
-				<MkButton primary :wait="submitting" :disabled="!canSubmit" @click="submit">
+				<MkButton :primary="activeMode !== 'reset'" :danger="activeMode === 'reset'" :wait="submitting" :disabled="!canSubmit" @click="submit">
 					{{ submitText }}
 				</MkButton>
 			</div>
@@ -116,8 +127,10 @@ import { ensureSignin } from '@/i.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
 import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
 
+type PinModalMode = 'setup' | 'unlock' | 'rotate' | 'reset';
+
 const props = defineProps<{
-	mode: 'setup' | 'unlock' | 'rotate';
+	mode: PinModalMode;
 	mandatory?: boolean;
 }>();
 
@@ -129,6 +142,7 @@ const emit = defineEmits<{
 
 const $i = ensureSignin();
 const modal = useTemplateRef('modal');
+const activeMode = ref<PinModalMode>(props.mode);
 const pin = ref('');
 const confirmPin = ref('');
 const password = ref('');
@@ -138,30 +152,33 @@ const useRecoveryCode = ref(false);
 const errorMessage = ref<string | null>(null);
 const recoveryCode = ref<string | null>(null);
 
-const requiresConfirm = computed(() => props.mode === 'setup' || props.mode === 'rotate');
-const requiresPassword = computed(() => props.mode === 'setup' || props.mode === 'rotate');
+const requiresConfirm = computed(() => activeMode.value === 'setup' || activeMode.value === 'rotate' || activeMode.value === 'reset');
+const requiresPassword = computed(() => activeMode.value === 'setup' || activeMode.value === 'rotate' || activeMode.value === 'reset');
 
 const titleText = computed(() => {
-	if (props.mode === 'setup') return i18n.ts._heartlink.pinSetupTitle;
-	if (props.mode === 'rotate') return i18n.ts._heartlink.pinRotateTitle;
+	if (activeMode.value === 'setup') return i18n.ts._heartlink.pinSetupTitle;
+	if (activeMode.value === 'rotate') return i18n.ts._heartlink.pinRotateTitle;
+	if (activeMode.value === 'reset') return i18n.ts._heartlink.pinResetTitle;
 	return i18n.ts._heartlink.pinUnlockTitle;
 });
 
 const descriptionText = computed(() => {
-	if (props.mode === 'setup') return i18n.ts._heartlink.pinSetupDescription;
-	if (props.mode === 'rotate') return i18n.ts._heartlink.pinRotateDescription;
+	if (activeMode.value === 'setup') return i18n.ts._heartlink.pinSetupDescription;
+	if (activeMode.value === 'rotate') return i18n.ts._heartlink.pinRotateDescription;
+	if (activeMode.value === 'reset') return i18n.ts._heartlink.pinResetDescription;
 	return i18n.ts._heartlink.pinUnlockDescription;
 });
 
 const submitText = computed(() => {
 	if (submitting.value) return i18n.ts._heartlink.pinProcessing;
-	if (props.mode === 'setup') return i18n.ts._heartlink.pinSubmitSetup;
-	if (props.mode === 'rotate') return i18n.ts._heartlink.pinSubmitRotate;
+	if (activeMode.value === 'setup') return i18n.ts._heartlink.pinSubmitSetup;
+	if (activeMode.value === 'rotate') return i18n.ts._heartlink.pinSubmitRotate;
+	if (activeMode.value === 'reset') return i18n.ts._heartlink.pinSubmitReset;
 	return i18n.ts._heartlink.pinSubmitUnlock;
 });
 
 const pinValid = computed(() => {
-	if (props.mode === 'unlock' && useRecoveryCode.value) return /^[A-Za-z0-9_-]{43}$/.test(pin.value.trim());
+	if (activeMode.value === 'unlock' && useRecoveryCode.value) return /^[A-Za-z0-9_-]{43}$/.test(pin.value.trim());
 	return /^\d{6}$/.test(pin.value);
 });
 const canSubmit = computed(() => {
@@ -178,6 +195,19 @@ function toggleRecoveryCode() {
 	errorMessage.value = null;
 }
 
+async function startReset() {
+	const { canceled } = await os.confirm({
+		type: 'warning',
+		title: i18n.ts._heartlink.pinResetConfirmTitle,
+		text: i18n.ts._heartlink.pinResetConfirmText,
+	});
+	if (canceled) return;
+	useRecoveryCode.value = false;
+	clearSecrets(true);
+	errorMessage.value = null;
+	activeMode.value = 'reset';
+}
+
 function mapErrorCode(err: unknown): string {
 	const msg = err instanceof Error ? err.message : String(err);
 	if (msg.includes('PIN_LOCKED')) return i18n.ts._heartlink.pinLocked;
@@ -191,7 +221,7 @@ function mapErrorCode(err: unknown): string {
 	if (remainingMatch) {
 		return i18n.tsx._heartlink.pinWrongRemaining({ remaining: remainingMatch[1] });
 	}
-	return props.mode === 'unlock' ? i18n.ts._heartlink.pinWrong : i18n.ts._heartlink.pinUnavailable;
+	return activeMode.value === 'unlock' ? i18n.ts._heartlink.pinWrong : i18n.ts._heartlink.pinUnavailable;
 }
 
 function onPrimaryEnter() {
@@ -238,18 +268,19 @@ async function submit() {
 		await heartlinkRuntime.unlock($i.id);
 		const token = totpToken.value.trim() || undefined;
 
-		if (props.mode === 'setup') {
+		if (activeMode.value === 'setup' || activeMode.value === 'reset') {
 			const res = await heartlinkRuntime.completeOnboardingWithPin({
 				pin: pin.value,
 				password: password.value,
 				token,
+				...(activeMode.value === 'reset' ? { reset: true } : {}),
 			});
 			if (res.recoveryCode) {
 				clearSecrets(false);
 				recoveryCode.value = res.recoveryCode;
 				return;
 			}
-		} else if (props.mode === 'rotate') {
+		} else if (activeMode.value === 'rotate') {
 			const res = await heartlinkRuntime.rotatePinWithCurrentDevice({
 				pin: pin.value,
 				password: password.value,

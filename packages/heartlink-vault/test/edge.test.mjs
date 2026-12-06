@@ -139,12 +139,30 @@ test('readConfig resolves dynamic directory-signed authorized keys and rejects t
 	const now = Date.now();
 	const validBody = ['user-1', 'management', 'user-1', userKey, now, now + 60000];
 	const validSig = hybridSign(origin, 'vault-authorized-key', validBody, dir.kp.secretKey);
-	const { vault } = readConfig(env, 'vps', async input => {
+	const { vault } = readConfig(env, 'vps', async (input, init) => {
 		assert.equal(String(input), 'http://web.internal:3000/heartlink-vault/v1/directory-key/user-1/management/user-1');
+		assert.equal(init?.redirect, 'manual');
 		return new Response(encodeCbor([validBody, validSig]), { status: 200, headers: { 'content-type': 'application/cbor' } });
 	});
 	const resolved = await vault.authorizedKey('user-1', 'management', 'user-1');
 	assert.ok(resolved && sameCbor(resolved, userKey));
+
+	const { vault: redirectVault } = readConfig(env, 'vps', async () => new Response(null, { status: 302, headers: { location: 'https://other.test' } }));
+	assert.equal(await redirectVault.authorizedKey('user-1', 'management', 'user-1'), null);
+
+	const witnessSeeds = makeSeeds();
+	const witnessEnv = {
+		VAULT_NODE_SEEDS: cf.seeds,
+		VAULT_WITNESS_SEEDS: witnessSeeds.seeds,
+		VAULT_CONFIG: JSON.stringify({
+			...JSON.parse(env.VAULT_CONFIG),
+			logId: 'heartlink-directory-v1',
+			directoryKeyId: 'dir-key-1',
+			setId: 'camp-witness-v1',
+		}),
+	};
+	const { witness } = readConfig(witnessEnv, 'cf');
+	assert.ok(witness?.resetAuthority && sameCbor(witness.resetAuthority, dir.kp.publicKey));
 
 	const expiredBody = ['user-1', 'management', 'user-1', userKey, now - 70000, now - 1000];
 	const expiredSig = hybridSign(origin, 'vault-authorized-key', expiredBody, dir.kp.secretKey);
