@@ -7,6 +7,7 @@ import type * as Misskey from 'misskey-js';
 import { notePage } from '@@/js/note.js';
 import { useRouter } from '@/router.js';
 import { getNoteClickAction } from '@/utility/note-click.js';
+import { seedNote } from '@/utility/navigation-prefetch.js';
 
 /**
  * ノートカードの空白部分のクリックで詳細ページを開くハンドラを返す（click と auxclick の両方に渡す）
@@ -28,6 +29,7 @@ export function useNoteClick(getNote: () => Misskey.entities.Note | null | undef
 		if (action === 'openInNewTab') {
 			window.open(notePage(note), '_blank', 'noopener');
 		} else {
+			seedNote(note);
 			router.pushByPath(notePage(note));
 		}
 	};

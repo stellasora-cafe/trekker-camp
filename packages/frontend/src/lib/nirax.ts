@@ -38,6 +38,20 @@ type ParsedPath = (string | {
 	optional?: boolean;
 })[];
 
+interface CompiledRoute {
+	route: RouteDef;
+	parsedPath: ParsedPath;
+	children?: CompiledRoute[];
+}
+
+function compileRoutes(routes: RouteDef[]): CompiledRoute[] {
+	return routes.map(route => ({
+		route,
+		parsedPath: parsePath(route.path),
+		children: route.children ? compileRoutes(route.children) : undefined,
+	}));
+}
+
 export type RouterEvents = {
 	/** ページ内遷移を検知した場合（analytics用） */
 	change: (ctx: {
@@ -217,6 +231,7 @@ function parsePath(path: string): ParsedPath {
 
 export class Nirax<DEF extends RouteDef[]> extends EventEmitter<RouterEvents> {
 	private routes: DEF;
+	private compiledRoutes: CompiledRoute[];
 	public current: PathResolvedResult;
 	public currentRef: ShallowRef<PathResolvedResult>;
 	public currentRoute: ShallowRef<RouteDef>;
@@ -230,6 +245,7 @@ export class Nirax<DEF extends RouteDef[]> extends EventEmitter<RouterEvents> {
 		super();
 
 		this.routes = routes;
+		this.compiledRoutes = compileRoutes(routes);
 		this.current = this.resolve(currentFullPath)!;
 		this.currentRef = shallowRef(this.current);
 		this.currentRoute = shallowRef(this.current.route);
@@ -274,49 +290,55 @@ export class Nirax<DEF extends RouteDef[]> extends EventEmitter<RouterEvents> {
 			hash,
 		};
 
-		function check(routes: RouteDef[], _parts: string[]): PathResolvedResult | null {
+		function check(routes: CompiledRoute[], _parts: string[], startIndex: number): PathResolvedResult | null {
+			const totalParts = _parts.length;
+
 			forEachRouteLoop:
-			for (const route of routes) {
-				let parts = [..._parts];
+			for (let r = 0; r < routes.length; r++) {
+				const entry = routes[r]!;
+				const route = entry.route;
+				const parsedPath = entry.parsedPath;
+				let idx = startIndex;
 				const props = new Map<string, string>();
 
 				pathMatchLoop:
-				for (const p of parsePath(route.path)) {
+				for (let i = 0; i < parsedPath.length; i++) {
+					const p = parsedPath[i]!;
+					const part = idx < totalParts ? _parts[idx] : undefined;
+
 					if (typeof p === 'string') {
-						if (p === parts[0]) {
-							parts.shift();
+						if (p === part) {
+							idx++;
 						} else {
 							continue forEachRouteLoop;
 						}
 					} else {
-						if (parts[0] == null && !p.optional) {
+						if (part == null && !p.optional) {
 							continue forEachRouteLoop;
 						}
 						if (p.wildcard) {
-							if (parts.length !== 0) {
-								props.set(p.name, safeURIDecode(parts.join('/')));
-								parts = [];
+							if (idx < totalParts) {
+								props.set(p.name, safeURIDecode(_parts.slice(idx).join('/')));
+								idx = totalParts;
 							}
 							break pathMatchLoop;
-						} else {
-							if (p.startsWith) {
-								if (parts[0] == null || !parts[0].startsWith(p.startsWith)) continue forEachRouteLoop;
+						} else if (p.startsWith) {
+							if (part == null || !part.startsWith(p.startsWith)) continue forEachRouteLoop;
 
-								props.set(p.name, safeURIDecode(parts[0].substring(p.startsWith.length)));
-								parts.shift();
-							} else {
-								if (parts[0]) {
-									props.set(p.name, safeURIDecode(parts[0]));
-								}
-								parts.shift();
+							props.set(p.name, safeURIDecode(part.substring(p.startsWith.length)));
+							idx++;
+						} else {
+							if (part) {
+								props.set(p.name, safeURIDecode(part));
 							}
+							if (idx < totalParts) idx++;
 						}
 					}
 				}
 
-				if (parts.length === 0) {
-					if (route.children) {
-						const child = check(route.children, []);
+				if (idx === totalParts) {
+					if (entry.children) {
+						const child = check(entry.children, _parts, totalParts);
 						if (child) {
 							return {
 								route,
@@ -334,13 +356,12 @@ export class Nirax<DEF extends RouteDef[]> extends EventEmitter<RouterEvents> {
 					}
 
 					if (route.query != null && queryString != null) {
-						const queryObject = [...new URLSearchParams(queryString).entries()]
-							.reduce((obj, entry) => ({ ...obj, [entry[0]]: entry[1] }), {}) as Record<string, string>;
-
+						const searchParams = new URLSearchParams(queryString);
 						for (const q in route.query) {
 							const as = route.query[q];
-							if (queryObject[q] != null) {
-								props.set(as, safeURIDecode(queryObject[q]));
+							const values = searchParams.getAll(q);
+							if (values.length > 0) {
+								props.set(as, safeURIDecode(values[values.length - 1]!));
 							}
 						}
 					}
@@ -351,8 +372,8 @@ export class Nirax<DEF extends RouteDef[]> extends EventEmitter<RouterEvents> {
 						_parsedRoute,
 					};
 				} else {
-					if (route.children) {
-						const child = check(route.children, parts);
+					if (entry.children) {
+						const child = check(entry.children, _parts, idx);
 						if (child) {
 							return {
 								route,
@@ -374,7 +395,7 @@ export class Nirax<DEF extends RouteDef[]> extends EventEmitter<RouterEvents> {
 
 		const _parts = path.split('/').filter(part => part.length !== 0);
 
-		return check(this.routes, _parts);
+		return check(this.compiledRoutes, _parts, 0);
 	}
 
 	/** 通常のresolve + リダイレクト解決 */

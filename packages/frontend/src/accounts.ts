@@ -17,6 +17,7 @@ import { store } from '@/store.js';
 import { $i } from '@/i.js';
 import { signout } from '@/signout.js';
 import { isDesktopClient, offline } from '@/utility/offline.js';
+import { offlineContentCache } from '@/utility/offline-cache.js';
 
 type AccountWithToken = Misskey.entities.MeDetailed & { token: string };
 
@@ -83,7 +84,17 @@ function fetchAccount(token: string, id?: string, forceShowDialog?: boolean): Pr
 					// （認証エラーなど4xxはresolve）
 					return fail2(res);
 				}
-				res.json().then(done2, fail2);
+				res.json().then(body => {
+					if ((res.status === 401 || res.status === 403) && (body == null || typeof body !== 'object' || !('error' in body))) {
+						return fail2(isAccountDeleted);
+					}
+					done2(body);
+				}, err => {
+					if (res.status === 401 || res.status === 403) {
+						return fail2(isAccountDeleted);
+					}
+					fail2(err);
+				});
 			}))
 			.then(async res => {
 				if ('error' in res) {
@@ -159,6 +170,7 @@ export async function refreshCurrentAccount() {
 	const me = $i;
 	return fetchAccount($i.token, $i.id).then(replaceCurrentAccountData).catch(async reason => {
 		if (reason === isAccountDeleted) {
+			void offlineContentCache.clear(window.location.origin, me.id);
 			removeAccount(host, me.id);
 			if (Object.keys(store.s.accountTokens).length > 0) {
 				const { heartlinkRuntime } = await import('@/utility/heartlink/runtime.js');

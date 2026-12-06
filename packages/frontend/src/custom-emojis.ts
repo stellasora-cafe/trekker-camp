@@ -8,8 +8,13 @@ import * as Misskey from 'misskey-js';
 import { misskeyApi, misskeyApiGet } from '@/utility/misskey-api.js';
 import { get, set } from '@/utility/idb-proxy.js';
 
-const storageCache = await get('emojis');
-export const customEmojis = shallowRef<Misskey.entities.EmojiSimple[]>(Array.isArray(storageCache) ? storageCache : []);
+export const customEmojis = shallowRef<Misskey.entities.EmojiSimple[]>([]);
+let emojisHydratedFromServer = false;
+void get('emojis').then(storageCache => {
+	if (!emojisHydratedFromServer && customEmojis.value.length === 0 && Array.isArray(storageCache) && storageCache.length > 0) {
+		customEmojis.value = storageCache;
+	}
+}).catch(() => {});
 export const customEmojiCategories = computed<[ ...string[], null ]>(() => {
 	const categories = new Set<string>();
 	for (const emoji of customEmojis.value) {
@@ -55,7 +60,9 @@ export async function fetchCustomEmojis(force = false) {
 		res = await misskeyApiGet('emojis', {});
 	}
 
+	emojisHydratedFromServer = true;
 	customEmojis.value = res.emojis;
+	cachedTags = null;
 	set('emojis', res.emojis);
 	set('lastEmojisFetchedAt', now);
 }

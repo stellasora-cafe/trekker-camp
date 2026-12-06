@@ -81,7 +81,11 @@ export class ServerService implements OnApplicationShutdown {
 		const fastify = Fastify({
 			trustProxy: this.config.trustProxy,
 			logger: false,
+			keepAliveTimeout: 65_000,
+			requestTimeout: 300_000,
+			forceCloseConnections: 'idle',
 		});
+		fastify.server.headersTimeout = 66_000;
 		this.#fastify = fastify;
 		registerHttpAccessLog(fastify);
 

@@ -47,16 +47,40 @@
 	//#endregion
 
 	//#region Script
+	const clientEntry = typeof CLIENT_ENTRY !== 'undefined' ? CLIENT_ENTRY : null;
+	const modulePreloads = typeof CLIENT_MODULE_PRELOADS !== 'undefined' && Array.isArray(CLIENT_MODULE_PRELOADS)
+		? CLIENT_MODULE_PRELOADS
+		: [];
+
+	function toLocaleViteUrl(file) {
+		return `/vite/${file.replace(/^scripts\//, `${lang}/`)}`;
+	}
+
+	function injectModulePreload(href) {
+		if (!document.head || typeof document.createElement !== 'function') return;
+		const link = document.createElement('link');
+		link.rel = 'modulepreload';
+		link.href = href;
+		document.head.appendChild(link);
+	}
+
+	if (clientEntry) {
+		injectModulePreload(toLocaleViteUrl(clientEntry));
+		for (const chunk of modulePreloads) {
+			injectModulePreload(toLocaleViteUrl(chunk));
+		}
+	}
+
 	async function importAppScript() {
-		await import(CLIENT_ENTRY ? `/vite/${CLIENT_ENTRY.replace('scripts', lang)}` : '/vite/src/_boot_.ts')
+		await import(clientEntry ? toLocaleViteUrl(clientEntry) : '/vite/src/_boot_.ts')
 			.catch(async e => {
 				console.error(e);
 				renderError('APP_IMPORT', e);
 			});
 	}
 
-	// タイミングによっては、この時点でDOMの構築が済んでいる場合とそうでない場合とがある
-	if (document.readyState !== 'loading') {
+	// HTMLの<head>内にはすでに#misskey_metaと#misskey_clientCtxが存在するため、通常ブラウザではDOMContentLoadedを待たずに即座に読み込みを開始する
+	if (typeof CLIENT_ENTRY !== 'undefined' || document.readyState !== 'loading') {
 		importAppScript();
 	} else {
 		window.addEventListener('DOMContentLoaded', () => {

@@ -19,9 +19,12 @@ import type { CommonData, ViteFiles } from './views/_.js';
 
 @Injectable()
 export class HtmlTemplateService {
+	private static readonly META_CACHE_TTL_MS = 15_000;
 	private frontendAssetsFetched = false;
 	private readonly frontendViteBuilt: string;
 	private readonly frontendEmbedViteBuilt: string;
+	private cachedMetaJson: { value: string; expiresAt: number } | null = null;
+	private pendingMetaJson: Promise<string> | null = null;
 	public frontendViteFiles: ViteFiles | null = null;
 	public frontendBootloaderJs: string | null = null;
 	public frontendBootloaderCss: string | null = null;
@@ -62,24 +65,22 @@ export class HtmlTemplateService {
 		}
 
 		if (entryFile.imports != null && Array.isArray(entryFile.imports)) {
-			function collectImports(imports: string[], recursive = false) {
+			function collectImports(imports: string[]) {
 				for (const importId of imports) {
 					if (seenChunkIds.has(importId)) continue;
 					seenChunkIds.add(importId);
 
 					const importedChunk = manifest[importId];
-					if (!importedChunk) return;
+					if (!importedChunk) continue;
 
 					if (importedChunk.css) {
 						importedChunk.css.forEach((css) => cssFiles.add(css));
 					}
 
-					if (importedChunk.imports != null && Array.isArray(importedChunk.imports)) {
-						collectImports(importedChunk.imports, true);
-					}
+					modulePreloads.add(importedChunk.file);
 
-					if (!recursive) {
-						modulePreloads.add(importedChunk.file);
+					if (importedChunk.imports != null && Array.isArray(importedChunk.imports)) {
+						collectImports(importedChunk.imports);
 					}
 				}
 			}
@@ -150,6 +151,30 @@ export class HtmlTemplateService {
 	}
 
 	@bindThis
+	private async getCachedMetaJson(): Promise<string> {
+		const now = Date.now();
+		if (this.cachedMetaJson != null && now < this.cachedMetaJson.expiresAt) {
+			return this.cachedMetaJson.value;
+		}
+		if (this.pendingMetaJson != null) {
+			return this.pendingMetaJson;
+		}
+		this.pendingMetaJson = this.metaEntityService.packDetailed(this.meta)
+			.then((packed) => {
+				const value = htmlSafeJsonStringify(packed);
+				this.cachedMetaJson = {
+					value,
+					expiresAt: Date.now() + HtmlTemplateService.META_CACHE_TTL_MS,
+				};
+				return value;
+			})
+			.finally(() => {
+				this.pendingMetaJson = null;
+			});
+		return this.pendingMetaJson;
+	}
+
+	@bindThis
 	public async getCommonData(): Promise<CommonData> {
 		await this.prepareFrontendAssets();
 
@@ -165,7 +190,7 @@ export class HtmlTemplateService {
 			infoImageUrl: this.meta.infoImageUrl ?? 'https://xn--931a.moe/assets/info.jpg',
 			notFoundImageUrl: this.meta.notFoundImageUrl ?? 'https://xn--931a.moe/assets/not-found.jpg',
 			instanceUrl: this.config.url,
-			metaJson: htmlSafeJsonStringify(await this.metaEntityService.packDetailed(this.meta)),
+			metaJson: await this.getCachedMetaJson(),
 			now: Date.now(),
 			federationEnabled: this.meta.federation !== 'none',
 			frontendViteFiles: this.frontendViteFiles,

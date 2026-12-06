@@ -47,6 +47,7 @@ import { prefer } from '@/preferences.js';
 import MkLoadingPage from '@/pages/_loading_.vue';
 import { DI } from '@/di.js';
 import { deepEqual } from '@/utility/deep-equal.js';
+import { resolveLoadedPageComponent } from '@/utility/route-preload.js';
 
 const props = defineProps<{
 	router?: Router;
@@ -65,7 +66,7 @@ provide(DI.routerCurrentDepth, currentDepth + 1);
 const tabs = shallowRef([{
 	fullPath: router.getCurrentFullPath(),
 	routePath: router.current.route.path,
-	component: 'component' in router.current.route ? router.current.route.component : MkLoadingPage,
+	component: 'component' in router.current.route ? resolveLoadedPageComponent(router.current.route.component) : MkLoadingPage,
 	props: router.current.props,
 }]);
 
@@ -106,13 +107,13 @@ router.useListener('change', ({ resolved }) => {
 		{
 			fullPath: fullPath,
 			routePath,
-			component: resolved.route.component,
+			component: resolveLoadedPageComponent(resolved.route.component),
 			props: resolved.props,
 		},
 	] : [...tabs.value, {
 		fullPath: fullPath,
 		routePath,
-		component: resolved.route.component,
+		component: resolveLoadedPageComponent(resolved.route.component),
 		props: resolved.props,
 	}];
 });

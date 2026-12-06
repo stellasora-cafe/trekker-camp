@@ -29,6 +29,8 @@ import { prefer } from '@/preferences.js';
 import { updateCurrentAccount } from '@/accounts.js';
 import { unisonReload } from '@/utility/unison-reload.js';
 import { isBirthday } from '@/utility/is-birthday.js';
+import { navbarItemDef } from '@/navbar.js';
+import { scheduleIdleRoutePrefetch } from '@/utility/navigation-prefetch.js';
 
 export async function mainBoot() {
 	await common(async () => {
@@ -391,4 +393,21 @@ export async function mainBoot() {
 	window.document.addEventListener('keydown', makeHotkey(keymap), { passive: false });
 
 	initializeSw();
+
+	const idlePaths: string[] = [
+		'/notes/_',
+		'/@_',
+		'/search',
+		'/explore',
+		'/announcements',
+		'/channels',
+	];
+	if ($i) {
+		for (const item of prefer.s.menu) {
+			const to = navbarItemDef[item]?.to;
+			if (to) idlePaths.push(to);
+		}
+		idlePaths.push('/my/notifications', '/settings', '/settings/profile');
+	}
+	scheduleIdleRoutePrefetch(mainRouter, idlePaths);
 }

@@ -61,6 +61,7 @@ import { getAppearNote } from '@/utility/get-appear-note.js';
 import { serverContext, assertServerContext } from '@/server-context.js';
 import { $i } from '@/i.js';
 import { Paginator } from '@/utility/paginator.js';
+import { consumePrefetchedNote, getSeededNote } from '@/utility/navigation-prefetch.js';
 
 // contextは非ログイン状態の情報しかないためログイン時は利用できない
 const CTX_NOTE = !$i && assertServerContext(serverContext, 'note') ? serverContext.note : null;
@@ -116,31 +117,53 @@ const nextChannelPaginator = markRaw(new Paginator('channels/timeline', {
 	}) : undefined),
 }));
 
+let fetchGeneration = 0;
+
+function fetchNoteClips(appearNote: Misskey.entities.Note, generation: number) {
+	// 古いノートは被クリップ数をカウントしていないので、2023-10-01以前のものは強制的にnotes/clipsを叩く
+	if ((appearNote.clippedCount ?? 0) > 0 || new Date(appearNote.createdAt).getTime() < new Date('2023-10-01').getTime()) {
+		misskeyApi('notes/clips', {
+			noteId: appearNote.id,
+		}).then((_clips) => {
+			if (generation !== fetchGeneration) return;
+			clips.value = _clips;
+		});
+	}
+}
+
 function fetchNote() {
+	const generation = ++fetchGeneration;
 	showPrev.value = false;
 	showNext.value = false;
-	note.value = null;
+	clips.value = undefined;
+	error.value = undefined;
 
 	if (CTX_NOTE && CTX_NOTE.id === props.noteId) {
 		note.value = CTX_NOTE;
 		return;
 	}
 
-	misskeyApi('notes/show', {
-		noteId: props.noteId,
-	}).then(res => {
+	const seeded = getSeededNote(props.noteId);
+	let clipsRequestedForId: string | null = null;
+	if (seeded) {
+		note.value = seeded;
+		const seededAppear = getAppearNote(seeded) ?? seeded;
+		clipsRequestedForId = seededAppear.id;
+		fetchNoteClips(seededAppear, generation);
+	} else {
+		note.value = null;
+	}
+
+	consumePrefetchedNote(props.noteId).then(res => {
+		if (generation !== fetchGeneration) return;
 		note.value = res;
 		const appearNote = getAppearNote(res) ?? res;
-		// 古いノートは被クリップ数をカウントしていないので、2023-10-01以前のものは強制的にnotes/clipsを叩く
-		if ((appearNote.clippedCount ?? 0) > 0 || new Date(appearNote.createdAt).getTime() < new Date('2023-10-01').getTime()) {
-			misskeyApi('notes/clips', {
-				noteId: appearNote.id,
-			}).then((_clips) => {
-				clips.value = _clips;
-			});
+		if (clipsRequestedForId !== appearNote.id) {
+			fetchNoteClips(appearNote, generation);
 		}
 	}).catch(err => {
-		if (['fbcc002d-37d9-4944-a6b0-d9e29f2d33ab', '145f88d2-b03d-4087-8143-a78928883c4b'].includes(err.id)) {
+		if (generation !== fetchGeneration) return;
+		if (['fbcc002d-37d9-4944-a6b0-d9e29f2d33ab', '145f88d2-b03d-4087-8143-a78928883c4b'].includes(err?.id)) {
 			pleaseLogin({
 				path: '/',
 				message: err.id === 'fbcc002d-37d9-4944-a6b0-d9e29f2d33ab' ? i18n.ts.thisContentsAreMarkedAsSigninRequiredByAuthor : i18n.ts.signinRequired,
@@ -150,6 +173,7 @@ function fetchNote() {
 				},
 			});
 		}
+		note.value = null;
 		error.value = err;
 	});
 }

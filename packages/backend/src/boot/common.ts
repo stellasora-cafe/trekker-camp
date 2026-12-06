@@ -3,8 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import * as os from 'node:os';
 import { NestFactory } from '@nestjs/core';
 import { init } from 'slacc';
+import sharp from 'sharp';
 import { NestLogger } from '@/NestLogger.js';
 import { envOption } from '@/env.js';
 import { DI } from '@/di-symbols.js';
@@ -18,6 +20,9 @@ export function initExtraThreadPool(config: Config) {
 	const threadPoolSize = Math.max(config.threadPoolSize ?? 1, 1);
 
 	init(threadPoolSize);
+	// 制限しないと各ワーカーで libvips のネイティブキャッシュが膨らみ RSS を圧迫する
+	sharp.cache({ memory: 16, files: 0, items: 32 });
+	sharp.concurrency(Math.min(2, Math.max(1, os.availableParallelism())));
 
 	slaccInitialized = true;
 }

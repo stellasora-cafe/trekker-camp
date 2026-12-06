@@ -23,12 +23,87 @@ import MainStreamConnection, { ConnectionRequest } from './stream/Connection.js'
 import type * as http from 'node:http';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 
+const HEARTBEAT_INTERVAL_MS = 1000 * 30;
+const HEARTBEAT_TIMEOUT_MS = 1000 * 90;
+
+/**
+ * 接続ごとのチャンネル購読を共有 hub に直接登録し、切断時に漏れなく解除する軽量エミッター。
+ * 全接続への O(N) ブロードキャストを避け、購読中チャンネルのみに O(購読者数) で配送する。
+ */
+class ScopedChannelEmitter extends EventEmitter {
+	private readonly subscriptions = new Map<string | symbol, Set<(...args: any[]) => void>>();
+
+	constructor(private readonly hub: EventEmitter) {
+		super();
+		this.setMaxListeners(0);
+	}
+
+	public override on(eventName: string | symbol, listener: (...args: any[]) => void): this {
+		let set = this.subscriptions.get(eventName);
+		if (!set) {
+			set = new Set();
+			this.subscriptions.set(eventName, set);
+		}
+		set.add(listener);
+		this.hub.on(eventName, listener);
+		return this;
+	}
+
+	public override addListener(eventName: string | symbol, listener: (...args: any[]) => void): this {
+		return this.on(eventName, listener);
+	}
+
+	public override once(eventName: string | symbol, listener: (...args: any[]) => void): this {
+		const wrapped = (...args: any[]) => {
+			this.off(eventName, wrapped);
+			listener(...args);
+		};
+		return this.on(eventName, wrapped);
+	}
+
+	public override off(eventName: string | symbol, listener: (...args: any[]) => void): this {
+		const set = this.subscriptions.get(eventName);
+		if (set) {
+			set.delete(listener);
+			if (set.size === 0) this.subscriptions.delete(eventName);
+		}
+		this.hub.off(eventName, listener);
+		return this;
+	}
+
+	public override removeListener(eventName: string | symbol, listener: (...args: any[]) => void): this {
+		return this.off(eventName, listener);
+	}
+
+	public override removeAllListeners(eventName?: string | symbol): this {
+		if (eventName !== undefined) {
+			const set = this.subscriptions.get(eventName);
+			if (set) {
+				for (const listener of set) {
+					this.hub.off(eventName, listener);
+				}
+				this.subscriptions.delete(eventName);
+			}
+		} else {
+			for (const [name, set] of this.subscriptions.entries()) {
+				for (const listener of set) {
+					this.hub.off(name, listener);
+				}
+			}
+			this.subscriptions.clear();
+		}
+		return this;
+	}
+}
+
 @Injectable()
 export class StreamingApiServerService {
 	#wss: WebSocket.WebSocketServer;
 	#connections = new Map<WebSocket.WebSocket, number>();
 	#cleanConnectionsIntervalId: NodeJS.Timeout | null = null;
 	#activeUsers = new Map<MiLocalUser['id'], { connections: number; intervalId: NodeJS.Timeout; }>();
+	#revocationListeners = new Map<MiLocalUser['id'], Set<(sessionId?: string) => void>>();
+	#onRedisRawMessage: ((channel: string, data: string) => void) | null = null;
 
 	constructor(
 		@Inject(DI.redisForSub)
@@ -53,7 +128,15 @@ export class StreamingApiServerService {
 		});
 
 		const globalEv = new EventEmitter();
+		globalEv.setMaxListeners(0);
+		const channelHub = new EventEmitter();
+		channelHub.setMaxListeners(0);
+
 		server.on('upgrade', async (request, socket, head) => {
+			socket.on('error', () => {
+				socket.destroy();
+			});
+
 			if (request.url == null) {
 				socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
 				socket.destroy();
@@ -100,6 +183,9 @@ export class StreamingApiServerService {
 						const peer = await this.agents.streamPeer(app, convId!);
 						const bound = app;
 						this.#wss.handleUpgrade(request, socket, head, ws => {
+							ws.on('error', () => {
+								ws.terminate();
+							});
 							void listenAgent(ws, globalEv, this.agents, bound, convId!, peer, Math.min(grant.expiresAt.getTime(), grant.tokenExpiresAt!.getTime()));
 						});
 						return;
@@ -112,6 +198,9 @@ export class StreamingApiServerService {
 				if (e instanceof AuthenticationError) {
 					if (token?.startsWith('cs_') && protocol === (clientApi ? 'desktop-v1' : 'web-v1')) {
 						this.#wss.handleUpgrade(request, socket, head, ws => {
+							ws.on('error', () => {
+								ws.terminate();
+							});
 							ws.send(JSON.stringify({ type: 'clientSessionRevoked', body: {} }));
 							ws.close(4001, 'Client session revoked');
 						});
@@ -143,6 +232,11 @@ export class StreamingApiServerService {
 
 			await stream.init();
 
+			if (socket.destroyed) {
+				stream.dispose();
+				return;
+			}
+
 			this.#wss.handleUpgrade(request, socket, head, (ws) => {
 				this.#wss.emit('connection', ws, request, {
 					stream, user, app, sessionId,
@@ -150,10 +244,35 @@ export class StreamingApiServerService {
 			});
 		});
 
-		this.redisForSub.on('message', (_: string, data: string) => {
-			const parsed = JSON.parse(data);
-			globalEv.emit('message', parsed);
-		});
+		this.#onRedisRawMessage = (_: string, data: string) => {
+			let parsed: { channel?: string; message?: any };
+			try {
+				parsed = JSON.parse(data);
+			} catch {
+				return;
+			}
+
+			if (parsed.channel === 'internal' && parsed.message?.type === 'clientSessionRevoked') {
+				const userId = parsed.message.body?.userId as string | undefined;
+				const revokedSessionId = parsed.message.body?.sessionId as string | undefined;
+				if (userId) {
+					const listeners = this.#revocationListeners.get(userId);
+					if (listeners) {
+						for (const notify of [...listeners]) {
+							notify(revokedSessionId);
+						}
+					}
+				}
+			}
+
+			if (parsed.channel != null) {
+				channelHub.emit(parsed.channel, parsed.message);
+			}
+			if (globalEv.listenerCount('message') > 0) {
+				globalEv.emit('message', parsed);
+			}
+		};
+		this.redisForSub.on('message', this.#onRedisRawMessage);
 
 		this.#wss.on('connection', async (connection: WebSocket.WebSocket, request: http.IncomingMessage, ctx: {
 			stream: MainStreamConnection,
@@ -163,7 +282,7 @@ export class StreamingApiServerService {
 		}) => {
 			const { stream, user } = ctx;
 
-			const ev = new EventEmitter();
+			const ev = new ScopedChannelEmitter(channelHub);
 			let counted = false;
 			const revoked = () => {
 				if (connection.readyState !== WebSocket.WebSocket.OPEN) return;
@@ -171,24 +290,38 @@ export class StreamingApiServerService {
 				connection.close(4001, 'Client session revoked');
 			};
 
-			function onRedisMessage(data: any): void {
-				if (data.channel === 'internal' && data.message.type === 'clientSessionRevoked' &&
-					data.message.body.userId === user?.id && ctx.sessionId &&
-					(!data.message.body.sessionId || data.message.body.sessionId === ctx.sessionId)) {
+			const onRevoked = (revokedSessionId?: string) => {
+				if (ctx.sessionId && (!revokedSessionId || revokedSessionId === ctx.sessionId)) {
 					revoked();
-					return;
 				}
-				ev.emit(data.channel, data.message);
+			};
+
+			if (user && ctx.sessionId) {
+				let set = this.#revocationListeners.get(user.id);
+				if (!set) {
+					set = new Set();
+					this.#revocationListeners.set(user.id, set);
+				}
+				set.add(onRevoked);
 			}
+
+			connection.on('error', () => {
+				connection.terminate();
+			});
 
 			connection.once('close', () => {
 				ev.removeAllListeners();
 				stream.dispose();
-				globalEv.off('message', onRedisMessage);
+				if (user && ctx.sessionId) {
+					const set = this.#revocationListeners.get(user.id);
+					if (set) {
+						set.delete(onRevoked);
+						if (set.size === 0) this.#revocationListeners.delete(user.id);
+					}
+				}
 				this.#connections.delete(connection);
 				if (user && counted) this.onUserDisconnected(user);
 			});
-			globalEv.on('message', onRedisMessage);
 
 			try {
 				await stream.listen(ev, connection);
@@ -209,23 +342,29 @@ export class StreamingApiServerService {
 				this.onUserConnected(user);
 			}
 
-			connection.on('pong', () => {
-				this.#connections.set(connection, Date.now());
-			});
+			const touchConnection = () => {
+				if (this.#connections.has(connection)) {
+					this.#connections.set(connection, Date.now());
+				}
+			};
+			connection.on('pong', touchConnection);
+			connection.on('message', touchConnection);
 		});
 
 		// 一定期間通信が無いコネクションは実際には切断されている可能性があるため定期的にterminateする
+		// Cloudflare/EdgeOne等のアイドルタイムアウト(60〜100秒)を下回る30秒間隔でpingし接続安定性を高める
 		this.#cleanConnectionsIntervalId = setInterval(() => {
 			const now = Date.now();
 			for (const [connection, lastActive] of this.#connections.entries()) {
-				if (now - lastActive > 1000 * 60 * 2) {
+				if (now - lastActive > HEARTBEAT_TIMEOUT_MS) {
 					connection.terminate();
 					this.#connections.delete(connection);
-				} else {
+				} else if (connection.readyState === WebSocket.WebSocket.OPEN) {
 					connection.ping();
 				}
 			}
-		}, 1000 * 60);
+		}, HEARTBEAT_INTERVAL_MS);
+		this.#cleanConnectionsIntervalId.unref?.();
 	}
 
 	@bindThis
@@ -237,11 +376,13 @@ export class StreamingApiServerService {
 		}
 
 		this.usersService.updateLastActiveDate(user);
+		const intervalId = setInterval(() => {
+			this.usersService.updateLastActiveDate(user);
+		}, 1000 * 60 * 5);
+		intervalId.unref?.();
 		this.#activeUsers.set(user.id, {
 			connections: 1,
-			intervalId: setInterval(() => {
-				this.usersService.updateLastActiveDate(user);
-			}, 1000 * 60 * 5),
+			intervalId,
 		});
 	}
 
@@ -259,10 +400,24 @@ export class StreamingApiServerService {
 
 	@bindThis
 	public detach(): Promise<void> {
+		if (this.#onRedisRawMessage) {
+			this.redisForSub.off('message', this.#onRedisRawMessage);
+			this.#onRedisRawMessage = null;
+		}
 		if (this.#cleanConnectionsIntervalId) {
 			clearInterval(this.#cleanConnectionsIntervalId);
 			this.#cleanConnectionsIntervalId = null;
 		}
+		for (const active of this.#activeUsers.values()) {
+			clearInterval(active.intervalId);
+		}
+		this.#activeUsers.clear();
+		this.#revocationListeners.clear();
+		for (const connection of this.#connections.keys()) {
+			connection.terminate();
+		}
+		this.#connections.clear();
+		if (!this.#wss) return Promise.resolve();
 		return new Promise((resolve) => {
 			this.#wss.close(() => resolve());
 		});
