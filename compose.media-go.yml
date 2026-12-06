@@ -1,0 +1,21 @@
+# Optional Go edge accelerator (media, URL previews, and video thumbnails).
+# Use alongside compose.vps.yml without changing the core 2-image VPS contract:
+#   docker compose -f compose.vps.yml -f compose.maintenance.yml -f compose.media-go.yml up -d
+services:
+  media-go:
+    build: ./services/camp-media-go
+    restart: unless-stopped
+    environment:
+      CAMP_MEDIA_LISTEN: ":3090"
+      CAMP_MEDIA_CACHE_MB: "${CAMP_MEDIA_CACHE_MB:-64}"
+      CAMP_MEDIA_MAX_BODY_MB: "${CAMP_MEDIA_MAX_BODY_MB:-32}"
+      CAMP_MEDIA_ENTRY_MAX_MB: "${CAMP_MEDIA_ENTRY_MAX_MB:-2}"
+      CAMP_MEDIA_UPSTREAM_TIMEOUT_SEC: "${CAMP_MEDIA_UPSTREAM_TIMEOUT_SEC:-15}"
+      CAMP_VIDEO_CONCURRENCY: "${CAMP_VIDEO_CONCURRENCY:-2}"
+      CAMP_VIDEO_TIMEOUT_SEC: "${CAMP_VIDEO_TIMEOUT_SEC:-15}"
+      CAMP_FFMPEG_BIN: "${CAMP_FFMPEG_BIN:-ffmpeg}"
+      CAMP_FILES_DIR: "/srv/files"
+    volumes:
+      - ${CAMP_DATA_DIR:-.}/files:/srv/files:ro
+    networks:
+      - external_network
