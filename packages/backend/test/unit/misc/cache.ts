@@ -182,6 +182,45 @@ describe('misc:MemoryKVCache', () => {
 			expect(result).toBe('fetched');
 			cache.dispose();
 		});
+
+		test('deduplicates concurrent fetches for the same key', async () => {
+			const cache = new MemoryKVCache<string>(1000);
+			let resolveFetch!: (value: string) => void;
+			const fetcher = vi.fn(() => new Promise<string>((resolve) => {
+				resolveFetch = resolve;
+			}));
+			const p1 = cache.fetch('hot', fetcher);
+			const p2 = cache.fetch('hot', fetcher);
+			const p3 = cache.fetch('hot', fetcher);
+			expect(fetcher).toHaveBeenCalledOnce();
+			resolveFetch('shared');
+			expect(await Promise.all([p1, p2, p3])).toEqual(['shared', 'shared', 'shared']);
+			cache.dispose();
+		});
+
+		test('does not repopulate cache if delete() is called during an in-flight fetch', async () => {
+			const cache = new MemoryKVCache<string>(1000);
+			let resolveFetch!: (value: string) => void;
+			const fetcher = vi.fn(() => new Promise<string>((resolve) => {
+				resolveFetch = resolve;
+			}));
+			const pending = cache.fetch('key', fetcher);
+			cache.delete('key');
+			resolveFetch('stale');
+			expect(await pending).toBe('stale');
+			expect(cache.get('key')).toBeUndefined();
+			cache.dispose();
+		});
+
+		test('clear() empties cached entries', () => {
+			const cache = new MemoryKVCache<string>(1000);
+			cache.set('a', '1');
+			cache.set('b', '2');
+			cache.clear();
+			expect(cache.get('a')).toBeUndefined();
+			expect(cache.get('b')).toBeUndefined();
+			cache.dispose();
+		});
 	});
 
 	describe('fetchMaybe()', () => {
@@ -252,6 +291,19 @@ describe('misc:MemorySingleCache', () => {
 			const result = await cache.fetch(fetcher, () => false);
 			expect(fetcher).toHaveBeenCalledOnce();
 			expect(result).toBe('fetched');
+		});
+
+		test('deduplicates concurrent fetches', async () => {
+			const cache = new MemorySingleCache<string>(1000);
+			let resolveFetch!: (value: string) => void;
+			const fetcher = vi.fn(() => new Promise<string>((resolve) => {
+				resolveFetch = resolve;
+			}));
+			const p1 = cache.fetch(fetcher);
+			const p2 = cache.fetch(fetcher);
+			expect(fetcher).toHaveBeenCalledOnce();
+			resolveFetch('once');
+			expect(await Promise.all([p1, p2])).toEqual(['once', 'once']);
 		});
 	});
 });

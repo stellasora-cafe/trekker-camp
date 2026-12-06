@@ -5,12 +5,13 @@
 
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import ms from 'ms';
 import sharp from 'sharp';
 import { In, IsNull } from 'typeorm';
 import fastifyStatic from '@fastify/static';
 import vary from 'vary';
+import { MemoryKVCache } from '@/misc/cache.js';
 import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
 import * as Acct from '@/misc/acct.js';
@@ -68,7 +69,8 @@ import { ErrorPage } from './views/error.js';
 import type { FastifyError, FastifyInstance, FastifyPluginOptions, FastifyReply } from 'fastify';
 
 @Injectable()
-export class ClientServerService {
+export class ClientServerService implements OnApplicationShutdown {
+	private readonly twemojiBadgeCache = new MemoryKVCache<Buffer>(1000 * 60 * 60, 512);
 	private readonly staticAssets: string;
 	private readonly clientAssets: string;
 	private readonly assets: string;
@@ -235,14 +237,14 @@ export class ClientServerService {
 				fastify.register(fastifyStatic, {
 					root: this.frontendViteOut,
 					prefix: '/vite/',
-					maxAge: ms('30 days'),
+					maxAge: ms('365 days'),
 					immutable: true,
 					decorateReply: false,
 				});
 				fastify.register(fastifyStatic, {
 					root: this.frontendEmbedViteOut,
 					prefix: '/embed_vite/',
-					maxAge: ms('30 days'),
+					maxAge: ms('365 days'),
 					immutable: true,
 					decorateReply: false,
 				});
@@ -294,6 +296,11 @@ export class ClientServerService {
 			prefix: '/client-assets/',
 			maxAge: ms('7 days'),
 			decorateReply: false,
+			setHeaders: (response, filePath) => {
+				if (/-v\d+\.[a-z0-9]+$/i.test(filePath) || /[/\\]misans-v\d+[/\\]/i.test(filePath)) {
+					response.header('Cache-Control', 'public, max-age=31536000, immutable');
+				}
+			},
 		});
 
 		fastify.register(fastifyStatic, {
@@ -353,37 +360,39 @@ export class ClientServerService {
 				return;
 			}
 
-			const mask = await sharp(
-				`${this.twemojiDir}/${path.replace('.png', '')}.svg`,
-				{ density: 1000 },
-			)
-				.resize(488, 488)
-				.greyscale()
-				.normalise()
-				.linear(1.75, -(128 * 1.75) + 128) // 1.75x contrast
-				.flatten({ background: '#000' })
-				.extend({
-					top: 12,
-					bottom: 12,
-					left: 12,
-					right: 12,
-					background: '#000',
-				})
-				.toColorspace('b-w')
-				.png()
-				.toBuffer();
+			const buffer = await this.twemojiBadgeCache.fetch(path, async () => {
+				const mask = await sharp(
+					`${this.twemojiDir}/${path.replace('.png', '')}.svg`,
+					{ density: 1000 },
+				)
+					.resize(488, 488)
+					.greyscale()
+					.normalise()
+					.linear(1.75, -(128 * 1.75) + 128) // 1.75x contrast
+					.flatten({ background: '#000' })
+					.extend({
+						top: 12,
+						bottom: 12,
+						left: 12,
+						right: 12,
+						background: '#000',
+					})
+					.toColorspace('b-w')
+					.png()
+					.toBuffer();
 
-			const buffer = await sharp({
-				create: { width: 512, height: 512, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
-			})
-				.pipelineColorspace('b-w')
-				.boolean(mask, 'eor')
-				.resize(96, 96)
-				.png()
-				.toBuffer();
+				return await sharp({
+					create: { width: 512, height: 512, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+				})
+					.pipelineColorspace('b-w')
+					.boolean(mask, 'eor')
+					.resize(96, 96)
+					.png()
+					.toBuffer();
+			});
 
 			reply.header('Content-Security-Policy', 'default-src \'none\'; style-src \'unsafe-inline\'');
-			reply.header('Cache-Control', 'max-age=2592000');
+			reply.header('Cache-Control', 'public, max-age=2592000, immutable');
 			reply.header('Content-Type', 'image/png');
 			return buffer;
 		});
@@ -973,5 +982,10 @@ export class ClientServerService {
 		});
 
 		done();
+	}
+
+	@bindThis
+	public onApplicationShutdown(): void {
+		this.twemojiBadgeCache.dispose();
 	}
 }

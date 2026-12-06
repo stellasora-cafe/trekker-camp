@@ -15,9 +15,14 @@ import { SystemAccountService } from '@/core/SystemAccountService.js';
 import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
 import { DEFAULT_POLICIES } from '@/core/RoleService.js';
+import { MemorySingleCache } from '@/misc/cache.js';
+import type { MiAd } from '@/models/Ad.js';
 
 @Injectable()
 export class MetaEntityService {
+	private adsCache = new MemorySingleCache<MiAd[]>(15_000);
+	private cachedLightTheme: { raw: string; parsed: string | null } | null = null;
+	private cachedDarkTheme: { raw: string; parsed: string | null } | null = null;
 	constructor(
 		@Inject(DI.config)
 		private config: Config,
@@ -39,29 +44,47 @@ export class MetaEntityService {
 			instance = this.meta;
 		}
 
-		const ads = await this.adsRepository.createQueryBuilder('ads')
-			.where('ads.expiresAt > :now', { now: new Date() })
-			.andWhere('ads.startsAt <= :now', { now: new Date() })
-			.andWhere(new Brackets(qb => {
-				// 曜日のビットフラグを確認する
-				qb.where('ads.dayOfWeek & :dayOfWeek > 0', { dayOfWeek: 1 << new Date().getDay() })
-					.orWhere('ads.dayOfWeek = 0');
-			}))
-			.getMany();
+		const fetchAds = () => {
+			const now = new Date();
+			return this.adsRepository.createQueryBuilder('ads')
+				.where('ads.expiresAt > :now', { now })
+				.andWhere('ads.startsAt <= :now', { now })
+				.andWhere(new Brackets(qb => {
+					// 曜日のビットフラグを確認する
+					qb.where('ads.dayOfWeek & :dayOfWeek > 0', { dayOfWeek: 1 << now.getDay() })
+						.orWhere('ads.dayOfWeek = 0');
+				}))
+				.getMany();
+		};
+		const ads = process.env.NODE_ENV === 'test'
+			? await fetchAds()
+			: await this.adsCache.fetch(fetchAds);
 
-		// クライアントの手間を減らすためあらかじめJSONに変換しておく
-		let defaultLightTheme = null;
-		let defaultDarkTheme = null;
+		// クライアントの手間を減らすためあらかじめJSONに変換しておく（生文字列が変わらない限り再パースしない）
+		let defaultLightTheme: string | null = null;
+		let defaultDarkTheme: string | null = null;
 		if (instance.defaultLightTheme) {
-			try {
-				defaultLightTheme = JSON.stringify(JSON5.parse(instance.defaultLightTheme));
-			} catch (_) {
+			if (this.cachedLightTheme?.raw === instance.defaultLightTheme) {
+				defaultLightTheme = this.cachedLightTheme.parsed;
+			} else {
+				try {
+					defaultLightTheme = JSON.stringify(JSON5.parse(instance.defaultLightTheme));
+				} catch (_) {
+					defaultLightTheme = null;
+				}
+				this.cachedLightTheme = { raw: instance.defaultLightTheme, parsed: defaultLightTheme };
 			}
 		}
 		if (instance.defaultDarkTheme) {
-			try {
-				defaultDarkTheme = JSON.stringify(JSON5.parse(instance.defaultDarkTheme));
-			} catch (_) {
+			if (this.cachedDarkTheme?.raw === instance.defaultDarkTheme) {
+				defaultDarkTheme = this.cachedDarkTheme.parsed;
+			} else {
+				try {
+					defaultDarkTheme = JSON.stringify(JSON5.parse(instance.defaultDarkTheme));
+				} catch (_) {
+					defaultDarkTheme = null;
+				}
+				this.cachedDarkTheme = { raw: instance.defaultDarkTheme, parsed: defaultDarkTheme };
 			}
 		}
 

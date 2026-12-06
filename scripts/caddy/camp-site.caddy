@@ -1,4 +1,6 @@
 # This file is imported inside the site's block.
+encode zstd gzip
+
 handle /__camp-maintenance/v1.html {
 	header {
 		Cache-Control "public, max-age=300, s-maxage=3600"
@@ -19,6 +21,17 @@ handle /client-assets/camp/maintenance/* {
 	file_server
 }
 
+handle /client-assets/camp/* {
+	@versioned path_regexp (-v\d+\.[^/]+$|/misans-v\d+/)
+	@unversioned not path_regexp (-v\d+\.[^/]+$|/misans-v\d+/)
+	header @versioned Cache-Control "public, max-age=31536000, immutable"
+	header @unversioned Cache-Control "public, max-age=604800"
+	header X-Content-Type-Options "nosniff"
+	uri strip_prefix /client-assets/camp
+	root * /srv/camp-assets
+	file_server
+}
+
 handle {
 	route {
 		@updating file {
@@ -33,6 +46,9 @@ handle {
 		reverse_proxy web:3000 {
 			transport http {
 				dial_timeout 3s
+				keepalive 60s
+				keepalive_idle_conns 128
+				keepalive_idle_conns_per_host 128
 			}
 			header_up X-Forwarded-For {vars.camp_client_ip}
 			header_down X-Camp-Page app

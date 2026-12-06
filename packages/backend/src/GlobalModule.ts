@@ -10,11 +10,26 @@ import { Meilisearch } from 'meilisearch';
 import { MiMeta } from '@/models/Meta.js';
 import { DI } from './di-symbols.js';
 import { Config, loadConfig } from './config.js';
-import { createPostgresDataSource } from './postgres.js';
+import { createPostgresDataSource, dbLogger } from './postgres.js';
+import MisskeyLogger from './logger.js';
 import { RepositoryModule } from './models/RepositoryModule.js';
 import { allSettled } from './misc/promise-tracker.js';
 import { GlobalEvents } from './core/GlobalEventService.js';
 import type { Provider, OnApplicationShutdown } from '@nestjs/common';
+
+const redisLogger = new MisskeyLogger('redis');
+
+function createRedisClient(
+	options: Redis.RedisOptions,
+	label: string,
+	extra?: Partial<Redis.RedisOptions>,
+): Redis.Redis {
+	const client = new Redis.Redis(extra ? { ...options, ...extra } : options);
+	client.on('error', (err) => {
+		redisLogger.error(`Redis(${label}) error: ${err instanceof Error ? err.message : String(err)}`);
+	});
+	return client;
+}
 
 const $config: Provider = {
 	provide: DI.config,
@@ -26,7 +41,22 @@ const $db: Provider = {
 	useFactory: async (config) => {
 		try {
 			const db = createPostgresDataSource(config);
-			return await db.initialize();
+			const initialized = await db.initialize();
+			const driver = initialized.driver as {
+				master?: { on?: (event: string, listener: (err: Error) => void) => void };
+				slaves?: Array<{ on?: (event: string, listener: (err: Error) => void) => void }>;
+			};
+			driver.master?.on?.('error', (err) => {
+				dbLogger.error(`PostgreSQL pool error: ${err instanceof Error ? err.message : String(err)}`);
+			});
+			if (Array.isArray(driver.slaves)) {
+				for (const slave of driver.slaves) {
+					slave?.on?.('error', (err) => {
+						dbLogger.error(`PostgreSQL replica pool error: ${err instanceof Error ? err.message : String(err)}`);
+					});
+				}
+			}
+			return initialized;
 		} catch (e) {
 			console.log(e);
 			throw e;
@@ -57,7 +87,7 @@ const $meilisearch: Provider = {
 const $redis: Provider = {
 	provide: DI.redis,
 	useFactory: (config: Config) => {
-		return new Redis.Redis(config.redis);
+		return createRedisClient(config.redis, 'default', { enableAutoPipelining: true });
 	},
 	inject: [DI.config],
 };
@@ -65,8 +95,7 @@ const $redis: Provider = {
 const $redisForPub: Provider = {
 	provide: DI.redisForPub,
 	useFactory: (config: Config) => {
-		const redis = new Redis.Redis(config.redisForPubsub);
-		return redis;
+		return createRedisClient(config.redisForPubsub, 'pub');
 	},
 	inject: [DI.config],
 };
@@ -74,8 +103,11 @@ const $redisForPub: Provider = {
 const $redisForSub: Provider = {
 	provide: DI.redisForSub,
 	useFactory: (config: Config) => {
-		const redis = new Redis.Redis(config.redisForPubsub);
-		redis.subscribe(config.host);
+		const redis = createRedisClient(config.redisForPubsub, 'sub');
+		redis.setMaxListeners(32);
+		redis.subscribe(config.host).catch((err) => {
+			redisLogger.error(`Redis(sub) subscribe failed: ${err instanceof Error ? err.message : String(err)}`);
+		});
 		return redis;
 	},
 	inject: [DI.config],
@@ -84,7 +116,7 @@ const $redisForSub: Provider = {
 const $redisForTimelines: Provider = {
 	provide: DI.redisForTimelines,
 	useFactory: (config: Config) => {
-		return new Redis.Redis(config.redisForTimelines);
+		return createRedisClient(config.redisForTimelines, 'timelines', { enableAutoPipelining: true });
 	},
 	inject: [DI.config],
 };
@@ -92,7 +124,7 @@ const $redisForTimelines: Provider = {
 const $redisForReactions: Provider = {
 	provide: DI.redisForReactions,
 	useFactory: (config: Config) => {
-		return new Redis.Redis(config.redisForReactions);
+		return createRedisClient(config.redisForReactions, 'reactions', { enableAutoPipelining: true });
 	},
 	inject: [DI.config],
 };
@@ -176,8 +208,9 @@ export class GlobalModule implements OnApplicationShutdown {
 	public async dispose(): Promise<void> {
 		// Wait for all potential DB queries
 		await allSettled();
-		// And then disconnect from DB
-		await Promise.all([
+		// And then disconnect from DB and Redis independently so one failed close
+		// never skips closing the remaining clients.
+		await Promise.allSettled([
 			this.db.destroy(),
 			this.redisClient.disconnect(),
 			this.redisForPub.disconnect(),

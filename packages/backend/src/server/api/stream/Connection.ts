@@ -106,6 +106,7 @@ export default class Connection {
 			this.cacheService.userBlockedCache.fetch(this.user.id),
 			this.cacheService.renoteMutingsCache.fetch(this.user.id),
 		]);
+		const profileChanged = userProfile !== this.userProfile;
 		this.userProfile = userProfile;
 		this.following = following;
 		this.followingChannels = followingChannels;
@@ -113,7 +114,9 @@ export default class Connection {
 		this.userIdsWhoMeMuting = userIdsWhoMeMuting;
 		this.userIdsWhoBlockingMe = userIdsWhoBlockingMe;
 		this.userIdsWhoMeMutingRenotes = userIdsWhoMeMutingRenotes;
-		this.userMutedInstances = new Set(userProfile.mutedInstances);
+		if (profileChanged) {
+			this.userMutedInstances = new Set(userProfile.mutedInstances);
+		}
 	}
 
 	@bindThis
@@ -122,7 +125,11 @@ export default class Connection {
 			await this.fetch();
 
 			if (!this.fetchIntervalId) {
-				this.fetchIntervalId = setInterval(this.fetch, 1000 * 10);
+				// L1メモリキャッシュのTTL(60秒)と揃えて無駄な10秒ポーリングとGC負荷を削減
+				this.fetchIntervalId = setInterval(() => {
+					void this.fetch().catch(() => {});
+				}, 1000 * 60);
+				this.fetchIntervalId.unref?.();
 			}
 		}
 	}
@@ -285,6 +292,8 @@ export default class Connection {
 	 */
 	@bindThis
 	public sendMessageToWs(type: string, payload: JsonObject) {
+		if (this.wsConnection.readyState !== WebSocket.WebSocket.OPEN) return;
+
 		const message = JSON.stringify({
 			type: type,
 			body: payload,

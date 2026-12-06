@@ -321,7 +321,16 @@ export function createPostgresDataSource(config: Config) {
 		password: config.db.pass,
 		database: config.db.db,
 		extra: {
+			max: 16,
+			// Avoid pg-pool JS timers tripping under @sinonjs/fake-timers in unit tests.
+			...(process.env.NODE_ENV !== 'test' ? {
+				connectionTimeoutMillis: 10_000,
+				idleTimeoutMillis: 30_000,
+			} : {}),
+			keepAlive: true,
+			keepAliveInitialDelayMillis: 10_000,
 			statement_timeout: 1000 * 10,
+			idle_in_transaction_session_timeout: 30_000,
 			...config.db.extra,
 		},
 		invalidWhereValuesBehavior: {
