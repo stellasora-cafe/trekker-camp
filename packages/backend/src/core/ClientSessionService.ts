@@ -4,7 +4,7 @@
  */
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import * as Redis from 'ioredis';
 import { LessThan } from 'typeorm';
 import { DI } from '@/di-symbols.js';
@@ -12,8 +12,11 @@ import type { ClientSessionsRepository, UsersRepository } from '@/models/_.js';
 import type { MiClientSession } from '@/models/ClientSession.js';
 import type { MiLocalUser } from '@/models/User.js';
 import type { Config } from '@/config.js';
+import { bindThis } from '@/decorators.js';
+import { MemoryKVCache } from '@/misc/cache.js';
+import { CacheService } from './CacheService.js';
 import { IdService } from './IdService.js';
-import { GlobalEventService } from './GlobalEventService.js';
+import { GlobalEventService, type GlobalEvents } from './GlobalEventService.js';
 
 export type ClientKind = MiClientSession['kind'];
 export type ClientDevice = { name?: string; platform?: string };
@@ -27,6 +30,9 @@ type BrowserAuthorization = {
 };
 
 const authorizationTTL = 600;
+const SESSION_CACHE_TTL_MS = 1000 * 60 * 5;
+const SESSION_CACHE_LIMIT = 5000;
+const LAST_ACTIVE_TOUCH_INTERVAL_MS = 60_000;
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 
 export function clientDeviceFromHeaders(headers: Record<string, unknown>): ClientDevice {
@@ -39,37 +45,91 @@ export function clientDeviceFromHeaders(headers: Record<string, unknown>): Clien
 }
 
 @Injectable()
-export class ClientSessionService {
+export class ClientSessionService implements OnApplicationShutdown {
+	private sessionCache = new MemoryKVCache<MiClientSession>(SESSION_CACHE_TTL_MS, SESSION_CACHE_LIMIT);
+
 	constructor(
 		@Inject(DI.clientSessionsRepository) private sessions: ClientSessionsRepository,
 		@Inject(DI.usersRepository) private users: UsersRepository,
 		@Inject(DI.redis) private redis: Redis.Redis,
+		@Inject(DI.redisForSub) private redisForSub: Redis.Redis,
 		@Inject(DI.config) private config: Config,
+		private cacheService: CacheService,
 		private idService: IdService,
 		private globalEventService: GlobalEventService,
-	) {}
+	) {
+		this.redisForSub.on('message', this.onMessage);
+	}
+
+	@bindThis
+	private onMessage(_: string, data: string): void {
+		let obj: { channel?: string; message?: GlobalEvents['internal']['payload'] };
+		try {
+			obj = JSON.parse(data);
+		} catch {
+			return;
+		}
+		if (obj.channel !== 'internal' || !obj.message) return;
+		const { type, body } = obj.message;
+		if (type === 'clientSessionRevoked') {
+			this.evictCachedSessions(body.userId, body.sessionId);
+		} else if (type === 'userChangeSuspendedState' || type === 'userChangeDeletedState') {
+			this.evictCachedSessions(body.id);
+		}
+	}
+
+	private evictCachedSessions(userId: string, sessionId?: string): void {
+		const keysToDelete: string[] = [];
+		for (const [key, entry] of this.sessionCache.entries) {
+			if (entry.value.userId === userId && (!sessionId || entry.value.id === sessionId)) {
+				keysToDelete.push(key);
+			}
+		}
+		for (const key of keysToDelete) {
+			this.sessionCache.delete(key);
+		}
+	}
 
 	public async issue(userId: string, kind: ClientKind, device: ClientDevice, ip: string, userAgent: string) {
 		const token = `cs_${randomBytes(32).toString('base64url')}`;
 		const now = new Date();
+		const tokenHash = digest(token);
 		const session = this.sessions.create({
-			id: this.idService.gen(), tokenHash: digest(token), userId, kind,
+			id: this.idService.gen(), tokenHash, userId, kind,
 			name: device.name?.trim().slice(0, 128) || (kind === 'desktop' ? '旅人营地客户端' : '网页浏览器'),
 			platform: device.platform?.trim().slice(0, 64) || '',
 			createdAt: now, lastActiveAt: now, ip: ip.slice(0, 128), userAgent: userAgent.slice(0, 512),
 		});
 		await this.sessions.insert(session);
+		this.sessionCache.set(`${kind}:${tokenHash}`, session);
 		return { token, session };
 	}
 
 	public async authenticate(token: string, kind: ClientKind) {
 		if (!/^cs_[A-Za-z0-9_-]{43}$/.test(token)) return null;
-		const session = await this.sessions.findOneBy({ tokenHash: digest(token), kind });
+		const tokenHash = digest(token);
+		const cacheKey = `${kind}:${tokenHash}`;
+		const session = await this.sessionCache.fetchMaybe(cacheKey, async () => {
+			return (await this.sessions.findOneBy({ tokenHash, kind })) ?? undefined;
+		});
 		if (!session) return null;
-		const user = await this.users.findOneBy({ id: session.userId });
-		if (!user || user.host !== null || user.isSuspended) return null;
-		await this.sessions.update({ id: session.id, lastActiveAt: LessThan(new Date(Date.now() - 60_000)) }, { lastActiveAt: new Date() });
-		return { user: user as MiLocalUser, session };
+
+		const user = await this.cacheService.localUserByIdCache.fetchMaybe(session.userId, async () => {
+			const found = await this.users.findOneBy({ id: session.userId });
+			return found && found.host === null ? found as MiLocalUser : undefined;
+		});
+		if (!user || user.host !== null || user.isSuspended || user.isDeleted) return null;
+
+		const now = Date.now();
+		if (now - session.lastActiveAt.getTime() >= LAST_ACTIVE_TOUCH_INTERVAL_MS) {
+			const touchedAt = new Date(now);
+			session.lastActiveAt = touchedAt;
+			void this.sessions.update(
+				{ id: session.id, lastActiveAt: LessThan(new Date(now - LAST_ACTIVE_TOUCH_INTERVAL_MS)) },
+				{ lastActiveAt: touchedAt },
+			).catch(() => {});
+		}
+		return { user, session };
 	}
 
 	public async list(userId: string, currentId?: string) {
@@ -84,11 +144,13 @@ export class ClientSessionService {
 	}
 
 	public async revoke(userId: string, sessionId: string) {
+		this.evictCachedSessions(userId, sessionId);
 		const result = await this.sessions.delete({ id: sessionId, userId });
 		if (result.affected) this.globalEventService.publishInternalEvent('clientSessionRevoked', { userId, sessionId });
 	}
 
 	public async revokeAll(userId: string) {
+		this.evictCachedSessions(userId);
 		await this.sessions.delete({ userId });
 		this.globalEventService.publishInternalEvent('clientSessionRevoked', { userId });
 	}
@@ -145,5 +207,16 @@ export class ClientSessionService {
 		if (!user || user.host !== null || user.isSuspended || user.isDeleted) return { status: 'denied' };
 		const { token } = await this.issue(user.id, 'desktop', authorization, ip, userAgent);
 		return { status: 'approved', i: token, id: user.id };
+	}
+
+	@bindThis
+	public dispose(): void {
+		this.redisForSub.off('message', this.onMessage);
+		this.sessionCache.dispose();
+	}
+
+	@bindThis
+	public onApplicationShutdown(): void {
+		this.dispose();
 	}
 }

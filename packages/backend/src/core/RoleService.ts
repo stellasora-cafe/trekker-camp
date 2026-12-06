@@ -129,6 +129,11 @@ export const DEFAULT_POLICIES: RolePolicies = {
 export class RoleService implements OnApplicationShutdown, OnModuleInit {
 	private rolesCache: MemorySingleCache<MiRole[]>;
 	private roleAssignmentByUserIdCache: MemoryKVCache<MiRoleAssignment[]>;
+	private userPoliciesCache: MemoryKVCache<{
+		policies: RolePolicies;
+		metaPoliciesRef: MiMeta['policies'];
+		expiresAt: number;
+	}>;
 	private notificationService: NotificationService;
 
 	public static AlreadyAssignedError = class extends Error {};
@@ -166,7 +171,8 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 		private fanoutTimelineService: FanoutTimelineService,
 	) {
 		this.rolesCache = new MemorySingleCache<MiRole[]>(1000 * 60 * 60); // 1h
-		this.roleAssignmentByUserIdCache = new MemoryKVCache<MiRoleAssignment[]>(1000 * 60 * 5); // 5m
+		this.roleAssignmentByUserIdCache = new MemoryKVCache<MiRoleAssignment[]>(1000 * 60 * 5, 5000); // 5m
+		this.userPoliciesCache = new MemoryKVCache(1000 * 60, 5000); // 1m
 
 		this.redisForSub.on('message', this.onMessage);
 	}
@@ -183,6 +189,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 			const { type, body } = obj.message as GlobalEvents['internal']['payload'];
 			switch (type) {
 				case 'roleCreated': {
+					this.userPoliciesCache.clear();
 					const cached = this.rolesCache.get();
 					if (cached) {
 						cached.push({
@@ -194,6 +201,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 					break;
 				}
 				case 'roleUpdated': {
+					this.userPoliciesCache.clear();
 					const cached = this.rolesCache.get();
 					if (cached) {
 						const i = cached.findIndex(x => x.id === body.id);
@@ -208,6 +216,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 					break;
 				}
 				case 'roleDeleted': {
+					this.userPoliciesCache.clear();
 					const cached = this.rolesCache.get();
 					if (cached) {
 						this.rolesCache.set(cached.filter(x => x.id !== body.id));
@@ -215,6 +224,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 					break;
 				}
 				case 'userRoleAssigned': {
+					this.userPoliciesCache.delete(body.userId);
 					const cached = this.roleAssignmentByUserIdCache.get(body.userId);
 					if (cached) {
 						cached.push({ // TODO: このあたりのデシリアライズ処理は各modelファイル内に関数としてexportしたい
@@ -227,10 +237,20 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 					break;
 				}
 				case 'userRoleUnassigned': {
+					this.userPoliciesCache.delete(body.userId);
 					const cached = this.roleAssignmentByUserIdCache.get(body.userId);
 					if (cached) {
 						this.roleAssignmentByUserIdCache.set(body.userId, cached.filter(x => x.id !== body.id));
 					}
+					break;
+				}
+				case 'metaUpdated': {
+					this.userPoliciesCache.clear();
+					break;
+				}
+				case 'localUserUpdated':
+				case 'remoteUserUpdated': {
+					this.userPoliciesCache.delete(body.id);
 					break;
 				}
 				default:
@@ -347,7 +367,8 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 	public async getUserRoles(userId: MiUser['id']) {
 		const roles = await this.rolesCache.fetch(() => this.rolesRepository.findBy({}));
 		const assigns = await this.getUserAssigns(userId);
-		const assignedRoles = roles.filter(r => assigns.map(x => x.roleId).includes(r.id));
+		const assignedRoleIds = new Set(assigns.map(x => x.roleId));
+		const assignedRoles = roles.filter(r => assignedRoleIds.has(r.id));
 		const user = roles.some(r => r.target === 'conditional') ? await this.cacheService.findUserById(userId) : null;
 		const matchedCondRoles = roles.filter(r => r.target === 'conditional' && this.evalCond(user!, assignedRoles, r.condFormula));
 		return [...assignedRoles, ...matchedCondRoles];
@@ -363,7 +384,8 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 		// 期限切れのロールを除外
 		assigns = assigns.filter(a => a.expiresAt == null || (a.expiresAt.getTime() > now));
 		const roles = await this.rolesCache.fetch(() => this.rolesRepository.findBy({}));
-		const assignedRoles = roles.filter(r => assigns.map(x => x.roleId).includes(r.id));
+		const assignedRoleIds = new Set(assigns.map(x => x.roleId));
+		const assignedRoles = roles.filter(r => assignedRoleIds.has(r.id));
 		const assignedBadgeRoles = assignedRoles.filter(r => r.asBadge);
 		const badgeCondRoles = roles.filter(r => r.asBadge && (r.target === 'conditional'));
 		if (badgeCondRoles.length > 0) {
@@ -381,7 +403,24 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 
 		if (userId == null) return basePolicies;
 
-		const roles = await this.getUserRoles(userId);
+		const now = Date.now();
+		const cached = this.userPoliciesCache.get(userId);
+		if (cached != null && cached.metaPoliciesRef === this.meta.policies && now < cached.expiresAt) {
+			return cached.policies;
+		}
+
+		const [allRoles, assigns] = await Promise.all([
+			this.rolesCache.fetch(() => this.rolesRepository.findBy({})),
+			this.getUserAssigns(userId),
+		]);
+		const assignedRoleIds = new Set(assigns.map(x => x.roleId));
+		const assignedRoles = allRoles.filter(r => assignedRoleIds.has(r.id));
+		const hasConditional = allRoles.some(r => r.target === 'conditional');
+		const user = hasConditional ? await this.cacheService.findUserById(userId) : null;
+		const matchedCondRoles = hasConditional
+			? allRoles.filter(r => r.target === 'conditional' && this.evalCond(user!, assignedRoles, r.condFormula))
+			: [];
+		const roles = [...assignedRoles, ...matchedCondRoles];
 
 		function calc<T extends keyof RolePolicies>(name: T, aggregate: (values: RolePolicies[T][]) => RolePolicies[T]) {
 			if (roles.length === 0) return aggregate([basePolicies[name]]);
@@ -405,7 +444,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 
 		const serverMaxFileSizeMb = Math.floor(this.config.maxFileSize / (1024 * 1024));
 
-		return {
+		const result: RolePolicies = {
 			gtlAvailable: false,
 			ltlAvailable: calc('ltlAvailable', vs => vs.some(v => v === true)),
 			canPublicNote: calc('canPublicNote', vs => vs.some(v => v === true)),
@@ -456,6 +495,24 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 			scheduledNoteLimit: calc('scheduledNoteLimit', vs => Math.max(...vs)),
 			watermarkAvailable: calc('watermarkAvailable', vs => vs.some(v => v === true)),
 		};
+
+		let earliestExpiry = now + 1000 * 60;
+		for (const assign of assigns) {
+			if (assign.expiresAt != null) {
+				earliestExpiry = Math.min(earliestExpiry, assign.expiresAt.getTime());
+			}
+		}
+		// 条件ロールがある場合も短命キャッシュ(15s)に抑えて条件変化の反映遅延を最小化する
+		if (hasConditional) {
+			earliestExpiry = Math.min(earliestExpiry, now + 15_000);
+		}
+		this.userPoliciesCache.set(userId, {
+			policies: result,
+			metaPoliciesRef: this.meta.policies,
+			expiresAt: earliestExpiry,
+		});
+
+		return result;
 	}
 
 	@bindThis
@@ -738,6 +795,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 	public dispose(): void {
 		this.redisForSub.off('message', this.onMessage);
 		this.roleAssignmentByUserIdCache.dispose();
+		this.userPoliciesCache.dispose();
 	}
 
 	@bindThis

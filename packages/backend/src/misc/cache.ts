@@ -12,6 +12,7 @@ export class RedisKVCache<T> {
 	private readonly fetcher: (key: string) => Promise<T>;
 	private readonly toRedisConverter: (value: T) => string;
 	private readonly fromRedisConverter: (value: string) => T | undefined;
+	private readonly inFlight = new Map<string, Promise<T>>();
 
 	constructor(
 		private redisClient: Redis.Redis,
@@ -19,13 +20,14 @@ export class RedisKVCache<T> {
 		opts: {
 			lifetime: RedisKVCache<T>['lifetime'];
 			memoryCacheLifetime: number;
+			memoryCacheLimit?: number;
 			fetcher: RedisKVCache<T>['fetcher'];
 			toRedisConverter: RedisKVCache<T>['toRedisConverter'];
 			fromRedisConverter: RedisKVCache<T>['fromRedisConverter'];
 		},
 	) {
 		this.lifetime = opts.lifetime;
-		this.memoryCache = new MemoryKVCache(opts.memoryCacheLifetime);
+		this.memoryCache = new MemoryKVCache(opts.memoryCacheLifetime, opts.memoryCacheLimit ?? 2000);
 		this.fetcher = opts.fetcher;
 		this.toRedisConverter = opts.toRedisConverter;
 		this.fromRedisConverter = opts.fromRedisConverter;
@@ -66,6 +68,7 @@ export class RedisKVCache<T> {
 
 	@bindThis
 	public async delete(key: string): Promise<void> {
+		this.inFlight.delete(key);
 		this.memoryCache.delete(key);
 		await this.redisClient.del(`kvcache:${this.name}:${key}`);
 	}
@@ -85,10 +88,24 @@ export class RedisKVCache<T> {
 			return cachedValue;
 		}
 
+		const pending = this.inFlight.get(key);
+		if (pending != null) {
+			return pending;
+		}
+
 		// Cache MISS
-		const value = await this.fetcher(key);
-		await this.set(key, value);
-		return value;
+		const promise = this.fetcher(key).then(async value => {
+			if (this.inFlight.get(key) === promise) {
+				await this.set(key, value);
+			}
+			return value;
+		}).finally(() => {
+			if (this.inFlight.get(key) === promise) {
+				this.inFlight.delete(key);
+			}
+		});
+		this.inFlight.set(key, promise);
+		return promise;
 	}
 
 	@bindThis
@@ -116,6 +133,7 @@ export class RedisSingleCache<T> {
 	private readonly fetcher: () => Promise<T>;
 	private readonly toRedisConverter: (value: T) => string;
 	private readonly fromRedisConverter: (value: string) => T | undefined;
+	private inFlight: Promise<T> | null = null;
 
 	constructor(
 		private redisClient: Redis.Redis,
@@ -189,10 +207,19 @@ export class RedisSingleCache<T> {
 			return cachedValue;
 		}
 
+		if (this.inFlight != null) {
+			return this.inFlight;
+		}
+
 		// Cache MISS
-		const value = await this.fetcher();
-		await this.set(value);
-		return value;
+		const promise = this.fetcher().then(async value => {
+			await this.set(value);
+			return value;
+		}).finally(() => {
+			this.inFlight = null;
+		});
+		this.inFlight = promise;
+		return promise;
 	}
 
 	@bindThis
@@ -206,12 +233,17 @@ export class RedisSingleCache<T> {
 
 export class MemoryKVCache<T> {
 	private readonly cache = new Map<string, { date: number; value: T; }>();
-	private readonly gcIntervalHandle = setInterval(() => this.gc(), 1000 * 60 * 3); // 3m
+	private readonly inFlight = new Map<string, Promise<T>>();
+	private readonly inFlightMaybe = new Map<string, Promise<T | undefined>>();
+	private readonly gcIntervalHandle: NodeJS.Timeout;
 
 	constructor(
 		private readonly lifetime: number,
 		private readonly limit: number = Infinity,
-	) {}
+	) {
+		this.gcIntervalHandle = setInterval(() => this.gc(), 1000 * 60 * 3); // 3m
+		this.gcIntervalHandle.unref?.();
+	}
 
 	@bindThis
 	/**
@@ -224,8 +256,6 @@ export class MemoryKVCache<T> {
 		}
 
 		if (this.limit !== Infinity) {
-			this.gc();
-
 			// 挿入順を更新して LRU を保つため、同一キーは一度削除する
 			this.cache.delete(key);
 
@@ -262,7 +292,16 @@ export class MemoryKVCache<T> {
 
 	@bindThis
 	public delete(key: string): void {
+		this.inFlight.delete(key);
+		this.inFlightMaybe.delete(key);
 		this.cache.delete(key);
+	}
+
+	@bindThis
+	public clear(): void {
+		this.inFlight.clear();
+		this.inFlightMaybe.clear();
+		this.cache.clear();
 	}
 
 	/**
@@ -282,6 +321,27 @@ export class MemoryKVCache<T> {
 				// Cache HIT
 				return cachedValue;
 			}
+		}
+
+		if (!validator) {
+			const pending = this.inFlight.get(key);
+			if (pending != null) {
+				return pending;
+			}
+
+			// Cache MISS
+			const promise = fetcher().then(value => {
+				if (this.inFlight.get(key) === promise) {
+					this.set(key, value);
+				}
+				return value;
+			}).finally(() => {
+				if (this.inFlight.get(key) === promise) {
+					this.inFlight.delete(key);
+				}
+			});
+			this.inFlight.set(key, promise);
+			return promise;
 		}
 
 		// Cache MISS
@@ -307,6 +367,27 @@ export class MemoryKVCache<T> {
 				// Cache HIT
 				return cachedValue;
 			}
+		}
+
+		if (!validator) {
+			const pending = this.inFlightMaybe.get(key);
+			if (pending != null) {
+				return pending;
+			}
+
+			// Cache MISS
+			const promise = fetcher().then(value => {
+				if (value !== undefined && this.inFlightMaybe.get(key) === promise) {
+					this.set(key, value);
+				}
+				return value;
+			}).finally(() => {
+				if (this.inFlightMaybe.get(key) === promise) {
+					this.inFlightMaybe.delete(key);
+				}
+			});
+			this.inFlightMaybe.set(key, promise);
+			return promise;
 		}
 
 		// Cache MISS
@@ -340,6 +421,8 @@ export class MemoryKVCache<T> {
 export class MemorySingleCache<T> {
 	private cachedAt: number | null = null;
 	private value: T | undefined;
+	private inFlight: Promise<T> | null = null;
+	private inFlightMaybe: Promise<T | undefined> | null = null;
 
 	constructor(
 		private lifetime: number,
@@ -387,6 +470,22 @@ export class MemorySingleCache<T> {
 			}
 		}
 
+		if (!validator) {
+			if (this.inFlight != null) {
+				return this.inFlight;
+			}
+
+			// Cache MISS
+			const promise = fetcher().then(value => {
+				this.set(value);
+				return value;
+			}).finally(() => {
+				this.inFlight = null;
+			});
+			this.inFlight = promise;
+			return promise;
+		}
+
 		// Cache MISS
 		const value = await fetcher();
 		this.set(value);
@@ -410,6 +509,24 @@ export class MemorySingleCache<T> {
 				// Cache HIT
 				return cachedValue;
 			}
+		}
+
+		if (!validator) {
+			if (this.inFlightMaybe != null) {
+				return this.inFlightMaybe;
+			}
+
+			// Cache MISS
+			const promise = fetcher().then(value => {
+				if (value !== undefined) {
+					this.set(value);
+				}
+				return value;
+			}).finally(() => {
+				this.inFlightMaybe = null;
+			});
+			this.inFlightMaybe = promise;
+			return promise;
 		}
 
 		// Cache MISS

@@ -116,6 +116,7 @@ export class ApiCallService implements OnApplicationShutdown {
 		this.userIpHistoriesClearIntervalId = setInterval(() => {
 			this.userIpHistories.clear();
 		}, 1000 * 60 * 60);
+		this.userIpHistoriesClearIntervalId.unref?.();
 	}
 
 	#sendApiError(reply: FastifyReply, err: ApiError): void {
@@ -373,8 +374,16 @@ export class ApiCallService implements OnApplicationShutdown {
 		const ips = this.userIpHistories.get(user.id);
 		if (ips == null || !ips.has(ip)) {
 			if (ips == null) {
+				if (this.userIpHistories.size >= 10_000) {
+					const oldestUserId = this.userIpHistories.keys().next().value;
+					if (oldestUserId != null) this.userIpHistories.delete(oldestUserId);
+				}
 				this.userIpHistories.set(user.id, new Set([ip]));
 			} else {
+				if (ips.size >= 32) {
+					const oldestIp = ips.values().next().value;
+					if (oldestIp != null) ips.delete(oldestIp);
+				}
 				ips.add(ip);
 			}
 

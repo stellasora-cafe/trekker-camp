@@ -386,5 +386,8 @@ function convertRedisOptions(options: RedisOptionsSource, host: string): RedisOp
 		family: options.family ?? 0,
 		keyPrefix: `${options.prefix ?? host}:`,
 		db: options.db ?? 0,
+		keepAlive: options.keepAlive ?? 10_000,
+		connectTimeout: options.connectTimeout ?? 10_000,
+		retryStrategy: options.retryStrategy ?? ((times: number) => Math.min(times * 100, 3_000)),
 	};
 }

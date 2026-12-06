@@ -56,10 +56,10 @@ export class CacheService implements OnApplicationShutdown {
 	) {
 		//this.onMessage = this.onMessage.bind(this);
 
-		this.userByIdCache = new MemoryKVCache<MiUser>(1000 * 60 * 5); // 5m
-		this.localUserByNativeTokenCache = new MemoryKVCache<MiLocalUser | null>(1000 * 60 * 5); // 5m
-		this.localUserByIdCache = new MemoryKVCache<MiLocalUser>(1000 * 60 * 5); // 5m
-		this.uriPersonCache = new MemoryKVCache<MiUser | null>(1000 * 60 * 5); // 5m
+		this.userByIdCache = new MemoryKVCache<MiUser>(1000 * 60 * 5, 5000); // 5m
+		this.localUserByNativeTokenCache = new MemoryKVCache<MiLocalUser | null>(1000 * 60 * 5, 5000); // 5m
+		this.localUserByIdCache = new MemoryKVCache<MiLocalUser>(1000 * 60 * 5, 5000); // 5m
+		this.uriPersonCache = new MemoryKVCache<MiUser | null>(1000 * 60 * 5, 2000); // 5m
 
 		this.userProfileCache = new RedisKVCache<MiUserProfile>(this.redisClient, 'userProfile', {
 			lifetime: 1000 * 60 * 30, // 30m
@@ -150,17 +150,25 @@ export class CacheService implements OnApplicationShutdown {
 					if (user == null) {
 						this.userByIdCache.delete(body.id);
 						this.localUserByIdCache.delete(body.id);
+						const matchedKeys: string[] = [];
 						for (const [k, v] of this.uriPersonCache.entries) {
 							if (v.value?.id === body.id) {
-								this.uriPersonCache.delete(k);
+								matchedKeys.push(k);
 							}
+						}
+						for (const k of matchedKeys) {
+							this.uriPersonCache.delete(k);
 						}
 					} else {
 						this.userByIdCache.set(user.id, user);
+						const matchedKeys: string[] = [];
 						for (const [k, v] of this.uriPersonCache.entries) {
 							if (v.value?.id === user.id) {
-								this.uriPersonCache.set(k, user);
+								matchedKeys.push(k);
 							}
+						}
+						for (const k of matchedKeys) {
+							this.uriPersonCache.set(k, user);
 						}
 						if (this.userEntityService.isLocalUser(user)) {
 							this.localUserByNativeTokenCache.set(user.token!, user);

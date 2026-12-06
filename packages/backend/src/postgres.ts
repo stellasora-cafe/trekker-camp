@@ -321,7 +321,13 @@ export function createPostgresDataSource(config: Config) {
 		password: config.db.pass,
 		database: config.db.db,
 		extra: {
+			max: 16,
+			connectionTimeoutMillis: 10_000,
+			idleTimeoutMillis: 30_000,
+			keepAlive: true,
+			keepAliveInitialDelayMillis: 10_000,
 			statement_timeout: 1000 * 10,
+			idle_in_transaction_session_timeout: 30_000,
 			...config.db.extra,
 		},
 		invalidWhereValuesBehavior: {
