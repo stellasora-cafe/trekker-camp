@@ -608,14 +608,20 @@ EOF
 }
 
 compose() {
-	local caddy_data=caddy_data caddy_config=caddy_config
+	local caddy_data=caddy_data caddy_config=caddy_config web_image=''
 	local overrides=()
 	if [[ $data_dir != "$camp_dir" ]]; then caddy_data=$data_dir/caddy/data; caddy_config=$data_dir/caddy/config; fi
 	if [[ -f ${release_source:-$camp_dir}/compose.maintenance.yml ]]; then overrides+=(-f "${release_source:-$camp_dir}/compose.maintenance.yml"); fi
-	if [[ -n ${release_source:-} ]]; then overrides+=(-f "$release_source/compose.release.yml"); fi
+	if [[ -n ${release_source:-} ]]; then
+		overrides+=(-f "$release_source/compose.release.yml")
+		if [[ -f $release_source/RELEASE.json ]]; then
+			web_image=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("web", ""))' "$release_source/RELEASE.json")
+		fi
+	fi
+	if [[ -f $config_dir/compose.override.yml ]]; then overrides+=(-f "$config_dir/compose.override.yml"); fi
 	if [[ -f $config_dir/compose.autostart.yml ]]; then overrides+=(-f "$config_dir/compose.autostart.yml"); fi
 	CAMP_DATA_DIR="$data_dir" CAMP_CADDY_DATA="$caddy_data" CAMP_CADDY_CONFIG="$caddy_config" \
-		CAMP_ASSETS_DIR="$assets_dir/public" docker compose --project-directory "$camp_dir" \
+		CAMP_ASSETS_DIR="$assets_dir/public" CAMP_WEB_IMAGE="$web_image" docker compose --project-directory "$camp_dir" \
 		-f "$camp_dir/compose.yml" -f "${release_source:-$camp_dir}/compose.assets.yml" "${overrides[@]}" "$@"
 }
 
@@ -931,6 +937,10 @@ deploy() {
 	fi
 	stage='启动 HTTPS 入口'
 	compose up -d --wait --wait-timeout 60 caddy
+	if [[ -f $config_dir/compose.override.yml ]]; then
+		stage='启动附加边车服务'
+		compose up -d --no-build --pull never --wait --wait-timeout 60
+	fi
 	# Validate TLS while the application is still hidden behind the maintenance gate.
 	if [[ -e $config_dir/maintenance/updating ]]; then probe_path=/__camp-maintenance/v1.html; fi
 	if ! check_https "$probe_path"; then

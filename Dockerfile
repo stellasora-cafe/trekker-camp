@@ -4,6 +4,18 @@ ARG NODE_VERSION=26.13.1-trixie
 
 # build assets & compile TypeScript
 
+FROM --platform=$TARGETPLATFORM rust:1.88-slim-bookworm AS rust-builder
+WORKDIR /src
+COPY --link services/camp-native-rs ./
+RUN cargo build --release --locked --offline
+
+FROM --platform=$BUILDPLATFORM golang:1.24-bookworm AS go-builder
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /src
+COPY --link services/camp-media-go ./
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -ldflags="-s -w" -o /out/camp-media-go ./cmd/camp-media-go
+
 FROM --platform=$BUILDPLATFORM node:${NODE_VERSION} AS native-builder
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
@@ -30,8 +42,12 @@ COPY --link ["packages/sw/package.json", "./packages/sw/"]
 COPY --link ["packages/misskey-js/package.json", "./packages/misskey-js/"]
 COPY --link ["packages/misskey-reversi/package.json", "./packages/misskey-reversi/"]
 COPY --link ["packages/misskey-bubble-game/package.json", "./packages/misskey-bubble-game/"]
+COPY --link ["packages/heartlink-crypto/package.json", "./packages/heartlink-crypto/"]
+COPY --link ["packages/heartlink-vault/package.json", "./packages/heartlink-vault/"]
 
 ARG NODE_ENV=production
+ARG VITE_HEARTLINK_PINS=""
+ENV VITE_HEARTLINK_PINS=${VITE_HEARTLINK_PINS}
 
 RUN node -e "console.log(JSON.parse(require('node:fs').readFileSync('./package.json')).packageManager)" | xargs npm install -g
 
@@ -61,6 +77,8 @@ COPY --link ["packages/backend/package.json", "./packages/backend/"]
 COPY --link ["packages/misskey-js/package.json", "./packages/misskey-js/"]
 COPY --link ["packages/misskey-reversi/package.json", "./packages/misskey-reversi/"]
 COPY --link ["packages/misskey-bubble-game/package.json", "./packages/misskey-bubble-game/"]
+COPY --link ["packages/heartlink-crypto/package.json", "./packages/heartlink-crypto/"]
+COPY --link ["packages/heartlink-vault/package.json", "./packages/heartlink-vault/"]
 
 ARG NODE_ENV=production
 
@@ -99,10 +117,14 @@ COPY --chown=misskey:misskey --from=target-builder /misskey/packages/backend/nod
 COPY --chown=misskey:misskey --from=target-builder /misskey/packages/misskey-js/node_modules ./packages/misskey-js/node_modules
 COPY --chown=misskey:misskey --from=target-builder /misskey/packages/misskey-reversi/node_modules ./packages/misskey-reversi/node_modules
 COPY --chown=misskey:misskey --from=target-builder /misskey/packages/misskey-bubble-game/node_modules ./packages/misskey-bubble-game/node_modules
+COPY --chown=misskey:misskey --from=target-builder /misskey/packages/heartlink-crypto/node_modules ./packages/heartlink-crypto/node_modules
+COPY --chown=misskey:misskey --from=target-builder /misskey/packages/heartlink-vault/node_modules ./packages/heartlink-vault/node_modules
 COPY --chown=misskey:misskey --from=native-builder /misskey/built ./built
 COPY --chown=misskey:misskey --from=native-builder /misskey/packages/misskey-js/built ./packages/misskey-js/built
 COPY --chown=misskey:misskey --from=native-builder /misskey/packages/misskey-reversi/built ./packages/misskey-reversi/built
 COPY --chown=misskey:misskey --from=native-builder /misskey/packages/misskey-bubble-game/built ./packages/misskey-bubble-game/built
+COPY --chown=misskey:misskey --from=native-builder /misskey/packages/heartlink-crypto/built ./packages/heartlink-crypto/built
+COPY --chown=misskey:misskey --from=native-builder /misskey/packages/heartlink-vault/built ./packages/heartlink-vault/built
 COPY --chown=misskey:misskey --from=native-builder /misskey/packages/backend/built ./packages/backend/built
 COPY --chown=misskey:misskey --from=native-builder /misskey/packages/i18n/built ./packages/i18n/built
 # Runtime files only. The complete corresponding source is in built/tarball.
@@ -117,7 +139,12 @@ COPY --chown=misskey:misskey ["packages/misskey-js/package.json", "./packages/mi
 COPY --chown=misskey:misskey ["packages/misskey-reversi/package.json", "./packages/misskey-reversi/"]
 COPY --chown=misskey:misskey ["packages/misskey-bubble-game/package.json", "./packages/misskey-bubble-game/"]
 COPY --chown=misskey:misskey ["packages/i18n/package.json", "./packages/i18n/"]
+COPY --chown=misskey:misskey ["packages/heartlink-crypto/package.json", "./packages/heartlink-crypto/"]
+COPY --chown=misskey:misskey ["packages/heartlink-vault/package.json", "./packages/heartlink-vault/"]
+COPY --from=rust-builder /src/target/release/camp-native-rs /usr/local/bin/camp-native-rs
+COPY --from=go-builder /out/camp-media-go /usr/local/bin/camp-media-go
 
+ENV CAMP_NATIVE_RS_BIN=/usr/local/bin/camp-native-rs
 ENV LD_PRELOAD=/usr/local/lib/libjemalloc.so
 ENV NODE_ENV=production
 # All runtime dependencies and pnpm are installed in this image.
