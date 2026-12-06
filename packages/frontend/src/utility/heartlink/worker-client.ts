@@ -10,7 +10,7 @@ import type { ApiTransport, HeartlinkErrorCode } from './transport.js';
 
 export type Priority = 'visible' | 'normal' | 'background';
 export interface RpcOptions { priority?: Priority; signal?: AbortSignal; transfer?: Transferable[] }
-export type Ready = { storageMode: StorageMode; hasIdentity: boolean };
+export type Ready = { storageMode: StorageMode; hasIdentity: boolean; hasPendingOnboarding?: boolean };
 export type Job = { [K in Method]: { method: K; args: Args<K> } }[Method] | { method: 'open'; args: [string, string, RuntimePins] };
 export type WorkerRequest = { id: number; job: Job; port: MessagePort; priority: Priority } | { cancel: number };
 export type WorkerEvent = { type: 'result'; value: unknown } | { type: 'error'; code: HeartlinkErrorCode; detail?: string } |
