@@ -4,18 +4,24 @@
  */
 
 import { defineAsyncComponent } from 'vue';
-import type { AsyncComponentLoader } from 'vue';
+import type { AsyncComponentLoader, Component } from 'vue';
 import type { RouteDef } from '@/lib/nirax.js';
 import { $i, iAmModerator } from '@/i.js';
 import MkLoading from '@/pages/_loading_.vue';
 import MkError from '@/pages/_error_.vue';
 import PageTimeline from '@/pages/timeline.vue';
+import { createPageLoaders, registerPageLoader } from '@/utility/route-preload.js';
 
-export const page = (loader: AsyncComponentLoader) => defineAsyncComponent({
-	loader: loader,
-	loadingComponent: MkLoading,
-	errorComponent: MkError,
-});
+export const page = (loader: AsyncComponentLoader) => {
+	const { asyncLoader, preload } = createPageLoaders(loader, () => wrapper);
+	const wrapper: Component = defineAsyncComponent({
+		loader: asyncLoader,
+		loadingComponent: MkLoading,
+		errorComponent: MkError,
+	});
+	registerPageLoader(wrapper, preload);
+	return wrapper;
+};
 
 function chatPage(...args: Parameters<typeof page>) {
 	return $i?.policies.chatAvailability !== 'unavailable' ? page(...args) : page(() => import('@/pages/not-found.vue'));

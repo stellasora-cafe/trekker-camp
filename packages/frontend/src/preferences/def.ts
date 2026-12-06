@@ -286,7 +286,7 @@ export const PREF_DEF = definePreferences({
 		default: true,
 	},
 	numberOfPageCache: {
-		default: 3,
+		default: 10,
 	},
 	showNoteActionsOnlyHover: {
 		default: false,

@@ -19,6 +19,7 @@ import type { Router } from '@/router.js';
 import type { PathResolvedResult } from '@/lib/nirax.js';
 import MkLoadingPage from '@/pages/_loading_.vue';
 import { DI } from '@/di.js';
+import { resolveLoadedPageComponent } from '@/utility/route-preload.js';
 
 const props = defineProps<{
 	router?: Router;
@@ -48,14 +49,14 @@ function resolveNested(current: PathResolvedResult, d = 0): PathResolvedResult |
 }
 
 const current = resolveNested(router.current)!;
-const currentPageComponent = shallowRef('component' in current.route ? current.route.component : MkLoadingPage);
+const currentPageComponent = shallowRef('component' in current.route ? resolveLoadedPageComponent(current.route.component) : MkLoadingPage);
 const currentPageProps = ref(current.props);
 const key = ref(router.getCurrentFullPath());
 
 router.useListener('change', ({ resolved }) => {
 	const current = resolveNested(resolved);
 	if (current == null || 'redirect' in current.route) return;
-	currentPageComponent.value = current.route.component;
+	currentPageComponent.value = resolveLoadedPageComponent(current.route.component);
 	currentPageProps.value = current.props;
 	key.value = router.getCurrentFullPath();
 });

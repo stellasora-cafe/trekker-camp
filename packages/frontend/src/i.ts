@@ -15,7 +15,12 @@ import { offlineContentCache } from '@/utility/offline-cache.js';
 type AccountWithToken = Misskey.entities.MeDetailed & { token: string };
 
 const accountData = miLocalStorage.getItem('account');
-const restoredSession = await restoreClientSession<AccountWithToken>(accountData ? JSON.parse(accountData) : null, (...args) => window.fetch(...args), apiUrl);
+const cachedAccount: AccountWithToken | null = accountData ? JSON.parse(accountData) : null;
+// 16文字の旧トークンは初回API呼び出し前に昇格が必要なため同期的に処理し、
+// 現行セッション(cs_*)はキャッシュから即座に起動して common.ts でバックグラウンド検証・更新する
+const restoredSession = cachedAccount != null && cachedAccount.token.length === 16
+	? await restoreClientSession<AccountWithToken>(cachedAccount, (...args) => window.fetch(...args), apiUrl)
+	: { account: cachedAccount, discardedAccountId: null, upgraded: false };
 export const discardedSessionAccountId = restoredSession.discardedAccountId;
 export const upgradedClientSession = restoredSession.upgraded;
 if (discardedSessionAccountId != null) {
