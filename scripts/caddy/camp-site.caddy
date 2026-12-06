@@ -43,7 +43,18 @@ handle {
 		@edgeone expression `{env.CAMP_EDGEONE_ORIGIN_SECRET} != "" && {http.request.header.X-Camp-Origin-Secret} == {env.CAMP_EDGEONE_ORIGIN_SECRET} && {http.request.header.EO-Connecting-IP} != ""`
 		vars @edgeone camp_client_ip {http.request.header.EO-Connecting-IP}
 		request_header -X-Camp-Origin-Secret
-		@media_go path /identicon/* /url /proxy/* /video-thumbnail /video-thumbnail/thumbnail.webp
+		@identicon_custom {
+			path /identicon/*
+			file {
+				root /srv/camp-assets
+				try_files /avatars/default-v1.png
+			}
+		}
+		handle @identicon_custom {
+			header Cache-Control "no-cache"
+			redir /client-assets/camp/avatars/default-v1.png 302
+		}
+		@media_go path /url /proxy/* /video-thumbnail /video-thumbnail/thumbnail.webp
 		handle @media_go {
 			reverse_proxy media-go:3090 web:3000 {
 				lb_policy first

@@ -82,6 +82,10 @@ export class HeartlinkKeyService {
 		return hybridSign(this.origin, 'kt-event', event, this.key('directory').secretKey);
 	}
 
+	public signAuthorizedKey(body: Cbor) {
+		return hybridSign(this.origin, 'vault-authorized-key', body, this.key('directory').secretKey);
+	}
+
 	private cursorMac(fields: Cbor) {
 		const key = hkdfSha256(this.key('delivery').secretKey[0], this.origin, 'page-cursor-key', []);
 		try {

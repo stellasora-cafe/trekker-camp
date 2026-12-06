@@ -191,7 +191,7 @@ function mapErrorCode(err: unknown): string {
 	if (remainingMatch) {
 		return i18n.tsx._heartlink.pinWrongRemaining({ remaining: remainingMatch[1] });
 	}
-	return i18n.ts._heartlink.pinWrong;
+	return props.mode === 'unlock' ? i18n.ts._heartlink.pinWrong : i18n.ts._heartlink.pinUnavailable;
 }
 
 function onPrimaryEnter() {
