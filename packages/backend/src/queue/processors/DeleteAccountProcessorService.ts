@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { detachCaseActor } from '@/core/heartlink/HeartlinkAbuseService.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { MoreThan } from 'typeorm';
 import { DI } from '@/di-symbols.js';
@@ -152,7 +153,10 @@ export class DeleteAccountProcessorService {
 		if (job.data.soft) {
 		// nop
 		} else {
-			await this.usersRepository.delete(job.data.user.id);
+			await this.usersRepository.manager.transaction(async tx => {
+				await detachCaseActor(tx, job.data.user.id);
+				await tx.delete(this.usersRepository.target, job.data.user.id);
+			});
 		}
 
 		return 'Account deleted';

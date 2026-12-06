@@ -80,6 +80,22 @@ import {
 	MiUserPublickey,
 	MiUserSecurityKey,
 	MiWebhook,
+	HeartlinkIdentity,
+	HeartlinkDevice,
+	HeartlinkVaultBlob,
+	HeartlinkConversation,
+	HeartlinkConversationEpoch,
+	HeartlinkKeyEnvelope,
+	HeartlinkMessageTombstone,
+	HeartlinkKtLog,
+	HeartlinkKtHead,
+	HeartlinkAgentDelegation,
+	HeartlinkBlob,
+	HeartlinkAbuseCase,
+	HeartlinkAbuseAppeal,
+	HeartlinkAbuseEvidence,
+	HeartlinkAbuseSubmission,
+	HeartlinkCaseHold,
 	MiChatMessage,
 	MiChatRoom,
 	MiChatRoomMembership,
@@ -509,6 +525,102 @@ const $userMemosRepository: Provider = {
 	inject: [DI.db],
 };
 
+const $heartlinkIdentityRepository: Provider = {
+	provide: DI.heartlinkIdentityRepository,
+	useFactory: (db: DataSource) => db.getRepository(HeartlinkIdentity),
+	inject: [DI.db],
+};
+
+const $heartlinkDeviceRepository: Provider = {
+	provide: DI.heartlinkDeviceRepository,
+	useFactory: (db: DataSource) => db.getRepository(HeartlinkDevice),
+	inject: [DI.db],
+};
+
+const $heartlinkVaultBlobRepository: Provider = {
+	provide: DI.heartlinkVaultBlobRepository,
+	useFactory: (db: DataSource) => db.getRepository(HeartlinkVaultBlob),
+	inject: [DI.db],
+};
+
+const $heartlinkConversationRepository: Provider = {
+	provide: DI.heartlinkConversationRepository,
+	useFactory: (db: DataSource) => db.getRepository(HeartlinkConversation),
+	inject: [DI.db],
+};
+
+const $heartlinkConversationEpochRepository: Provider = {
+	provide: DI.heartlinkConversationEpochRepository,
+	useFactory: (db: DataSource) => db.getRepository(HeartlinkConversationEpoch),
+	inject: [DI.db],
+};
+
+const $heartlinkKeyEnvelopeRepository: Provider = {
+	provide: DI.heartlinkKeyEnvelopeRepository,
+	useFactory: (db: DataSource) => db.getRepository(HeartlinkKeyEnvelope),
+	inject: [DI.db],
+};
+
+const $heartlinkMessageTombstoneRepository: Provider = {
+	provide: DI.heartlinkMessageTombstoneRepository,
+	useFactory: (db: DataSource) => db.getRepository(HeartlinkMessageTombstone),
+	inject: [DI.db],
+};
+
+const $heartlinkKtLogRepository: Provider = {
+	provide: DI.heartlinkKtLogRepository,
+	useFactory: (db: DataSource) => db.getRepository(HeartlinkKtLog),
+	inject: [DI.db],
+};
+
+const $heartlinkKtHeadRepository: Provider = {
+	provide: DI.heartlinkKtHeadRepository,
+	useFactory: (db: DataSource) => db.getRepository(HeartlinkKtHead),
+	inject: [DI.db],
+};
+
+const $heartlinkAgentDelegationRepository: Provider = {
+	provide: DI.heartlinkAgentDelegationRepository,
+	useFactory: (db: DataSource) => db.getRepository(HeartlinkAgentDelegation),
+	inject: [DI.db],
+};
+
+const $heartlinkBlobRepository: Provider = {
+	provide: DI.heartlinkBlobRepository,
+	useFactory: (db: DataSource) => db.getRepository(HeartlinkBlob),
+	inject: [DI.db],
+};
+
+const $heartlinkAbuseCaseRepository: Provider = {
+	provide: DI.heartlinkAbuseCaseRepository,
+	useFactory: (db: DataSource) => db.getRepository(HeartlinkAbuseCase),
+	inject: [DI.db],
+};
+
+const $heartlinkAbuseAppealRepository: Provider = {
+	provide: DI.heartlinkAbuseAppealRepository,
+	useFactory: (db: DataSource) => db.getRepository(HeartlinkAbuseAppeal),
+	inject: [DI.db],
+};
+
+const $heartlinkAbuseEvidenceRepository: Provider = {
+	provide: DI.heartlinkAbuseEvidenceRepository,
+	useFactory: (db: DataSource) => db.getRepository(HeartlinkAbuseEvidence),
+	inject: [DI.db],
+};
+
+const $heartlinkAbuseSubmissionRepository: Provider = {
+	provide: DI.heartlinkAbuseSubmissionRepository,
+	useFactory: (db: DataSource) => db.getRepository(HeartlinkAbuseSubmission),
+	inject: [DI.db],
+};
+
+const $heartlinkCaseHoldRepository: Provider = {
+	provide: DI.heartlinkCaseHoldRepository,
+	useFactory: (db: DataSource) => db.getRepository(HeartlinkCaseHold),
+	inject: [DI.db],
+};
+
 const $chatMessagesRepository: Provider = {
 	provide: DI.chatMessagesRepository,
 	useFactory: (db: DataSource) => db.getRepository(MiChatMessage).extend(miRepository as MiRepository<MiChatMessage>),
@@ -624,6 +736,22 @@ const $reversiGamesRepository: Provider = {
 		$flashsRepository,
 		$flashLikesRepository,
 		$userMemosRepository,
+		$heartlinkIdentityRepository,
+		$heartlinkDeviceRepository,
+		$heartlinkVaultBlobRepository,
+		$heartlinkConversationRepository,
+		$heartlinkConversationEpochRepository,
+		$heartlinkKeyEnvelopeRepository,
+		$heartlinkMessageTombstoneRepository,
+		$heartlinkKtLogRepository,
+		$heartlinkKtHeadRepository,
+		$heartlinkAgentDelegationRepository,
+		$heartlinkBlobRepository,
+		$heartlinkAbuseCaseRepository,
+		$heartlinkAbuseAppealRepository,
+		$heartlinkAbuseEvidenceRepository,
+		$heartlinkAbuseSubmissionRepository,
+		$heartlinkCaseHoldRepository,
 		$chatMessagesRepository,
 		$chatRoomsRepository,
 		$chatRoomMembershipsRepository,
@@ -703,6 +831,22 @@ const $reversiGamesRepository: Provider = {
 		$flashsRepository,
 		$flashLikesRepository,
 		$userMemosRepository,
+		$heartlinkIdentityRepository,
+		$heartlinkDeviceRepository,
+		$heartlinkVaultBlobRepository,
+		$heartlinkConversationRepository,
+		$heartlinkConversationEpochRepository,
+		$heartlinkKeyEnvelopeRepository,
+		$heartlinkMessageTombstoneRepository,
+		$heartlinkKtLogRepository,
+		$heartlinkKtHeadRepository,
+		$heartlinkAgentDelegationRepository,
+		$heartlinkBlobRepository,
+		$heartlinkAbuseCaseRepository,
+		$heartlinkAbuseAppealRepository,
+		$heartlinkAbuseEvidenceRepository,
+		$heartlinkAbuseSubmissionRepository,
+		$heartlinkCaseHoldRepository,
 		$chatMessagesRepository,
 		$chatRoomsRepository,
 		$chatRoomMembershipsRepository,

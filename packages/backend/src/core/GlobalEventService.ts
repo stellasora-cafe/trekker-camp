@@ -71,6 +71,11 @@ export interface MainEventTypes {
 	notificationFlushed: undefined;
 	unreadNotification: Packed<'Notification'>;
 	unreadAntenna: MiAntenna;
+	heartlinkEpochCommitted: { convId: string };
+	heartlinkSecurityChanged: { userId: string };
+	heartlinkDelegationRevoked: { delegationId: string };
+	heartlinkAppealNotice: { reportId: string; appealId: string; convId: string; accusedConvSeqs: string[]; allowedWindow: string[]; maxAppealMessages: number; deadlineAt: string | null };
+	heartlinkVaultUpdated: { objectId: string };
 	newChatMessage: Packed<'ChatMessage'>;
 	readAllAnnouncements: undefined;
 	myTokenRegenerated: undefined;
@@ -157,6 +162,7 @@ export interface RoleTimelineEventTypes {
 }
 
 export interface AdminEventTypes {
+	heartlinkAbuseReport: { reportId: string; state: string; version: number };
 	newAbuseUserReport: {
 		id: MiAbuseUserReport['id'];
 		targetUserId: MiUser['id'],
@@ -166,6 +172,7 @@ export interface AdminEventTypes {
 }
 
 export interface ChatEventTypes {
+	accessChanged: null;
 	message: Packed<'ChatMessageLite'>;
 	deleted: Packed<'ChatMessageLite'>['id'];
 	react: {

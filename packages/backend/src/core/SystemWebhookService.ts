@@ -42,7 +42,7 @@ export type InactiveModeratorsWarningPayload = {
 };
 
 export type SystemWebhookPayload<T extends SystemWebhookEventType> =
-	T extends 'abuseReport' | 'abuseReportResolved' ? AbuseReportPayload :
+	T extends 'abuseReport' | 'abuseReportResolved' ? AbuseReportPayload | { type: T } :
 	T extends 'userCreated' ? Packed<'UserLite'> :
 	T extends 'inactiveModeratorsWarning' ? InactiveModeratorsWarningPayload :
 	T extends 'inactiveModeratorsInvitationOnlyChanged' ? Record<string, never> :

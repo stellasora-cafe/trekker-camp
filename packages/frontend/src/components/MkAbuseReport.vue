@@ -16,7 +16,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<template #suffix><MkTime :time="report.createdAt"/></template>
 	<template #footer>
 		<div class="_buttons">
-			<template v-if="!report.resolved">
+			<template v-if="!report.resolved && !isHeartlinkCase">
 				<MkButton @click="resolve('accept')"><i class="ti ti-check" style="color: var(--MI_THEME-success)"></i> {{ i18n.ts._abuseUserReport.resolve }} ({{ i18n.ts._abuseUserReport.accept }})</MkButton>
 				<MkButton @click="resolve('reject')"><i class="ti ti-x" style="color: var(--MI_THEME-error)"></i> {{ i18n.ts._abuseUserReport.resolve }} ({{ i18n.ts._abuseUserReport.reject }})</MkButton>
 				<MkButton @click="resolve(null)"><i class="ti ti-slash"></i> {{ i18n.ts._abuseUserReport.resolve }} ({{ i18n.ts.other }})</MkButton>
@@ -35,6 +35,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<RouterView :router="targetRouter"/>
 			</div>
 		</MkFolder>
+
+		<HeartlinkAdminCasePanel
+			v-if="isHeartlinkCase"
+			:reportId="report.id"
+			@resolved="emit('resolved', $event)"
+		/>
 
 		<MkFolder :defaultOpen="true">
 			<template #icon><i class="ti ti-message-2"></i></template>
@@ -74,9 +80,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { provide, ref, watch } from 'vue';
+import { computed, provide, ref, watch } from 'vue';
 import * as Misskey from 'misskey-js';
 import MkButton from '@/components/MkButton.vue';
+import HeartlinkAdminCasePanel from '@/components/HeartlinkAdminCasePanel.vue';
 import MkSwitch from '@/components/MkSwitch.vue';
 import MkKeyValue from '@/components/MkKeyValue.vue';
 import * as os from '@/os.js';
@@ -102,6 +109,7 @@ const reporterRouter = createRouter(`/admin/user/${props.report.reporterId}`);
 reporterRouter.init();
 
 const moderationNote = ref(props.report.moderationNote ?? '');
+const isHeartlinkCase = computed(() => Boolean((props.report as Misskey.entities.AdminAbuseUserReportsResponse[number] & { heartlink?: boolean }).heartlink));
 
 watch(moderationNote, async () => {
 	os.apiWithDialog('admin/update-abuse-user-report', {

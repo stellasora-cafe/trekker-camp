@@ -33,9 +33,10 @@ if (transactionIdMeta) {
 
 const name = window.document.querySelector<HTMLMetaElement>('meta[name="misskey:oauth:client-name"]')?.content;
 const logo = window.document.querySelector<HTMLMetaElement>('meta[name="misskey:oauth:client-logo"]')?.content;
+const heartlinkDelegationMeta = window.document.querySelector<HTMLMetaElement>('meta[name="misskey:oauth:heartlink-delegation"]')?.content;
 const permissions = window.document.querySelector<HTMLMetaElement>('meta[name="misskey:oauth:scope"]')?.content.split(' ').filter((p): p is typeof Misskey.permissions[number] => (Misskey.permissions as readonly string[]).includes(p)) ?? [];
 
-function doPost(token: string, decision: 'accept' | 'deny') {
+function doPost(token: string, decision: 'accept' | 'deny', heartlinkDelegation?: string) {
 	const form = window.document.createElement('form');
 	form.action = '/oauth/decision';
 	form.method = 'post';
@@ -53,6 +54,14 @@ function doPost(token: string, decision: 'accept' | 'deny') {
 	transactionId.value = transactionIdMeta?.content ?? '';
 	form.appendChild(transactionId);
 
+	if (decision === 'accept' && (heartlinkDelegation || heartlinkDelegationMeta)) {
+		const delegationInput = window.document.createElement('input');
+		delegationInput.type = 'hidden';
+		delegationInput.name = 'heartlink_delegation';
+		delegationInput.value = heartlinkDelegation ?? heartlinkDelegationMeta ?? '';
+		form.appendChild(delegationInput);
+	}
+
 	if (decision === 'deny') {
 		const cancel = window.document.createElement('input');
 		cancel.type = 'hidden';
@@ -65,8 +74,8 @@ function doPost(token: string, decision: 'accept' | 'deny') {
 	form.submit();
 }
 
-function onAccept(token: string) {
-	doPost(token, 'accept');
+function onAccept(token: string, heartlinkDelegation?: string) {
+	doPost(token, 'accept', heartlinkDelegation);
 }
 
 function onDeny(token: string) {

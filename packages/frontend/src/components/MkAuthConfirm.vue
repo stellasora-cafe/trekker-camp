@@ -66,6 +66,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</ul>
 				</div>
 			</div>
+			<div v-if="hasHeartlinkAgentScope" :class="$style.heartlinkNotice">
+				<div :class="$style.heartlinkNoticeTitle">
+					<i class="ti ti-shield-lock"></i> {{ i18n.ts._heartlink.agentOAuthNoticeTitle }}
+				</div>
+				<div :class="$style.heartlinkNoticeBody">{{ i18n.ts._heartlink.agentOAuthNoticeBody }}</div>
+			</div>
 			<slot name="consentAdditionalInfo"></slot>
 			<div>
 				<div :class="$style.accountSelectorLabel">
@@ -129,6 +135,7 @@ import { i18n } from '@/i18n.js';
 import * as os from '@/os.js';
 import { getProxiedImageUrl } from '@/utility/media-proxy.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
 
 const props = defineProps<{
 	name?: string;
@@ -147,6 +154,9 @@ const waiting = ref(false);
 const loadingAccounts = ref(false);
 const accountsFailed = ref(false);
 const _waiting = computed(() => waiting.value || props.manualWaiting);
+const hasHeartlinkAgentScope = computed(() =>
+	(props.permissions as readonly string[] | undefined)?.some(p => p === 'heartlink:agent:read' || p === 'heartlink:agent:write') ?? false,
+);
 const phase = ref<'accountSelect' | 'consent' | 'success' | 'denied' | 'failed'>('accountSelect');
 
 const selectedUser = ref<string | null>(null);
@@ -245,6 +255,31 @@ async function clickAccept() {
 
 	const user = users.value.get(selectedUser.value)!;
 
+	if (hasHeartlinkAgentScope.value) {
+		try {
+			await heartlinkRuntime.unlock(user.id);
+		} catch {
+			// Unlocked state check continues via PIN flow if needed
+		}
+		if (heartlinkRuntime.state.status !== 'unlocked') {
+			const mode = heartlinkRuntime.state.status === 'setup' ? 'setup' : 'unlock';
+			let unlocked = false;
+			await new Promise<void>(resolve => {
+				void os.popupAsyncWithDialog(import('@/components/HeartlinkPinModal.vue').then(x => x.default), {
+					mode,
+				}, {
+					done: () => {
+						unlocked = true;
+					},
+					closed: () => resolve(),
+				}).then(({ dispose }) => {
+					if (unlocked) dispose();
+				});
+			});
+			if (!unlocked) return;
+		}
+	}
+
 	const token = user.token;
 
 	waiting.value = true;
@@ -273,6 +308,26 @@ defineExpose({
 .transition_leaveTo {
 	opacity: 0;
 	transform: translateX(-50px);
+}
+
+.heartlinkNotice {
+	padding: 12px 14px;
+	border-radius: var(--MI-radius-sm);
+	background: var(--MI_THEME-accentedBg);
+	font-size: 0.85em;
+	line-height: 1.5;
+}
+
+.heartlinkNoticeTitle {
+	font-weight: 700;
+	margin-bottom: 4px;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.heartlinkNoticeBody {
+	opacity: 0.88;
 }
 
 .wrapper {

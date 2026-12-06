@@ -1,0 +1,309 @@
+<!--
+SPDX-FileCopyrightText: syuilo and misskey-project
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
+<template>
+<MkModal ref="modal" :preferType="'dialog'" @click="cancel" @closed="emit('closed')">
+	<div :class="$style.root" class="_gaps">
+		<div :class="$style.header">
+			<div :class="$style.iconBadge">
+				<i class="ti ti-shield-lock"></i>
+			</div>
+			<h2 :class="$style.title">{{ titleText }}</h2>
+			<p :class="$style.description">{{ descriptionText }}</p>
+		</div>
+
+		<div v-if="recoveryCode" :class="$style.recoveryBox" class="_gaps_s">
+			<div :class="$style.recoveryTitle">{{ i18n.ts._heartlink.recoveryCodeTitle }}</div>
+			<p :class="$style.description">{{ i18n.ts._heartlink.recoveryCodeDescription }}</p>
+			<code :class="$style.recoveryCode" class="_selectable">{{ recoveryCode }}</code>
+			<div class="_buttons">
+				<MkButton small @click="copyRecoveryCode">
+					<i class="ti ti-copy"></i> {{ i18n.ts._heartlink.copyRecoveryCode }}
+				</MkButton>
+				<MkButton primary small @click="finishWithRecoveryCode">
+					{{ i18n.ts._heartlink.recoveryCodeAck }}
+				</MkButton>
+			</div>
+		</div>
+
+		<template v-else>
+			<div :class="$style.form" class="_gaps_s">
+				<MkInput
+					v-model="pin"
+					type="password"
+					inputmode="numeric"
+					autocomplete="one-time-code"
+					:maxlength="6"
+					:disabled="submitting"
+					:placeholder="i18n.ts._heartlink.pinPlaceholder"
+					@enter="onPrimaryEnter"
+				>
+					<template #prefix><i class="ti ti-key"></i></template>
+				</MkInput>
+
+				<MkInput
+					v-if="requiresConfirm"
+					v-model="confirmPin"
+					type="password"
+					inputmode="numeric"
+					autocomplete="one-time-code"
+					:maxlength="6"
+					:disabled="submitting"
+					:placeholder="i18n.ts._heartlink.pinConfirmPlaceholder"
+				>
+					<template #prefix><i class="ti ti-checks"></i></template>
+				</MkInput>
+
+				<MkInput
+					v-if="requiresPassword"
+					v-model="password"
+					type="password"
+					autocomplete="current-password"
+					:disabled="submitting"
+					:placeholder="i18n.ts._heartlink.accountPasswordPlaceholder"
+					@enter="submit"
+				>
+					<template #prefix><i class="ti ti-lock"></i></template>
+				</MkInput>
+
+				<MkInput
+					v-if="requiresPassword && $i.twoFactorEnabled"
+					v-model="totpToken"
+					type="text"
+					inputmode="numeric"
+					autocomplete="one-time-code"
+					:disabled="submitting"
+					:placeholder="i18n.ts._heartlink.totpPlaceholder"
+					@enter="submit"
+				>
+					<template #prefix><i class="ti ti-device-mobile-check"></i></template>
+				</MkInput>
+
+				<MkInfo v-if="errorMessage" warn>{{ errorMessage }}</MkInfo>
+			</div>
+
+			<div :class="$style.actions" class="_buttons">
+				<MkButton v-if="!mandatory" :disabled="submitting" @click="cancel">{{ i18n.ts.cancel }}</MkButton>
+				<MkButton primary :wait="submitting" :disabled="!canSubmit" @click="submit">
+					{{ submitText }}
+				</MkButton>
+			</div>
+		</template>
+	</div>
+</MkModal>
+</template>
+
+<script lang="ts" setup>
+import { computed, ref, useTemplateRef } from 'vue';
+import MkModal from '@/components/MkModal.vue';
+import MkInput from '@/components/MkInput.vue';
+import MkButton from '@/components/MkButton.vue';
+import MkInfo from '@/components/MkInfo.vue';
+import { i18n } from '@/i18n.js';
+import * as os from '@/os.js';
+import { ensureSignin } from '@/i.js';
+import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
+import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
+
+const props = defineProps<{
+	mode: 'setup' | 'unlock' | 'rotate';
+	mandatory?: boolean;
+}>();
+
+const emit = defineEmits<{
+	(ev: 'done'): void;
+	(ev: 'canceled'): void;
+	(ev: 'closed'): void;
+}>();
+
+const $i = ensureSignin();
+const modal = useTemplateRef('modal');
+const pin = ref('');
+const confirmPin = ref('');
+const password = ref('');
+const totpToken = ref('');
+const submitting = ref(false);
+const errorMessage = ref<string | null>(null);
+const recoveryCode = ref<string | null>(null);
+
+const requiresConfirm = computed(() => props.mode === 'setup' || props.mode === 'rotate');
+const requiresPassword = computed(() => props.mode === 'setup');
+
+const titleText = computed(() => {
+	if (props.mode === 'setup') return i18n.ts._heartlink.pinSetupTitle;
+	if (props.mode === 'rotate') return i18n.ts._heartlink.pinRotateTitle;
+	return i18n.ts._heartlink.pinUnlockTitle;
+});
+
+const descriptionText = computed(() => {
+	if (props.mode === 'setup') return i18n.ts._heartlink.pinSetupDescription;
+	if (props.mode === 'rotate') return i18n.ts._heartlink.pinRotateDescription;
+	return i18n.ts._heartlink.pinUnlockDescription;
+});
+
+const submitText = computed(() => {
+	if (submitting.value) return i18n.ts._heartlink.pinProcessing;
+	if (props.mode === 'setup') return i18n.ts._heartlink.pinSubmitSetup;
+	if (props.mode === 'rotate') return i18n.ts._heartlink.pinSubmitRotate;
+	return i18n.ts._heartlink.pinSubmitUnlock;
+});
+
+const pinValid = computed(() => /^\d{6}$/.test(pin.value));
+const canSubmit = computed(() => {
+	if (submitting.value || !pinValid.value) return false;
+	if (requiresPassword.value && password.value.length === 0) return false;
+	if (requiresConfirm.value && pin.value !== confirmPin.value) return false;
+	return true;
+});
+
+function mapErrorCode(err: unknown): string {
+	const msg = err instanceof Error ? err.message : String(err);
+	if (msg.includes('PIN_LOCKED')) return i18n.ts._heartlink.pinLocked;
+	if (msg.includes('PIN_UNAVAILABLE') || msg.includes('VAULT_UNCONFIGURED')) return i18n.ts._heartlink.pinUnavailable;
+	return i18n.ts._heartlink.pinWrong;
+}
+
+function onPrimaryEnter() {
+	if (canSubmit.value) void submit();
+}
+
+function copyRecoveryCode() {
+	if (!recoveryCode.value) return;
+	copyToClipboard(recoveryCode.value);
+	os.success();
+}
+
+function finishWithRecoveryCode() {
+	emit('done');
+	modal.value?.close();
+}
+
+async function submit() {
+	errorMessage.value = null;
+	if (!pinValid.value) {
+		errorMessage.value = i18n.ts._heartlink.pinFormatError;
+		return;
+	}
+	if (requiresConfirm.value && pin.value !== confirmPin.value) {
+		errorMessage.value = i18n.ts._heartlink.pinMismatch;
+		return;
+	}
+
+	submitting.value = true;
+	try {
+		await heartlinkRuntime.unlock($i.id);
+		const token = totpToken.value.trim() || undefined;
+
+		if (props.mode === 'setup') {
+			const res = await heartlinkRuntime.completeOnboardingWithPin({
+				pin: pin.value,
+				password: password.value,
+				token,
+			});
+			if (res.recoveryCode) {
+				recoveryCode.value = res.recoveryCode;
+				return;
+			}
+		} else if (props.mode === 'rotate') {
+			const res = await heartlinkRuntime.rotatePinWithCurrentDevice({
+				pin: pin.value,
+			});
+			if (res.recoveryCode) {
+				recoveryCode.value = res.recoveryCode;
+				return;
+			}
+		} else {
+			await heartlinkRuntime.recoverDeviceWithPin({
+				pin: pin.value,
+			});
+		}
+
+		emit('done');
+		modal.value?.close();
+	} catch (err) {
+		errorMessage.value = mapErrorCode(err);
+	} finally {
+		submitting.value = false;
+	}
+}
+
+function cancel() {
+	if (props.mandatory || submitting.value) return;
+	emit('canceled');
+	modal.value?.close();
+}
+</script>
+
+<style lang="scss" module>
+.root {
+	position: relative;
+	margin: auto;
+	width: min(420px, calc(100vw - 32px));
+	padding: 24px;
+	background: var(--MI_THEME-panel);
+	border-radius: var(--MI-radius);
+	box-sizing: border-box;
+}
+
+.header {
+	text-align: center;
+}
+
+.iconBadge {
+	width: 44px;
+	height: 44px;
+	margin: 0 auto 10px;
+	border-radius: 50%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 22px;
+	background: var(--MI_THEME-accentedBg);
+	color: var(--MI_THEME-accent);
+}
+
+.title {
+	margin: 0 0 6px;
+	font-size: 1.05em;
+	font-weight: 700;
+}
+
+.description {
+	margin: 0;
+	font-size: 0.88em;
+	opacity: 0.8;
+	line-height: 1.5;
+}
+
+.form {
+	display: flex;
+	flex-direction: column;
+}
+
+.recoveryBox {
+	padding: 12px;
+	border-radius: var(--MI-radius-sm);
+	background: var(--MI_THEME-bg);
+	border: 1px solid var(--MI_THEME-divider);
+}
+
+.recoveryTitle {
+	font-size: 0.85em;
+	font-weight: 600;
+}
+
+.recoveryCode {
+	display: block;
+	word-break: break-all;
+	font-size: 0.82em;
+	padding: 8px;
+	border-radius: 6px;
+	background: var(--MI_THEME-panel);
+}
+
+.actions {
+	justify-content: flex-end;
+}
+</style>

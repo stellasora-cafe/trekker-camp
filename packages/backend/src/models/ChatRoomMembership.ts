@@ -42,4 +42,10 @@ export class MiChatRoomMembership {
 		default: false,
 	})
 	public isMuted: boolean;
+
+	@Column('integer', { default: 0 })
+	public joinedEpoch: number;
+
+	@Column('integer', { default: 1 })
+	public historyFloor: number;
 }

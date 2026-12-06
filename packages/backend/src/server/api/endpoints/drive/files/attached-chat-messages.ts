@@ -4,6 +4,7 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
+import { visibleRoomMessage } from '@/core/heartlink/room-access.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import type { DriveFilesRepository, ChatMessagesRepository } from '@/models/_.js';
 import { QueryService } from '@/core/QueryService.js';
@@ -83,6 +84,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			}
 
 			const query = this.queryService.makePaginationQuery(this.chatMessagesRepository.createQueryBuilder('message'), ps.sinceId, ps.untilId, ps.sinceDate, ps.untilDate);
+			query.andWhere('message.encryptionVersion = 0').andWhere('(message.toRoomId IS NULL OR ' + visibleRoomMessage + ')', { viewer: me.id });
 			query.andWhere('message.fileId = :fileId', { fileId: file.id });
 
 			const messages = await query.limit(ps.limit).getMany();

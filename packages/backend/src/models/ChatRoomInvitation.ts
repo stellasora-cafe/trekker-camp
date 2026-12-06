@@ -42,4 +42,28 @@ export class MiChatRoomInvitation {
 		default: false,
 	})
 	public ignored: boolean;
+
+	@Column('text', { nullable: true })
+	public nonce: string | null;
+
+	@Column('timestamptz', { nullable: true })
+	public expiresAt: Date | null;
+
+	@Column('text', { nullable: true })
+	public signedInvite: string | null;
+
+	@Column('integer', { nullable: true })
+	public inviteeIdentityGen: number | null;
+
+	@Column('integer', { nullable: true })
+	public previewMetaRev: number | null;
+
+	@Column('text', { nullable: true })
+	public previewCipherHash: string | null;
+
+	@Column('text', { nullable: true })
+	public previewEnvelope: string | null;
+
+	@Column('timestamptz', { nullable: true })
+	public consumedAt: Date | null;
 }

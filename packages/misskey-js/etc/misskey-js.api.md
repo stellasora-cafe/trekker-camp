@@ -248,6 +248,36 @@ type AdminGetUserIpsRequest = operations['admin___get-user-ips']['requestBody'][
 type AdminGetUserIpsResponse = operations['admin___get-user-ips']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
+type AdminHeartlinkAbuseAppealsNotifyRespondentRequest = operations['admin___heartlink___abuse-appeals___notify-respondent']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type AdminHeartlinkAbuseAppealsNotifyRespondentResponse = operations['admin___heartlink___abuse-appeals___notify-respondent']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type AdminHeartlinkAbuseAppealsRequestSupplementRequest = operations['admin___heartlink___abuse-appeals___request-supplement']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type AdminHeartlinkAbuseAppealsRequestSupplementResponse = operations['admin___heartlink___abuse-appeals___request-supplement']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type AdminHeartlinkAbuseAppealsResolveRequest = operations['admin___heartlink___abuse-appeals___resolve']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type AdminHeartlinkAbuseAppealsResolveResponse = operations['admin___heartlink___abuse-appeals___resolve']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type AdminHeartlinkAbuseEvidenceListRequest = operations['admin___heartlink___abuse-evidence___list']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type AdminHeartlinkAbuseEvidenceListResponse = operations['admin___heartlink___abuse-evidence___list']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type AdminHeartlinkAbuseEvidenceShowRequest = operations['admin___heartlink___abuse-evidence___show']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type AdminHeartlinkAbuseEvidenceShowResponse = operations['admin___heartlink___abuse-evidence___show']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
 type AdminInviteCreateRequest = operations['admin___invite___create']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
@@ -1147,7 +1177,13 @@ type ChatMessagesCreateToUserResponse = operations['chat___messages___create-to-
 type ChatMessagesDeleteRequest = operations['chat___messages___delete']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
+type ChatMessagesDeleteResponse = operations['chat___messages___delete']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
 type ChatMessagesReactRequest = operations['chat___messages___react']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChatMessagesReactResponse = operations['chat___messages___react']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type ChatMessagesRoomTimelineRequest = operations['chat___messages___room-timeline']['requestBody']['content']['application/json'];
@@ -1169,6 +1205,9 @@ type ChatMessagesShowResponse = operations['chat___messages___show']['responses'
 
 // @public (undocumented)
 type ChatMessagesUnreactRequest = operations['chat___messages___unreact']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChatMessagesUnreactResponse = operations['chat___messages___unreact']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type ChatMessagesUserTimelineRequest = operations['chat___messages___user-timeline']['requestBody']['content']['application/json'];
@@ -1193,6 +1232,9 @@ type ChatRoomsCreateResponse = operations['chat___rooms___create']['responses'][
 
 // @public (undocumented)
 type ChatRoomsDeleteRequest = operations['chat___rooms___delete']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChatRoomsDeleteResponse = operations['chat___rooms___delete']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type ChatRoomsInvitationsCreateRequest = operations['chat___rooms___invitations___create']['requestBody']['content']['application/json'];
@@ -1223,6 +1265,12 @@ type ChatRoomsJoiningResponse = operations['chat___rooms___joining']['responses'
 
 // @public (undocumented)
 type ChatRoomsJoinRequest = operations['chat___rooms___join']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChatRoomsJoinResponse = operations['chat___rooms___join']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type ChatRoomsKickRequest = operations['chat___rooms___kick']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
 type ChatRoomsLeaveRequest = operations['chat___rooms___leave']['requestBody']['content']['application/json'];
@@ -1647,6 +1695,16 @@ declare namespace entities {
         AdminGetTableStatsResponse,
         AdminGetUserIpsRequest,
         AdminGetUserIpsResponse,
+        AdminHeartlinkAbuseAppealsNotifyRespondentRequest,
+        AdminHeartlinkAbuseAppealsNotifyRespondentResponse,
+        AdminHeartlinkAbuseAppealsRequestSupplementRequest,
+        AdminHeartlinkAbuseAppealsRequestSupplementResponse,
+        AdminHeartlinkAbuseAppealsResolveRequest,
+        AdminHeartlinkAbuseAppealsResolveResponse,
+        AdminHeartlinkAbuseEvidenceListRequest,
+        AdminHeartlinkAbuseEvidenceListResponse,
+        AdminHeartlinkAbuseEvidenceShowRequest,
+        AdminHeartlinkAbuseEvidenceShowResponse,
         AdminInviteCreateRequest,
         AdminInviteCreateResponse,
         AdminInviteListRequest,
@@ -1818,7 +1876,9 @@ declare namespace entities {
         ChatMessagesCreateToUserRequest,
         ChatMessagesCreateToUserResponse,
         ChatMessagesDeleteRequest,
+        ChatMessagesDeleteResponse,
         ChatMessagesReactRequest,
+        ChatMessagesReactResponse,
         ChatMessagesRoomTimelineRequest,
         ChatMessagesRoomTimelineResponse,
         ChatMessagesSearchRequest,
@@ -1826,11 +1886,13 @@ declare namespace entities {
         ChatMessagesShowRequest,
         ChatMessagesShowResponse,
         ChatMessagesUnreactRequest,
+        ChatMessagesUnreactResponse,
         ChatMessagesUserTimelineRequest,
         ChatMessagesUserTimelineResponse,
         ChatRoomsCreateRequest,
         ChatRoomsCreateResponse,
         ChatRoomsDeleteRequest,
+        ChatRoomsDeleteResponse,
         ChatRoomsInvitationsCreateRequest,
         ChatRoomsInvitationsCreateResponse,
         ChatRoomsInvitationsIgnoreRequest,
@@ -1839,8 +1901,10 @@ declare namespace entities {
         ChatRoomsInvitationsOutboxRequest,
         ChatRoomsInvitationsOutboxResponse,
         ChatRoomsJoinRequest,
+        ChatRoomsJoinResponse,
         ChatRoomsJoiningRequest,
         ChatRoomsJoiningResponse,
+        ChatRoomsKickRequest,
         ChatRoomsLeaveRequest,
         ChatRoomsMembersRequest,
         ChatRoomsMembersResponse,
@@ -1995,6 +2059,69 @@ declare namespace entities {
         HashtagsTrendResponse,
         HashtagsUsersRequest,
         HashtagsUsersResponse,
+        HeartlinkAbuseAppealsAuthRequest,
+        HeartlinkAbuseAppealsAuthResponse,
+        HeartlinkAbuseAppealsEvidenceRequest,
+        HeartlinkAbuseAppealsEvidenceResponse,
+        HeartlinkAbuseAppealsListRequest,
+        HeartlinkAbuseAppealsListResponse,
+        HeartlinkAbuseAppealsShowRequest,
+        HeartlinkAbuseAppealsShowResponse,
+        HeartlinkAbuseAppealsSubmitRequest,
+        HeartlinkAbuseAppealsSubmitResponse,
+        HeartlinkAgentsChallengeRequest,
+        HeartlinkAgentsChallengeResponse,
+        HeartlinkAgentsIssueRequest,
+        HeartlinkAgentsIssueResponse,
+        HeartlinkAgentsListResponse,
+        HeartlinkAgentsRenewRequest,
+        HeartlinkAgentsRenewResponse,
+        HeartlinkAgentsRevokeRequest,
+        HeartlinkAgentsRevokeResponse,
+        HeartlinkAgentsTokenRefreshRequest,
+        HeartlinkAgentsTokenRefreshResponse,
+        HeartlinkDevicesListResponse,
+        HeartlinkDevicesRegisterRequest,
+        HeartlinkDevicesRegisterResponse,
+        HeartlinkDevicesRevokeRequest,
+        HeartlinkDevicesRevokeResponse,
+        HeartlinkDirectoryGetRequest,
+        HeartlinkDirectoryGetResponse,
+        HeartlinkEnvelopesGrantRequest,
+        HeartlinkEnvelopesGrantResponse,
+        HeartlinkEnvelopesListRequest,
+        HeartlinkEnvelopesListResponse,
+        HeartlinkEpochsCommitRequest,
+        HeartlinkEpochsCommitResponse,
+        HeartlinkEpochsGetRequest,
+        HeartlinkEpochsGetResponse,
+        HeartlinkFilesBeginRequest,
+        HeartlinkFilesBeginResponse,
+        HeartlinkFilesDownloadRequest,
+        HeartlinkFilesDownloadResponse,
+        HeartlinkFilesFinishRequest,
+        HeartlinkFilesFinishResponse,
+        HeartlinkFilesGetRequest,
+        HeartlinkFilesGetResponse,
+        HeartlinkFilesPutPartRequest,
+        HeartlinkIdentityRegisterRequest,
+        HeartlinkIdentityRegisterResponse,
+        HeartlinkIdentityRotateInboxRequest,
+        HeartlinkIdentityRotateInboxResponse,
+        HeartlinkKtProofRequest,
+        HeartlinkKtProofResponse,
+        HeartlinkRoomsInvitationsRevokeRequest,
+        HeartlinkRoomsJoinContextRequest,
+        HeartlinkRoomsJoinContextResponse,
+        HeartlinkRoomsReserveResponse,
+        HeartlinkSyncRequest,
+        HeartlinkSyncResponse,
+        HeartlinkVaultBlobsGetRequest,
+        HeartlinkVaultBlobsGetResponse,
+        HeartlinkVaultBlobsPutRequest,
+        HeartlinkVaultBlobsPutResponse,
+        HeartlinkVaultTicketRequest,
+        HeartlinkVaultTicketResponse,
         IResponse,
         I2faDoneRequest,
         I2faDoneResponse,
@@ -2254,6 +2381,7 @@ declare namespace entities {
         UsersRelationRequest,
         UsersRelationResponse,
         UsersReportAbuseRequest,
+        UsersReportAbuseResponse,
         UsersSearchRequest,
         UsersSearchResponse,
         UsersSearchByUsernameAndHostRequest,
@@ -2606,6 +2734,195 @@ type HashtagsUsersRequest = operations['hashtags___users']['requestBody']['conte
 
 // @public (undocumented)
 type HashtagsUsersResponse = operations['hashtags___users']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAbuseAppealsAuthRequest = operations['heartlink___abuse-appeals___auth']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAbuseAppealsAuthResponse = operations['heartlink___abuse-appeals___auth']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAbuseAppealsEvidenceRequest = operations['heartlink___abuse-appeals___evidence']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAbuseAppealsEvidenceResponse = operations['heartlink___abuse-appeals___evidence']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAbuseAppealsListRequest = operations['heartlink___abuse-appeals___list']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAbuseAppealsListResponse = operations['heartlink___abuse-appeals___list']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAbuseAppealsShowRequest = operations['heartlink___abuse-appeals___show']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAbuseAppealsShowResponse = operations['heartlink___abuse-appeals___show']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAbuseAppealsSubmitRequest = operations['heartlink___abuse-appeals___submit']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAbuseAppealsSubmitResponse = operations['heartlink___abuse-appeals___submit']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAgentsChallengeRequest = operations['heartlink___agents___challenge']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAgentsChallengeResponse = operations['heartlink___agents___challenge']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAgentsIssueRequest = operations['heartlink___agents___issue']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAgentsIssueResponse = operations['heartlink___agents___issue']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAgentsListResponse = operations['heartlink___agents___list']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAgentsRenewRequest = operations['heartlink___agents___renew']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAgentsRenewResponse = operations['heartlink___agents___renew']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAgentsRevokeRequest = operations['heartlink___agents___revoke']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAgentsRevokeResponse = operations['heartlink___agents___revoke']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAgentsTokenRefreshRequest = operations['heartlink___agents___token-refresh']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkAgentsTokenRefreshResponse = operations['heartlink___agents___token-refresh']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkDevicesListResponse = operations['heartlink___devices___list']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkDevicesRegisterRequest = operations['heartlink___devices___register']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkDevicesRegisterResponse = operations['heartlink___devices___register']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkDevicesRevokeRequest = operations['heartlink___devices___revoke']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkDevicesRevokeResponse = operations['heartlink___devices___revoke']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkDirectoryGetRequest = operations['heartlink___directory___get']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkDirectoryGetResponse = operations['heartlink___directory___get']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkEnvelopesGrantRequest = operations['heartlink___envelopes___grant']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkEnvelopesGrantResponse = operations['heartlink___envelopes___grant']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkEnvelopesListRequest = operations['heartlink___envelopes___list']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkEnvelopesListResponse = operations['heartlink___envelopes___list']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkEpochsCommitRequest = operations['heartlink___epochs___commit']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkEpochsCommitResponse = operations['heartlink___epochs___commit']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkEpochsGetRequest = operations['heartlink___epochs___get']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkEpochsGetResponse = operations['heartlink___epochs___get']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkFilesBeginRequest = operations['heartlink___files___begin']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkFilesBeginResponse = operations['heartlink___files___begin']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkFilesDownloadRequest = operations['heartlink___files___download']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkFilesDownloadResponse = operations['heartlink___files___download']['responses']['200']['content']['application/octet-stream'];
+
+// @public (undocumented)
+type HeartlinkFilesFinishRequest = operations['heartlink___files___finish']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkFilesFinishResponse = operations['heartlink___files___finish']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkFilesGetRequest = operations['heartlink___files___get']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkFilesGetResponse = operations['heartlink___files___get']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkFilesPutPartRequest = operations['heartlink___files___put-part']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkIdentityRegisterRequest = operations['heartlink___identity___register']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkIdentityRegisterResponse = operations['heartlink___identity___register']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkIdentityRotateInboxRequest = operations['heartlink___identity___rotate-inbox']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkIdentityRotateInboxResponse = operations['heartlink___identity___rotate-inbox']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkKtProofRequest = operations['heartlink___kt___proof']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkKtProofResponse = operations['heartlink___kt___proof']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkRoomsInvitationsRevokeRequest = operations['heartlink___rooms___invitations___revoke']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkRoomsJoinContextRequest = operations['heartlink___rooms___join-context']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkRoomsJoinContextResponse = operations['heartlink___rooms___join-context']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkRoomsReserveResponse = operations['heartlink___rooms___reserve']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkSyncRequest = operations['heartlink___sync']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkSyncResponse = operations['heartlink___sync']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkVaultBlobsGetRequest = operations['heartlink___vault___blobs___get']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkVaultBlobsGetResponse = operations['heartlink___vault___blobs___get']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkVaultBlobsPutRequest = operations['heartlink___vault___blobs___put']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkVaultBlobsPutResponse = operations['heartlink___vault___blobs___put']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkVaultTicketRequest = operations['heartlink___vault___ticket']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkVaultTicketResponse = operations['heartlink___vault___ticket']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type I2faDoneRequest = operations['i___2fa___done']['requestBody']['content']['application/json'];
@@ -3286,7 +3603,7 @@ type PartialRolePolicyOverride = Partial<{
 }>;
 
 // @public (undocumented)
-export const permissions: readonly ["read:account", "write:account", "read:blocks", "write:blocks", "read:drive", "write:drive", "read:favorites", "write:favorites", "read:following", "write:following", "read:messaging", "write:messaging", "read:mutes", "write:mutes", "write:notes", "read:notifications", "write:notifications", "read:reactions", "write:reactions", "write:votes", "read:pages", "write:pages", "write:page-likes", "read:page-likes", "read:user-groups", "write:user-groups", "read:channels", "write:channels", "read:gallery", "write:gallery", "read:gallery-likes", "write:gallery-likes", "read:flash", "write:flash", "read:flash-likes", "write:flash-likes", "read:admin:abuse-user-reports", "write:admin:delete-account", "write:admin:delete-all-files-of-a-user", "read:admin:index-stats", "read:admin:table-stats", "read:admin:user-ips", "read:admin:meta", "write:admin:reset-password", "write:admin:resolve-abuse-user-report", "write:admin:send-email", "read:admin:server-info", "read:admin:show-moderation-log", "read:admin:show-user", "write:admin:suspend-user", "write:admin:unset-mfa", "write:admin:unset-user-avatar", "write:admin:unset-user-banner", "write:admin:unsuspend-user", "write:admin:meta", "write:admin:user-note", "write:admin:roles", "read:admin:roles", "write:admin:relays", "read:admin:relays", "write:admin:invite-codes", "read:admin:invite-codes", "write:admin:announcements", "read:admin:announcements", "write:admin:avatar-decorations", "read:admin:avatar-decorations", "write:admin:federation", "write:admin:account", "read:admin:account", "write:admin:emoji", "read:admin:emoji", "write:admin:queue", "read:admin:queue", "write:admin:promo", "write:admin:drive", "read:admin:drive", "write:admin:ad", "read:admin:ad", "write:invite-codes", "read:invite-codes", "write:clip-favorite", "read:clip-favorite", "read:federation", "write:report-abuse", "write:chat", "read:chat"];
+export const permissions: readonly ["read:account", "write:account", "read:blocks", "write:blocks", "read:drive", "write:drive", "read:favorites", "write:favorites", "read:following", "write:following", "read:messaging", "write:messaging", "read:mutes", "write:mutes", "write:notes", "read:notifications", "write:notifications", "read:reactions", "write:reactions", "write:votes", "read:pages", "write:pages", "write:page-likes", "read:page-likes", "read:user-groups", "write:user-groups", "read:channels", "write:channels", "read:gallery", "write:gallery", "read:gallery-likes", "write:gallery-likes", "read:flash", "write:flash", "read:flash-likes", "write:flash-likes", "read:admin:abuse-user-reports", "write:admin:delete-account", "write:admin:delete-all-files-of-a-user", "read:admin:index-stats", "read:admin:table-stats", "read:admin:user-ips", "read:admin:meta", "write:admin:reset-password", "write:admin:resolve-abuse-user-report", "write:admin:send-email", "read:admin:server-info", "read:admin:show-moderation-log", "read:admin:show-user", "write:admin:suspend-user", "write:admin:unset-mfa", "write:admin:unset-user-avatar", "write:admin:unset-user-banner", "write:admin:unsuspend-user", "write:admin:meta", "write:admin:user-note", "write:admin:roles", "read:admin:roles", "write:admin:relays", "read:admin:relays", "write:admin:invite-codes", "read:admin:invite-codes", "write:admin:announcements", "read:admin:announcements", "write:admin:avatar-decorations", "read:admin:avatar-decorations", "write:admin:federation", "write:admin:account", "read:admin:account", "write:admin:emoji", "read:admin:emoji", "write:admin:queue", "read:admin:queue", "write:admin:promo", "write:admin:drive", "read:admin:drive", "write:admin:ad", "read:admin:ad", "write:invite-codes", "read:invite-codes", "write:clip-favorite", "read:clip-favorite", "read:federation", "write:report-abuse", "write:chat", "read:chat", "heartlink:agent:read", "heartlink:agent:write"];
 
 // @public (undocumented)
 type PingResponse = operations['ping']['responses']['200']['content']['application/json'];
@@ -3830,6 +4147,9 @@ type UsersRelationResponse = operations['users___relation']['responses']['200'][
 
 // @public (undocumented)
 type UsersReportAbuseRequest = operations['users___report-abuse']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type UsersReportAbuseResponse = operations['users___report-abuse']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type UsersRequest = operations['users']['requestBody']['content']['application/json'];

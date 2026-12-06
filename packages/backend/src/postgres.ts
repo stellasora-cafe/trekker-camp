@@ -80,6 +80,30 @@ import { MiRoleAssignment } from '@/models/RoleAssignment.js';
 import { MiFlash } from '@/models/Flash.js';
 import { MiFlashLike } from '@/models/FlashLike.js';
 import { MiUserMemo } from '@/models/UserMemo.js';
+import { HeartlinkAbuseAppeal } from './models/HeartlinkAbuseAppeal.js';
+import { HeartlinkAbuseCase } from './models/HeartlinkAbuseCase.js';
+import { HeartlinkAbuseEvidence } from './models/HeartlinkAbuseEvidence.js';
+import { HeartlinkAbuseSubmission } from './models/HeartlinkAbuseSubmission.js';
+import { HeartlinkAgentDelegation } from './models/HeartlinkAgentDelegation.js';
+import { HeartlinkBlob } from './models/HeartlinkBlob.js';
+import { HeartlinkCaseHold } from './models/HeartlinkCaseHold.js';
+import { HeartlinkConversation } from './models/HeartlinkConversation.js';
+import { HeartlinkConversationEpoch } from './models/HeartlinkConversationEpoch.js';
+import { HeartlinkDeliveryOutbox } from './models/HeartlinkDeliveryOutbox.js';
+import { HeartlinkDevice } from './models/HeartlinkDevice.js';
+import { HeartlinkIdentity } from './models/HeartlinkIdentity.js';
+import { HeartlinkKeyEnvelope } from './models/HeartlinkKeyEnvelope.js';
+import { HeartlinkKtHead } from './models/HeartlinkKtHead.js';
+import { HeartlinkCasePart } from './models/HeartlinkCasePart.js';
+import { HeartlinkAgentChallenge } from './models/HeartlinkAgentChallenge.js';
+import { HeartlinkKtLog } from './models/HeartlinkKtLog.js';
+import { HeartlinkKtNode } from './models/HeartlinkKtNode.js';
+import { HeartlinkMessageTombstone } from './models/HeartlinkMessageTombstone.js';
+import { HeartlinkRoomControl } from './models/HeartlinkRoomControl.js';
+import { HeartlinkPrunedSlot } from './models/HeartlinkPrunedSlot.js';
+import { HeartlinkSyncSlot } from './models/HeartlinkSyncSlot.js';
+import { HeartlinkSpentSend } from './models/HeartlinkSpentSend.js';
+import { HeartlinkVaultBlob } from './models/HeartlinkVaultBlob.js';
 import { MiChatMessage } from '@/models/ChatMessage.js';
 import { MiChatRoom } from '@/models/ChatRoom.js';
 import { MiChatRoomMembership } from '@/models/ChatRoomMembership.js';
@@ -89,7 +113,10 @@ import { MiReversiGame } from '@/models/ReversiGame.js';
 import { MiChatApproval } from '@/models/ChatApproval.js';
 import { MiSystemAccount } from '@/models/SystemAccount.js';
 
-pg.types.setTypeParser(20, Number);
+pg.types.setTypeParser(20, value => {
+	const number = Number(value);
+	return Number.isSafeInteger(number) ? number : value;
+});
 
 export const dbLogger = new MisskeyLogger('db');
 
@@ -179,6 +206,30 @@ class MyCustomLogger implements Logger {
 }
 
 export const entities = [
+	HeartlinkKtNode,
+	HeartlinkDeliveryOutbox,
+	HeartlinkSyncSlot,
+	HeartlinkSpentSend,
+	HeartlinkPrunedSlot,
+	HeartlinkRoomControl,
+	HeartlinkIdentity,
+	HeartlinkDevice,
+	HeartlinkVaultBlob,
+	HeartlinkConversation,
+	HeartlinkConversationEpoch,
+	HeartlinkKeyEnvelope,
+	HeartlinkMessageTombstone,
+	HeartlinkCasePart,
+	HeartlinkAgentChallenge,
+	HeartlinkKtLog,
+	HeartlinkKtHead,
+	HeartlinkAgentDelegation,
+	HeartlinkBlob,
+	HeartlinkAbuseCase,
+	HeartlinkAbuseAppeal,
+	HeartlinkAbuseEvidence,
+	HeartlinkAbuseSubmission,
+	HeartlinkCaseHold,
 	MiAnnouncement,
 	MiAnnouncementRead,
 	MiMeta,

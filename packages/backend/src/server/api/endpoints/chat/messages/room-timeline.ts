@@ -57,7 +57,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private chatService: ChatService,
 		private idService: IdService,
 	) {
-		super(meta, paramDef, async (ps, me) => {
+		super(meta, paramDef, async (ps, me, token) => {
 			const untilId = ps.untilId ?? (ps.untilDate ? this.idService.gen(ps.untilDate!) : null);
 			const sinceId = ps.sinceId ?? (ps.sinceDate ? this.idService.gen(ps.sinceDate!) : null);
 
@@ -72,9 +72,9 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				throw new ApiError(meta.errors.noSuchRoom);
 			}
 
-			const messages = await this.chatService.roomTimeline(room.id, ps.limit, sinceId, untilId);
+			const messages = await this.chatService.roomTimeline(me.id, room.id, ps.limit, sinceId, untilId, Boolean(token));
 
-			this.chatService.readRoomChatMessage(me.id, room.id);
+			if (!token) this.chatService.readRoomChatMessage(me.id, room.id);
 
 			return await this.chatEntityService.packMessagesLiteForRoom(messages);
 		});

@@ -13,6 +13,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<template #label>{{ i18n.ts.description }}</template>
 	</MkTextarea>
 
+	<MkSwitch v-if="isOwner" v-model="historyVisibleToNewMembers">
+		<template #label>{{ i18n.ts._heartlink.roomHistoryVisible }}</template>
+		<template #caption>{{ i18n.ts._heartlink.roomHistoryVisibleCaption }}</template>
+	</MkSwitch>
+
 	<MkButton v-if="isOwner" primary @click="save">{{ i18n.ts.save }}</MkButton>
 
 	<hr>
@@ -36,6 +41,7 @@ import MkInput from '@/components/MkInput.vue';
 import MkTextarea from '@/components/MkTextarea.vue';
 import MkSwitch from '@/components/MkSwitch.vue';
 import { useRouter } from '@/router.js';
+import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
 
 const router = useRouter();
 const $i = ensureSignin();
@@ -50,8 +56,32 @@ const isOwner = computed(() => {
 
 const name_ = ref(props.room.name);
 const description_ = ref(props.room.description);
+const historyVisibleToNewMembers = ref(
+	(props.room as Misskey.entities.ChatRoom & { historyVisibleToNewMembers?: boolean }).historyVisibleToNewMembers ?? true,
+);
 
-function save() {
+watch(() => props.room.name, (v) => {
+	if (!name_.value && v) name_.value = v;
+});
+watch(() => props.room.description, (v) => {
+	if (!description_.value && v) description_.value = v;
+});
+
+async function save() {
+	const protocolVersion = (props.room as Misskey.entities.ChatRoom & { protocolVersion?: number }).protocolVersion ?? 0;
+	if (protocolVersion === 1) {
+		try {
+			await heartlinkRuntime.buildAndSubmitRoomUpdate(props.room.id, {
+				name: name_.value,
+				description: description_.value,
+				historyVisibleToNewMembers: historyVisibleToNewMembers.value,
+			});
+			os.success();
+		} catch (err) {
+			os.alert({ type: 'error', text: err instanceof Error ? err.message : i18n.ts.somethingHappened });
+		}
+		return;
+	}
 	os.apiWithDialog('chat/rooms/update', {
 		roomId: props.room.id,
 		name: name_.value,

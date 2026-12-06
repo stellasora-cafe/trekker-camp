@@ -3,9 +3,29 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+const encryptionFields = {
+	deletedAt: { type: 'string', optional: true },
+	deleteEventId: { type: 'string', optional: true },
+	encryptionVersion: { type: 'integer', minimum: 0, maximum: 1, optional: false, nullable: false },
+	itemType: { type: 'string', optional: true, nullable: false },
+	convId: { type: 'string', optional: true, nullable: false },
+	epoch: { type: 'number', optional: true, nullable: false },
+	convSeq: { type: 'string', optional: true, nullable: false },
+	serverCreatedAt: { type: 'string', optional: true, nullable: false },
+	kind: { type: 'string', optional: true, nullable: false },
+	targetId: { type: 'string', optional: true, nullable: true },
+	senderDeviceId: { type: 'string', optional: true, nullable: false },
+	wire: { type: 'string', optional: true, nullable: true },
+	wireHash: { type: 'string', optional: true, nullable: false },
+	frankingTag: { type: 'string', optional: true, nullable: false },
+	stampBody: { type: 'string', optional: true, nullable: false },
+	serverStamp: { type: 'string', optional: true, nullable: false },
+} as const;
+
 export const packedChatMessageSchema = {
 	type: 'object',
 	properties: {
+		...encryptionFields,
 		id: {
 			type: 'string',
 			optional: false, nullable: false,
@@ -84,6 +104,7 @@ export const packedChatMessageSchema = {
 export const packedChatMessageLiteSchema = {
 	type: 'object',
 	properties: {
+		...encryptionFields,
 		id: {
 			type: 'string',
 			optional: false, nullable: false,
@@ -148,6 +169,7 @@ export const packedChatMessageLiteSchema = {
 export const packedChatMessageLiteFor1on1Schema = {
 	type: 'object',
 	properties: {
+		...encryptionFields,
 		id: {
 			type: 'string',
 			optional: false, nullable: false,
@@ -198,6 +220,7 @@ export const packedChatMessageLiteFor1on1Schema = {
 export const packedChatMessageLiteForRoomSchema = {
 	type: 'object',
 	properties: {
+		...encryptionFields,
 		id: {
 			type: 'string',
 			optional: false, nullable: false,

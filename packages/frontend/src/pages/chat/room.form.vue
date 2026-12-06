@@ -9,22 +9,48 @@ SPDX-License-Identifier: AGPL-3.0-only
 	@dragover.stop="onDragover"
 	@drop.stop="onDrop"
 >
+	<div v-if="readonlyReason" :class="$style.readonlyBanner">
+		<div :class="$style.readonlyText">
+			<i class="ti ti-lock"></i>
+			<span>{{ readonlyMessage }}</span>
+		</div>
+		<MkButton
+			v-if="readonlyReason === 'need_setup' || readonlyReason === 'need_unlock'"
+			primary
+			small
+			@click="openPinModal(readonlyReason === 'need_setup' ? 'setup' : 'unlock')"
+		>
+			{{ readonlyReason === 'need_setup' ? i18n.ts._heartlink.readonlySetupNow : i18n.ts._heartlink.readonlyUnlockNow }}
+		</MkButton>
+	</div>
+
+	<div v-if="legacyDraftAvailable" :class="$style.legacyDraftBar">
+		<span>{{ i18n.ts._heartlink.legacyDraftNotice }}</span>
+		<div class="_buttons">
+			<MkButton small @click="claimLegacy">{{ i18n.ts._heartlink.legacyDraftClaim }}</MkButton>
+			<MkButton small @click="clearLegacy">{{ i18n.ts._heartlink.legacyDraftClear }}</MkButton>
+		</div>
+	</div>
+
 	<textarea
 		ref="textareaEl"
 		v-model="text"
 		:class="$style.textarea"
 		class="_acrylic"
 		:placeholder="i18n.ts.inputMessageHere"
-		:readonly="textareaReadOnly"
+		:readonly="textareaReadOnly || readonlyReason != null"
+		:disabled="readonlyReason != null"
 		@keydown="onKeydown"
 		@paste="onPaste"
 	></textarea>
 	<footer :class="$style.footer">
-		<div v-if="file" :class="$style.file" @click="file = null">{{ file.name }}</div>
+		<div v-if="selectedFileName" :class="$style.file" @click="clearFile">
+			<i class="ti ti-lock"></i> {{ selectedFileName }}
+		</div>
 		<div :class="$style.buttons">
-			<button class="_button" :class="$style.button" @click="chooseFile"><i class="ti ti-photo-plus"></i></button>
-			<button class="_button" :class="$style.button" @click="insertEmoji"><i class="ti ti-mood-happy"></i></button>
-			<button class="_button" :class="[$style.button, $style.send]" :disabled="!canSend || sending" :title="i18n.ts.send" @click="send">
+			<button class="_button" :class="$style.button" :disabled="readonlyReason != null" @click="chooseFile"><i class="ti ti-photo-plus"></i></button>
+			<button class="_button" :class="$style.button" :disabled="readonlyReason != null" @click="insertEmoji"><i class="ti ti-mood-happy"></i></button>
+			<button class="_button" :class="[$style.button, $style.send]" :disabled="!canSend || sending || readonlyReason != null" :title="i18n.ts.send" @click="send">
 				<template v-if="!sending"><i class="ti ti-send"></i></template><template v-if="sending"><MkLoading :em="true"/></template>
 			</button>
 		</div>
@@ -34,19 +60,21 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { onMounted, watch, ref, shallowRef, computed, nextTick, readonly, onBeforeUnmount } from 'vue';
+import { onMounted, watch, ref, shallowRef, computed, nextTick, onBeforeUnmount } from 'vue';
 import * as Misskey from 'misskey-js';
-//import insertTextAtCursor from 'insert-text-at-cursor';
 import { formatTimeString } from '@/utility/format-time-string.js';
 import { selectFile } from '@/utility/drive.js';
 import * as os from '@/os.js';
 import { i18n } from '@/i18n.js';
-import { miLocalStorage } from '@/local-storage.js';
-import { misskeyApi } from '@/utility/misskey-api.js';
+import { ensureSignin } from '@/i.js';
 import { prefer } from '@/preferences.js';
-import { Autocomplete } from '@/utility/autocomplete.js';
 import { emojiPicker } from '@/utility/emoji-picker.js';
 import { checkDragDataType, getDragData } from '@/drag-and-drop.js';
+import MkButton from '@/components/MkButton.vue';
+import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
+import { misskeyApi } from '@/utility/misskey-api.js';
+
+const $i = ensureSignin();
 
 const props = defineProps<{
 	user?: Misskey.entities.UserDetailed | null;
@@ -57,51 +85,86 @@ const textareaEl = shallowRef<HTMLTextAreaElement>();
 const fileEl = shallowRef<HTMLInputElement>();
 
 const text = ref<string>('');
-const file = ref<Misskey.entities.DriveFile | null>(null);
+const localFile = ref<File | null>(null);
+const driveFile = ref<Misskey.entities.DriveFile | null>(null);
 const sending = ref(false);
 const textareaReadOnly = ref(false);
-let autocompleteInstance: Autocomplete | null = null;
+const runtimeStatus = ref(heartlinkRuntime.state.status);
+const hasCloudIdentity = ref(false);
+const serverReadonly = ref<'peer_not_upgraded' | 'room_not_upgraded' | 'rekey_pending' | null>(null);
+const legacyDraftAvailable = ref(false);
 
-const canSend = computed(() => (text.value != null && text.value !== '') || file.value != null);
+const selectedFileName = computed(() => localFile.value?.name ?? driveFile.value?.name ?? null);
+const canSend = computed(() => (text.value != null && text.value !== '') || localFile.value != null || driveFile.value != null);
+
+const readonlyReason = computed(() => {
+	if (runtimeStatus.value === 'setup') return hasCloudIdentity.value ? 'need_unlock' : 'need_setup';
+	if (runtimeStatus.value === 'locked') return 'need_unlock';
+	return serverReadonly.value;
+});
+
+const readonlyMessage = computed(() => {
+	switch (readonlyReason.value) {
+		case 'need_setup': return i18n.ts._heartlink.readonlyNeedSelfSetup;
+		case 'need_unlock': return i18n.ts._heartlink.readonlyNeedUnlock;
+		case 'peer_not_upgraded': return i18n.ts._heartlink.readonlyPeerNotUpgraded;
+		case 'room_not_upgraded': return i18n.ts._heartlink.readonlyRoomNotUpgraded;
+		case 'rekey_pending': return i18n.ts._heartlink.readonlyRekeyPending;
+		default: return '';
+	}
+});
 
 function getDraftKey() {
 	return props.user ? 'user:' + props.user.id : 'room:' + props.room?.id;
 }
 
-watch([text, file], saveDraft);
+function syncRuntimeStatus() {
+	runtimeStatus.value = heartlinkRuntime.state.status;
+}
 
-async function onPaste(ev: ClipboardEvent) {
-	if (!ev.clipboardData) return;
+function clearFile() {
+	localFile.value = null;
+	driveFile.value = null;
+}
+
+async function openPinModal(mode: 'setup' | 'unlock') {
+	const { dispose } = await os.popupAsyncWithDialog(import('@/components/HeartlinkPinModal.vue').then(x => x.default), {
+		mode,
+	}, {
+		done: () => {
+			syncRuntimeStatus();
+			serverReadonly.value = null;
+		},
+		closed: () => dispose(),
+	});
+}
+
+watch([text, driveFile], saveDraft);
+
+function onPaste(ev: ClipboardEvent) {
+	if (readonlyReason.value != null || !ev.clipboardData) return;
 
 	const pastedFileName = 'yyyy-MM-dd HH-mm-ss [{{number}}]';
+	const items = ev.clipboardData.items;
 
-	const clipboardData = ev.clipboardData;
-	const items = clipboardData.items;
-
-	if (items.length === 1) {
-		if (items[0].kind === 'file') {
-			const pastedFile = items[0].getAsFile();
-			if (!pastedFile) return;
-			const lio = pastedFile.name.lastIndexOf('.');
-			const ext = lio >= 0 ? pastedFile.name.slice(lio) : '';
-			const formattedName = formatTimeString(new Date(pastedFile.lastModified), pastedFileName).replace(/{{number}}/g, '1') + ext;
-			const renamedFile = new File([pastedFile], formattedName, { type: pastedFile.type });
-			os.launchUploader([renamedFile], { multiple: false }).then(driveFiles => {
-				file.value = driveFiles[0];
-			});
-		}
-	} else {
-		if (items[0].kind === 'file') {
-			os.alert({
-				type: 'error',
-				text: i18n.ts.onlyOneFileCanBeAttached,
-			});
-		}
+	if (items.length === 1 && items[0].kind === 'file') {
+		const pastedFile = items[0].getAsFile();
+		if (!pastedFile) return;
+		const lio = pastedFile.name.lastIndexOf('.');
+		const ext = lio >= 0 ? pastedFile.name.slice(lio) : '';
+		const formattedName = formatTimeString(new Date(pastedFile.lastModified), pastedFileName).replace(/{{number}}/g, '1') + ext;
+		localFile.value = new File([pastedFile], formattedName, { type: pastedFile.type });
+		driveFile.value = null;
+	} else if (items.length > 1 && items[0].kind === 'file') {
+		os.alert({
+			type: 'error',
+			text: i18n.ts.onlyOneFileCanBeAttached,
+		});
 	}
 }
 
 function onDragover(ev: DragEvent) {
-	if (!ev.dataTransfer) return;
+	if (readonlyReason.value != null || !ev.dataTransfer || ev.dataTransfer.items.length === 0) return;
 
 	const isFile = ev.dataTransfer.items[0].kind === 'file';
 	if (isFile || checkDragDataType(ev, ['driveFiles'])) {
@@ -126,12 +189,12 @@ function onDragover(ev: DragEvent) {
 }
 
 function onDrop(ev: DragEvent): void {
-	if (!ev.dataTransfer) return;
+	if (readonlyReason.value != null || !ev.dataTransfer) return;
 
-	// ファイルだったら
 	if (ev.dataTransfer.files.length === 1) {
 		ev.preventDefault();
-		os.launchUploader([Array.from(ev.dataTransfer.files)[0]], { multiple: false });
+		localFile.value = ev.dataTransfer.files[0];
+		driveFile.value = null;
 		return;
 	} else if (ev.dataTransfer.files.length > 1) {
 		ev.preventDefault();
@@ -142,122 +205,135 @@ function onDrop(ev: DragEvent): void {
 		return;
 	}
 
-	//#region ドライブのファイル
-	{
-		const droppedData = getDragData(ev, 'driveFiles');
-		if (droppedData != null) {
-			file.value = droppedData[0];
-			ev.preventDefault();
-		}
+	const droppedData = getDragData(ev, 'driveFiles');
+	if (droppedData != null && droppedData[0]) {
+		driveFile.value = droppedData[0];
+		localFile.value = null;
+		ev.preventDefault();
 	}
-	//#endregion
 }
 
 function onKeydown(ev: KeyboardEvent) {
+	if (readonlyReason.value != null) return;
 	if (ev.isComposing || ev.key === 'Process' || ev.keyCode === 229) return;
 	if (ev.key === 'Enter') {
 		if (prefer.s['chat.sendOnEnter']) {
 			if (!(ev.ctrlKey || ev.metaKey || ev.shiftKey)) {
-				send();
+				ev.preventDefault();
+				void send();
 			}
-		} else {
-			if ((ev.ctrlKey || ev.metaKey)) {
-				send();
-			}
+		} else if (ev.ctrlKey || ev.metaKey) {
+			ev.preventDefault();
+			void send();
 		}
 	}
 }
 
 function chooseFile(ev: PointerEvent) {
-	selectFile({
-		anchorElement: ev.currentTarget ?? ev.target,
-		multiple: false,
-		label: i18n.ts.selectFile,
-	}).then(selectedFile => {
-		file.value = selectedFile;
-	});
+	if (readonlyReason.value != null) return;
+	os.popupMenu([{
+		text: i18n.ts.upload,
+		icon: 'ti ti-upload',
+		action: () => {
+			fileEl.value?.click();
+		},
+	}, {
+		text: i18n.ts.fromDrive,
+		icon: 'ti ti-cloud',
+		action: () => {
+			selectFile({
+				anchorElement: ev.currentTarget ?? ev.target,
+				multiple: false,
+				label: i18n.ts.selectFile,
+			}).then(selectedFile => {
+				if (selectedFile) {
+					driveFile.value = selectedFile;
+					localFile.value = null;
+				}
+			});
+		},
+	}], ev.currentTarget ?? ev.target);
 }
 
 function onChangeFile() {
-	if (fileEl.value == null || fileEl.value.files == null) return;
-
+	if (readonlyReason.value != null || fileEl.value == null || fileEl.value.files == null) return;
 	if (fileEl.value.files[0]) {
-		os.launchUploader(Array.from(fileEl.value.files), { multiple: false }).then(driveFiles => {
-			file.value = driveFiles[0];
-		});
+		localFile.value = fileEl.value.files[0];
+		driveFile.value = null;
 	}
+	fileEl.value.value = '';
 }
 
-function send() {
-	if (!canSend.value) return;
+async function send() {
+	if (!canSend.value || sending.value || readonlyReason.value != null) return;
+
+	const target = props.user ? { userId: props.user.id } : props.room ? { roomId: props.room.id } : null;
+	if (!target) return;
 
 	sending.value = true;
-
-	if (props.user) {
-		misskeyApi('chat/messages/create-to-user', {
-			toUserId: props.user.id,
+	try {
+		await heartlinkRuntime.sendEncryptedMessage(target, {
 			text: text.value ? text.value : undefined,
-			fileId: file.value ? file.value.id : undefined,
-		}).then(message => {
-			clear();
-		}).catch(err => {
-			console.error(err);
-		}).then(() => {
-			sending.value = false;
+			localFile: localFile.value,
+			driveFileId: driveFile.value?.id ?? null,
 		});
-	} else if (props.room) {
-		misskeyApi('chat/messages/create-to-room', {
-			toRoomId: props.room.id,
-			text: text.value ? text.value : undefined,
-			fileId: file.value ? file.value.id : undefined,
-		}).then(message => {
-			clear();
-		}).catch(err => {
-			console.error(err);
-		}).then(() => {
-			sending.value = false;
-		});
+		clear();
+	} catch (err) {
+		const code = (err as { code?: string; message?: string })?.code ?? (err instanceof Error ? err.message : '');
+		if (code.includes('UPGRADE_REQUIRED')) {
+			serverReadonly.value = props.user ? 'peer_not_upgraded' : 'room_not_upgraded';
+		} else if (code.includes('REKEY_REQUIRED')) {
+			serverReadonly.value = 'rekey_pending';
+		} else {
+			os.alert({ type: 'error', text: code || i18n.ts.somethingHappened });
+		}
+	} finally {
+		sending.value = false;
 	}
 }
 
 function clear() {
 	text.value = '';
-	file.value = null;
+	localFile.value = null;
+	driveFile.value = null;
 	deleteDraft();
 }
 
 function saveDraft() {
-	const drafts = JSON.parse(miLocalStorage.getItem('chatMessageDrafts') || '{}');
-
-	drafts[getDraftKey()] = {
-		updatedAt: new Date(),
-		data: {
-			text: text.value,
-			file: file.value,
-		},
-	};
-
-	miLocalStorage.setItem('chatMessageDrafts', JSON.stringify(drafts));
+	if (heartlinkRuntime.state.status !== 'unlocked') return;
+	void heartlinkRuntime.call('saveDraft', [getDraftKey(), {
+		text: text.value,
+		fileId: driveFile.value?.id ?? null,
+	}]).catch(() => {});
 }
 
 function deleteDraft() {
-	const drafts = JSON.parse(miLocalStorage.getItem('chatMessageDrafts') || '{}');
+	if (heartlinkRuntime.state.status !== 'unlocked') return;
+	void heartlinkRuntime.call('clearDraft', [getDraftKey()]).catch(() => {});
+}
 
-	delete drafts[getDraftKey()];
+async function claimLegacy() {
+	const key = getDraftKey();
+	const drafts = heartlinkRuntime.inspectLegacyDrafts();
+	const entry = drafts[key] as { data?: { text?: string; file?: Misskey.entities.DriveFile | null } } | undefined;
+	if (entry?.data) {
+		text.value = entry.data.text ?? '';
+		driveFile.value = entry.data.file ?? null;
+	}
+	await heartlinkRuntime.claimLegacyDraft(key, key).catch(() => {});
+	legacyDraftAvailable.value = false;
+}
 
-	miLocalStorage.setItem('chatMessageDrafts', JSON.stringify(drafts));
+function clearLegacy() {
+	heartlinkRuntime.clearLegacyDraft(getDraftKey());
+	legacyDraftAvailable.value = false;
 }
 
 async function insertEmoji(ev: MouseEvent) {
+	if (readonlyReason.value != null) return;
 	textareaReadOnly.value = true;
 	const target = ev.currentTarget ?? ev.target;
 	if (target == null) return;
-
-	// emojiPickerはダイアログが閉じずにtextareaとやりとりするので、
-	// focustrapをかけているとinsertTextAtCursorが効かない
-	// そのため、投稿フォームのテキストに直接注入する
-	// See: https://github.com/misskey-dev/misskey/pull/14282
-	//      https://github.com/misskey-dev/misskey/issues/14274
 
 	let pos = textareaEl.value?.selectionStart ?? 0;
 	let posEnd = textareaEl.value?.selectionEnd ?? text.value.length;
@@ -272,29 +348,34 @@ async function insertEmoji(ev: MouseEvent) {
 		},
 		() => {
 			textareaReadOnly.value = false;
-			nextTick(() => focus());
+			nextTick(() => textareaEl.value?.focus());
 		},
 	);
 }
 
-onMounted(() => {
-	if (textareaEl.value != null) {
-		autocompleteInstance = new Autocomplete(textareaEl.value, text);
+onMounted(async () => {
+	heartlinkRuntime.addEventListener('change', syncRuntimeStatus);
+	await heartlinkRuntime.unlock($i.id).catch(() => {});
+	syncRuntimeStatus();
+
+	if (heartlinkRuntime.state.status === 'setup' || heartlinkRuntime.state.status === 'locked') {
+		hasCloudIdentity.value = await misskeyApi('heartlink/directory/get', { userId: $i.id }).then(() => true).catch(() => false);
 	}
 
-	// 書きかけの投稿を復元
-	const draft = JSON.parse(miLocalStorage.getItem('chatMessageDrafts') || '{}')[getDraftKey()];
-	if (draft) {
-		text.value = draft.data.text;
-		file.value = draft.data.file;
+	const key = getDraftKey();
+	const legacy = heartlinkRuntime.inspectLegacyDrafts();
+	legacyDraftAvailable.value = Object.hasOwn(legacy, key);
+
+	if (heartlinkRuntime.state.status === 'unlocked') {
+		const saved = await heartlinkRuntime.call('loadDraft', [key]).catch(() => null) as { text?: string } | null;
+		if (saved?.text) {
+			text.value = saved.text;
+		}
 	}
 });
 
 onBeforeUnmount(() => {
-	if (autocompleteInstance) {
-		autocompleteInstance.detach();
-		autocompleteInstance = null;
-	}
+	heartlinkRuntime.removeEventListener('change', syncRuntimeStatus);
 });
 </script>
 
@@ -334,8 +415,9 @@ onBeforeUnmount(() => {
 }
 
 .file {
-	padding: 8px;
+	padding: 8px 14px;
 	cursor: pointer;
+	font-size: 0.88em;
 }
 
 .buttons {
@@ -350,8 +432,37 @@ onBeforeUnmount(() => {
 		color: var(--MI_THEME-accent);
 	}
 }
+
 .send {
 	margin-left: auto;
 	color: var(--MI_THEME-accent);
+}
+
+.readonlyBanner {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 10px 14px;
+	background: var(--MI_THEME-accentedBg);
+	color: var(--MI_THEME-fg);
+	font-size: 0.86em;
+}
+
+.readonlyText {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.legacyDraftBar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 8px 14px;
+	font-size: 0.82em;
+	background: var(--MI_THEME-bg);
+	border-bottom: 1px solid var(--MI_THEME-divider);
 }
 </style>

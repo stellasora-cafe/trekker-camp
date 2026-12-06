@@ -1,0 +1,21 @@
+name = "heartlink-vault"
+main = "../../src/entries/cf-worker.ts"
+compatibility_date = "2026-11-01"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[[durable_objects.bindings]]
+name = "VAULT_USERS"
+class_name = "HeartlinkVaultUserDO"
+
+[[durable_objects.bindings]]
+name = "KT_WITNESS"
+class_name = "HeartlinkWitnessDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["HeartlinkVaultUserDO", "HeartlinkWitnessDO"]
+
+# Use wrangler secret put for VAULT_NODE_SEEDS and VAULT_WITNESS_SEEDS.
+# Split public JSON across VAULT_CONFIG, VAULT_CONFIG_1, ... in 4 KiB pieces.

@@ -1,0 +1,38 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+export type ApiTransport = <T>(endpoint: string, data: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
+
+export async function accountApi<T>(userId: string, endpoint: string, data: Record<string, unknown>, signal?: AbortSignal) {
+	if (endpoint.startsWith('heartlink/abuse-appeals/') && data.userId === userId && (endpoint.endsWith('/auth') || data.appealTicket)) {
+		const response = await window.fetch('/api/' + endpoint, { method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
+			headers: { 'Content-Type': 'application/json', 'X-Camp-Client': 'web-v1' }, body: JSON.stringify(data), signal });
+		const result = await response.json();
+		if (!response.ok) throw result.error;
+		return result as T;
+	}
+	const { misskeyApi } = await import('@/utility/misskey-api.js');
+	const { $i } = await import('@/i.js');
+	if (!$i || $i.id !== userId) throw new Error('ACCOUNT_LOCKED');
+	signal?.throwIfAborted();
+	return misskeyApi<T>(endpoint as Parameters<typeof misskeyApi>[0], data, $i.token, signal) as Promise<T>;
+}
+
+export const errorCodes = [
+	'UPGRADE_REQUIRED', 'STALE_EPOCH', 'REKEY_REQUIRED', 'PIN_LOCKED', 'PIN_UNAVAILABLE', 'IDENTITY_CHANGED',
+	'ACCOUNT_LOCKED', 'HEARTLINK_CONFLICT', 'HEARTLINK_ACCESS_DENIED', 'INVALID_HEARTLINK_REQUEST',
+	'VERIFICATION_FAILED', 'ABORTED', 'WORKER_FAILED', 'QUEUE_FULL', 'VAULT_UNCONFIGURED',
+	'PASSWORD_REQUIRED', 'STORAGE_UNAVAILABLE', 'NETWORK_ERROR', 'CAS_CONFLICT', 'DELEGATION_REVOKED',
+] as const;
+export type HeartlinkErrorCode = typeof errorCodes[number];
+
+export function errorCode(error: unknown, fallback: HeartlinkErrorCode): HeartlinkErrorCode {
+	if (error && typeof error === 'object') {
+		const { code, message, name } = error as { code?: unknown; message?: string; name?: string };
+		if (name === 'AbortError') return 'ABORTED';
+		return errorCodes.find(k => k === code || k === message) ?? fallback;
+	}
+	return fallback;
+}

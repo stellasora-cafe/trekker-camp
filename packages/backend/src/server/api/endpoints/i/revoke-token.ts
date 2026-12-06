@@ -7,6 +7,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import type { AccessTokensRepository } from '@/models/_.js';
 import type { MiAccessToken } from '@/models/AccessToken.js';
+import { HeartlinkAgentService } from '@/core/heartlink/HeartlinkAgentService.js';
+import { paramDef as revokeDelegation } from '../heartlink/agents/revoke.js';
+import { isAgent } from '@/core/heartlink/agent-access.js';
 import { DI } from '@/di-symbols.js';
 import { ApiError } from '../../error.js';
 
@@ -38,7 +41,8 @@ export const paramDef = {
 		{
 			type: 'object',
 			properties: {
-				tokenId: { type: 'string', format: 'misskey:id' },
+				tokenId: { type: 'string', pattern: '^[a-zA-Z0-9_-]+$' },
+				heartlinkRevocation: revokeDelegation,
 			},
 			required: ['tokenId'],
 		},
@@ -46,6 +50,7 @@ export const paramDef = {
 			type: 'object',
 			properties: {
 				token: { type: 'string', nullable: true },
+				heartlinkRevocation: revokeDelegation,
 			},
 			required: ['token'],
 		},
@@ -57,6 +62,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 	constructor(
 		@Inject(DI.accessTokensRepository)
 		private accessTokensRepository: AccessTokensRepository,
+		private agents: HeartlinkAgentService,
 	) {
 		super(meta, paramDef, async (ps, me, token) => {
 			if (me == null) {
@@ -78,7 +84,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				throw new ApiError(meta.errors.permissionDenied);
 			}
 
-			await this.accessTokensRepository.delete({ id: target.id });
+			if (isAgent(target)) await this.agents.revokeToken(target, ps.heartlinkRevocation);
+			else await this.accessTokensRepository.delete({ id: target.id });
 		});
 	}
 }

@@ -69,6 +69,16 @@ import type {
 	AdminGetTableStatsResponse,
 	AdminGetUserIpsRequest,
 	AdminGetUserIpsResponse,
+	AdminHeartlinkAbuseAppealsNotifyRespondentRequest,
+	AdminHeartlinkAbuseAppealsNotifyRespondentResponse,
+	AdminHeartlinkAbuseAppealsRequestSupplementRequest,
+	AdminHeartlinkAbuseAppealsRequestSupplementResponse,
+	AdminHeartlinkAbuseAppealsResolveRequest,
+	AdminHeartlinkAbuseAppealsResolveResponse,
+	AdminHeartlinkAbuseEvidenceListRequest,
+	AdminHeartlinkAbuseEvidenceListResponse,
+	AdminHeartlinkAbuseEvidenceShowRequest,
+	AdminHeartlinkAbuseEvidenceShowResponse,
 	AdminInviteCreateRequest,
 	AdminInviteCreateResponse,
 	AdminInviteListRequest,
@@ -240,7 +250,9 @@ import type {
 	ChatMessagesCreateToUserRequest,
 	ChatMessagesCreateToUserResponse,
 	ChatMessagesDeleteRequest,
+	ChatMessagesDeleteResponse,
 	ChatMessagesReactRequest,
+	ChatMessagesReactResponse,
 	ChatMessagesRoomTimelineRequest,
 	ChatMessagesRoomTimelineResponse,
 	ChatMessagesSearchRequest,
@@ -248,11 +260,13 @@ import type {
 	ChatMessagesShowRequest,
 	ChatMessagesShowResponse,
 	ChatMessagesUnreactRequest,
+	ChatMessagesUnreactResponse,
 	ChatMessagesUserTimelineRequest,
 	ChatMessagesUserTimelineResponse,
 	ChatRoomsCreateRequest,
 	ChatRoomsCreateResponse,
 	ChatRoomsDeleteRequest,
+	ChatRoomsDeleteResponse,
 	ChatRoomsInvitationsCreateRequest,
 	ChatRoomsInvitationsCreateResponse,
 	ChatRoomsInvitationsIgnoreRequest,
@@ -261,8 +275,10 @@ import type {
 	ChatRoomsInvitationsOutboxRequest,
 	ChatRoomsInvitationsOutboxResponse,
 	ChatRoomsJoinRequest,
+	ChatRoomsJoinResponse,
 	ChatRoomsJoiningRequest,
 	ChatRoomsJoiningResponse,
+	ChatRoomsKickRequest,
 	ChatRoomsLeaveRequest,
 	ChatRoomsMembersRequest,
 	ChatRoomsMembersResponse,
@@ -417,6 +433,69 @@ import type {
 	HashtagsTrendResponse,
 	HashtagsUsersRequest,
 	HashtagsUsersResponse,
+	HeartlinkAbuseAppealsAuthRequest,
+	HeartlinkAbuseAppealsAuthResponse,
+	HeartlinkAbuseAppealsEvidenceRequest,
+	HeartlinkAbuseAppealsEvidenceResponse,
+	HeartlinkAbuseAppealsListRequest,
+	HeartlinkAbuseAppealsListResponse,
+	HeartlinkAbuseAppealsShowRequest,
+	HeartlinkAbuseAppealsShowResponse,
+	HeartlinkAbuseAppealsSubmitRequest,
+	HeartlinkAbuseAppealsSubmitResponse,
+	HeartlinkAgentsChallengeRequest,
+	HeartlinkAgentsChallengeResponse,
+	HeartlinkAgentsIssueRequest,
+	HeartlinkAgentsIssueResponse,
+	HeartlinkAgentsListResponse,
+	HeartlinkAgentsRenewRequest,
+	HeartlinkAgentsRenewResponse,
+	HeartlinkAgentsRevokeRequest,
+	HeartlinkAgentsRevokeResponse,
+	HeartlinkAgentsTokenRefreshRequest,
+	HeartlinkAgentsTokenRefreshResponse,
+	HeartlinkDevicesListResponse,
+	HeartlinkDevicesRegisterRequest,
+	HeartlinkDevicesRegisterResponse,
+	HeartlinkDevicesRevokeRequest,
+	HeartlinkDevicesRevokeResponse,
+	HeartlinkDirectoryGetRequest,
+	HeartlinkDirectoryGetResponse,
+	HeartlinkEnvelopesGrantRequest,
+	HeartlinkEnvelopesGrantResponse,
+	HeartlinkEnvelopesListRequest,
+	HeartlinkEnvelopesListResponse,
+	HeartlinkEpochsCommitRequest,
+	HeartlinkEpochsCommitResponse,
+	HeartlinkEpochsGetRequest,
+	HeartlinkEpochsGetResponse,
+	HeartlinkFilesBeginRequest,
+	HeartlinkFilesBeginResponse,
+	HeartlinkFilesDownloadRequest,
+	HeartlinkFilesDownloadResponse,
+	HeartlinkFilesFinishRequest,
+	HeartlinkFilesFinishResponse,
+	HeartlinkFilesGetRequest,
+	HeartlinkFilesGetResponse,
+	HeartlinkFilesPutPartRequest,
+	HeartlinkIdentityRegisterRequest,
+	HeartlinkIdentityRegisterResponse,
+	HeartlinkIdentityRotateInboxRequest,
+	HeartlinkIdentityRotateInboxResponse,
+	HeartlinkKtProofRequest,
+	HeartlinkKtProofResponse,
+	HeartlinkRoomsInvitationsRevokeRequest,
+	HeartlinkRoomsJoinContextRequest,
+	HeartlinkRoomsJoinContextResponse,
+	HeartlinkRoomsReserveResponse,
+	HeartlinkSyncRequest,
+	HeartlinkSyncResponse,
+	HeartlinkVaultBlobsGetRequest,
+	HeartlinkVaultBlobsGetResponse,
+	HeartlinkVaultBlobsPutRequest,
+	HeartlinkVaultBlobsPutResponse,
+	HeartlinkVaultTicketRequest,
+	HeartlinkVaultTicketResponse,
 	IResponse,
 	I2faDoneRequest,
 	I2faDoneResponse,
@@ -678,6 +757,7 @@ import type {
 	UsersRelationRequest,
 	UsersRelationResponse,
 	UsersReportAbuseRequest,
+	UsersReportAbuseResponse,
 	UsersSearchRequest,
 	UsersSearchResponse,
 	UsersSearchByUsernameAndHostRequest,
@@ -741,6 +821,11 @@ export type Endpoints = {
 	'admin/get-index-stats': { req: EmptyRequest; res: AdminGetIndexStatsResponse };
 	'admin/get-table-stats': { req: EmptyRequest; res: AdminGetTableStatsResponse };
 	'admin/get-user-ips': { req: AdminGetUserIpsRequest; res: AdminGetUserIpsResponse };
+	'admin/heartlink/abuse-appeals/notify-respondent': { req: AdminHeartlinkAbuseAppealsNotifyRespondentRequest; res: AdminHeartlinkAbuseAppealsNotifyRespondentResponse };
+	'admin/heartlink/abuse-appeals/request-supplement': { req: AdminHeartlinkAbuseAppealsRequestSupplementRequest; res: AdminHeartlinkAbuseAppealsRequestSupplementResponse };
+	'admin/heartlink/abuse-appeals/resolve': { req: AdminHeartlinkAbuseAppealsResolveRequest; res: AdminHeartlinkAbuseAppealsResolveResponse };
+	'admin/heartlink/abuse-evidence/list': { req: AdminHeartlinkAbuseEvidenceListRequest; res: AdminHeartlinkAbuseEvidenceListResponse };
+	'admin/heartlink/abuse-evidence/show': { req: AdminHeartlinkAbuseEvidenceShowRequest; res: AdminHeartlinkAbuseEvidenceShowResponse };
 	'admin/invite/create': { req: AdminInviteCreateRequest; res: AdminInviteCreateResponse };
 	'admin/invite/list': { req: AdminInviteListRequest; res: AdminInviteListResponse };
 	'admin/meta': { req: EmptyRequest; res: AdminMetaResponse };
@@ -851,22 +936,23 @@ export type Endpoints = {
 	'chat/history': { req: ChatHistoryRequest; res: ChatHistoryResponse };
 	'chat/messages/create-to-room': { req: ChatMessagesCreateToRoomRequest; res: ChatMessagesCreateToRoomResponse };
 	'chat/messages/create-to-user': { req: ChatMessagesCreateToUserRequest; res: ChatMessagesCreateToUserResponse };
-	'chat/messages/delete': { req: ChatMessagesDeleteRequest; res: EmptyResponse };
-	'chat/messages/react': { req: ChatMessagesReactRequest; res: EmptyResponse };
+	'chat/messages/delete': { req: ChatMessagesDeleteRequest; res: ChatMessagesDeleteResponse };
+	'chat/messages/react': { req: ChatMessagesReactRequest; res: ChatMessagesReactResponse };
 	'chat/messages/room-timeline': { req: ChatMessagesRoomTimelineRequest; res: ChatMessagesRoomTimelineResponse };
 	'chat/messages/search': { req: ChatMessagesSearchRequest; res: ChatMessagesSearchResponse };
 	'chat/messages/show': { req: ChatMessagesShowRequest; res: ChatMessagesShowResponse };
-	'chat/messages/unreact': { req: ChatMessagesUnreactRequest; res: EmptyResponse };
+	'chat/messages/unreact': { req: ChatMessagesUnreactRequest; res: ChatMessagesUnreactResponse };
 	'chat/messages/user-timeline': { req: ChatMessagesUserTimelineRequest; res: ChatMessagesUserTimelineResponse };
 	'chat/read-all': { req: EmptyRequest; res: EmptyResponse };
 	'chat/rooms/create': { req: ChatRoomsCreateRequest; res: ChatRoomsCreateResponse };
-	'chat/rooms/delete': { req: ChatRoomsDeleteRequest; res: EmptyResponse };
+	'chat/rooms/delete': { req: ChatRoomsDeleteRequest; res: ChatRoomsDeleteResponse };
 	'chat/rooms/invitations/create': { req: ChatRoomsInvitationsCreateRequest; res: ChatRoomsInvitationsCreateResponse };
 	'chat/rooms/invitations/ignore': { req: ChatRoomsInvitationsIgnoreRequest; res: EmptyResponse };
 	'chat/rooms/invitations/inbox': { req: ChatRoomsInvitationsInboxRequest; res: ChatRoomsInvitationsInboxResponse };
 	'chat/rooms/invitations/outbox': { req: ChatRoomsInvitationsOutboxRequest; res: ChatRoomsInvitationsOutboxResponse };
-	'chat/rooms/join': { req: ChatRoomsJoinRequest; res: EmptyResponse };
+	'chat/rooms/join': { req: ChatRoomsJoinRequest; res: ChatRoomsJoinResponse };
 	'chat/rooms/joining': { req: ChatRoomsJoiningRequest; res: ChatRoomsJoiningResponse };
+	'chat/rooms/kick': { req: ChatRoomsKickRequest; res: EmptyResponse };
 	'chat/rooms/leave': { req: ChatRoomsLeaveRequest; res: EmptyResponse };
 	'chat/rooms/members': { req: ChatRoomsMembersRequest; res: ChatRoomsMembersResponse };
 	'chat/rooms/mute': { req: ChatRoomsMuteRequest; res: EmptyResponse };
@@ -961,6 +1047,40 @@ export type Endpoints = {
 	'hashtags/show': { req: HashtagsShowRequest; res: HashtagsShowResponse };
 	'hashtags/trend': { req: EmptyRequest; res: HashtagsTrendResponse };
 	'hashtags/users': { req: HashtagsUsersRequest; res: HashtagsUsersResponse };
+	'heartlink/abuse-appeals/auth': { req: HeartlinkAbuseAppealsAuthRequest; res: HeartlinkAbuseAppealsAuthResponse };
+	'heartlink/abuse-appeals/evidence': { req: HeartlinkAbuseAppealsEvidenceRequest; res: HeartlinkAbuseAppealsEvidenceResponse };
+	'heartlink/abuse-appeals/list': { req: HeartlinkAbuseAppealsListRequest; res: HeartlinkAbuseAppealsListResponse };
+	'heartlink/abuse-appeals/show': { req: HeartlinkAbuseAppealsShowRequest; res: HeartlinkAbuseAppealsShowResponse };
+	'heartlink/abuse-appeals/submit': { req: HeartlinkAbuseAppealsSubmitRequest; res: HeartlinkAbuseAppealsSubmitResponse };
+	'heartlink/agents/challenge': { req: HeartlinkAgentsChallengeRequest; res: HeartlinkAgentsChallengeResponse };
+	'heartlink/agents/issue': { req: HeartlinkAgentsIssueRequest; res: HeartlinkAgentsIssueResponse };
+	'heartlink/agents/list': { req: EmptyRequest; res: HeartlinkAgentsListResponse };
+	'heartlink/agents/renew': { req: HeartlinkAgentsRenewRequest; res: HeartlinkAgentsRenewResponse };
+	'heartlink/agents/revoke': { req: HeartlinkAgentsRevokeRequest; res: HeartlinkAgentsRevokeResponse };
+	'heartlink/agents/token-refresh': { req: HeartlinkAgentsTokenRefreshRequest; res: HeartlinkAgentsTokenRefreshResponse };
+	'heartlink/devices/list': { req: EmptyRequest; res: HeartlinkDevicesListResponse };
+	'heartlink/devices/register': { req: HeartlinkDevicesRegisterRequest; res: HeartlinkDevicesRegisterResponse };
+	'heartlink/devices/revoke': { req: HeartlinkDevicesRevokeRequest; res: HeartlinkDevicesRevokeResponse };
+	'heartlink/directory/get': { req: HeartlinkDirectoryGetRequest; res: HeartlinkDirectoryGetResponse };
+	'heartlink/envelopes/grant': { req: HeartlinkEnvelopesGrantRequest; res: HeartlinkEnvelopesGrantResponse };
+	'heartlink/envelopes/list': { req: HeartlinkEnvelopesListRequest; res: HeartlinkEnvelopesListResponse };
+	'heartlink/epochs/commit': { req: HeartlinkEpochsCommitRequest; res: HeartlinkEpochsCommitResponse };
+	'heartlink/epochs/get': { req: HeartlinkEpochsGetRequest; res: HeartlinkEpochsGetResponse };
+	'heartlink/files/begin': { req: HeartlinkFilesBeginRequest; res: HeartlinkFilesBeginResponse };
+	'heartlink/files/download': { req: HeartlinkFilesDownloadRequest; res: HeartlinkFilesDownloadResponse };
+	'heartlink/files/finish': { req: HeartlinkFilesFinishRequest; res: HeartlinkFilesFinishResponse };
+	'heartlink/files/get': { req: HeartlinkFilesGetRequest; res: HeartlinkFilesGetResponse };
+	'heartlink/files/put-part': { req: HeartlinkFilesPutPartRequest; res: EmptyResponse };
+	'heartlink/identity/register': { req: HeartlinkIdentityRegisterRequest; res: HeartlinkIdentityRegisterResponse };
+	'heartlink/identity/rotate-inbox': { req: HeartlinkIdentityRotateInboxRequest; res: HeartlinkIdentityRotateInboxResponse };
+	'heartlink/kt/proof': { req: HeartlinkKtProofRequest; res: HeartlinkKtProofResponse };
+	'heartlink/rooms/invitations/revoke': { req: HeartlinkRoomsInvitationsRevokeRequest; res: EmptyResponse };
+	'heartlink/rooms/join-context': { req: HeartlinkRoomsJoinContextRequest; res: HeartlinkRoomsJoinContextResponse };
+	'heartlink/rooms/reserve': { req: EmptyRequest; res: HeartlinkRoomsReserveResponse };
+	'heartlink/sync': { req: HeartlinkSyncRequest; res: HeartlinkSyncResponse };
+	'heartlink/vault/blobs/get': { req: HeartlinkVaultBlobsGetRequest; res: HeartlinkVaultBlobsGetResponse };
+	'heartlink/vault/blobs/put': { req: HeartlinkVaultBlobsPutRequest; res: HeartlinkVaultBlobsPutResponse };
+	'heartlink/vault/ticket': { req: HeartlinkVaultTicketRequest; res: HeartlinkVaultTicketResponse };
 	'i': { req: EmptyRequest; res: IResponse };
 	'i/2fa/done': { req: I2faDoneRequest; res: I2faDoneResponse };
 	'i/2fa/key-done': { req: I2faKeyDoneRequest; res: I2faKeyDoneResponse };
@@ -1137,7 +1257,7 @@ export type Endpoints = {
 	'users/reactions': { req: UsersReactionsRequest; res: UsersReactionsResponse };
 	'users/recommendation': { req: UsersRecommendationRequest; res: UsersRecommendationResponse };
 	'users/relation': { req: UsersRelationRequest; res: UsersRelationResponse };
-	'users/report-abuse': { req: UsersReportAbuseRequest; res: EmptyResponse };
+	'users/report-abuse': { req: UsersReportAbuseRequest; res: UsersReportAbuseResponse };
 	'users/search': { req: UsersSearchRequest; res: UsersSearchResponse };
 	'users/search-by-username-and-host': { req: UsersSearchByUsernameAndHostRequest; res: UsersSearchByUsernameAndHostResponse };
 	'users/show': { req: UsersShowRequest; res: UsersShowResponse };

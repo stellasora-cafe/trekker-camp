@@ -1,0 +1,32 @@
+{
+	"name": "@trekker-camp/heartlink-crypto",
+	"version": "0.1.0",
+	"private": true,
+	"license": "AGPL-3.0-only",
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./built/index.d.ts",
+			"import": "./built/index.js"
+		}
+	},
+	"files": [
+		"built"
+	],
+	"scripts": {
+		"build": "tsc -p tsconfig.json",
+		"typecheck": "tsc --noEmit",
+		"eslint": "eslint --quiet src test eslint.config.js",
+		"lint": "pnpm typecheck && pnpm eslint",
+		"test": "pnpm build && node --test test/*.test.mjs"
+	},
+	"devDependencies": {
+		"cbor2": "2.4.1",
+		"libsodium-wrappers-sumo": "0.8.4"
+	},
+	"dependencies": {
+		"@noble/curves": "2.4.0",
+		"@noble/hashes": "2.4.0",
+		"@noble/post-quantum": "0.7.1"
+	}
+}

@@ -1,0 +1,13 @@
+{
+	"extends": "../heartlink-crypto/tsconfig.json",
+	"compilerOptions": {
+		"types": [
+			"node"
+		],
+		"rootDir": "src",
+		"outDir": "built"
+	},
+	"include": [
+		"src/**/*.ts"
+	]
+}

@@ -45,10 +45,10 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private chatEntityService: ChatEntityService,
 		private chatService: ChatService,
 	) {
-		super(meta, paramDef, async (ps, me) => {
+		super(meta, paramDef, async (ps, me, token) => {
 			await this.chatService.checkChatAvailability(me.id, 'read');
 
-			const history = ps.room ? await this.chatService.roomHistory(me.id, ps.limit) : await this.chatService.userHistory(me.id, ps.limit);
+			const history = ps.room ? await this.chatService.roomHistory(me.id, ps.limit, Boolean(token)) : await this.chatService.userHistory(me.id, ps.limit, Boolean(token));
 
 			const packedMessages = await this.chatEntityService.packMessagesDetailed(history, me);
 

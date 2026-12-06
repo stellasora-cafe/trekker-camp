@@ -6,6 +6,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import type { AbuseUserReportsRepository } from '@/models/_.js';
+import { HeartlinkAbuseCase, HeartlinkAbuseAppeal } from '@/models/_.js';
+import { In } from 'typeorm';
 import { QueryService } from '@/core/QueryService.js';
 import { DI } from '@/di-symbols.js';
 import { AbuseUserReportEntityService } from '@/core/entities/AbuseUserReportEntityService.js';
@@ -24,6 +26,7 @@ export const meta = {
 			type: 'object',
 			optional: false, nullable: false,
 			properties: {
+				heartlink: { type: 'object', optional: true, properties: { reportId: { type: 'string' }, appealId: { type: 'string' }, state: { type: 'string' }, version: { type: 'integer' } } },
 				id: {
 					type: 'string',
 					nullable: false, optional: false,
@@ -101,6 +104,7 @@ export const paramDef = {
 		sinceDate: { type: 'integer' },
 		untilDate: { type: 'integer' },
 		state: { type: 'string', nullable: true, default: null },
+		heartlinkOnly: { type: 'boolean', default: false },
 		reporterOrigin: { type: 'string', enum: ['combined', 'local', 'remote'], default: 'combined' },
 		targetUserOrigin: { type: 'string', enum: ['combined', 'local', 'remote'], default: 'combined' },
 	},
@@ -119,6 +123,9 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		super(meta, paramDef, async (ps, me) => {
 			const query = this.queryService.makePaginationQuery(this.abuseUserReportsRepository.createQueryBuilder('report'), ps.sinceId, ps.untilId, ps.sinceDate, ps.untilDate);
 
+			const bound = query.subQuery().select('1').from(HeartlinkAbuseCase, 'c').where('c.compatibilityId = report.id').getQuery();
+			query.andWhere('(NOT EXISTS ' + bound + ' OR report.assigneeId = :viewer)', { viewer: me.id });
+			if (ps.heartlinkOnly) query.andWhere('EXISTS ' + bound);
 			switch (ps.state) {
 				case 'resolved': query.andWhere('report.resolved = TRUE'); break;
 				case 'unresolved': query.andWhere('report.resolved = FALSE'); break;
@@ -136,7 +143,11 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 
 			const reports = await query.limit(ps.limit).getMany();
 
-			return await this.abuseUserReportEntityService.packMany(reports);
+			const appeals = await this.abuseUserReportsRepository.manager.findBy(HeartlinkAbuseAppeal, { reportId: In(reports.map(r => r.id)) });
+			return (await this.abuseUserReportEntityService.packMany(reports)).map(row => {
+				const a = appeals.find(v => v.reportId === row.id);
+				return a ? { ...row, heartlink: { reportId: a.reportId, appealId: a.appealId, state: a.state, version: a.version } } : row;
+			});
 		});
 	}
 }

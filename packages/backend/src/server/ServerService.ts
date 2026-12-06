@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { registerHeartlinkVaultProxy } from './heartlink-vault-proxy.js';
 import cluster from 'node:cluster';
 import * as fs from 'node:fs';
 import { resolve } from 'node:path';
@@ -153,6 +154,7 @@ export class ServerService implements OnApplicationShutdown {
 			});
 		}
 
+		fastify.register(registerHeartlinkVaultProxy);
 		fastify.register(this.apiServerService.createServer, { prefix: '/api' });
 		fastify.register(this.openApiServerService.createServer);
 		fastify.register(this.fileServerService.createServer);

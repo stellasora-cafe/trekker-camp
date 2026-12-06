@@ -6,6 +6,7 @@
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import { In } from 'typeorm';
 import { DI } from '@/di-symbols.js';
+import { HeartlinkBlob } from '@/models/HeartlinkBlob.js';
 import type { DriveFilesRepository, MiMeta } from '@/models/_.js';
 import type { Config } from '@/config.js';
 import type { Packed } from '@/misc/json-schema.js';
@@ -148,7 +149,9 @@ export class DriveFileEntityService {
 			.select('SUM(file.size)', 'sum')
 			.getRawOne();
 
-		return parseInt(sum, 10) || 0;
+		const blobs = await this.driveFilesRepository.manager.createQueryBuilder(HeartlinkBlob, 'blob')
+			.select('COALESCE(SUM(blob.cipherBytes), 0)', 'bytes').where('blob.uploaderId = :id', { id }).getRawOne<{ bytes: string }>();
+		return (parseInt(sum, 10) || 0) + Number(blobs!.bytes);
 	}
 
 	@bindThis

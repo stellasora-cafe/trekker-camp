@@ -45,6 +45,9 @@ jobs:
       run: cp .github/misskey/test.yml .config
     - name: Build
       run: pnpm build
+    - name: Playwright install
+      working-directory: packages/frontend
+      run: pnpm exec playwright install --with-deps chromium
     - name: Test
       run: pnpm --filter frontend test-and-coverage
     - name: Upload Coverage

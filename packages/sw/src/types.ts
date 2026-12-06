@@ -35,7 +35,7 @@ export type PushNotificationData<K extends keyof PushNotificationDataSourceMap> 
 
 export type PushNotificationDataMap = {
 	[K in keyof PushNotificationDataSourceMap]: PushNotificationData<K>;
-};
+} & { heartlinkWake: { type: 'heartlinkWake'; body: { v: 1; wakeId: string; route: '/chat' } } };
 
 export type BadgeNames =
 	| 'null'

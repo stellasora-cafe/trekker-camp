@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
 import push from 'web-push';
 import * as Redis from 'ioredis';
@@ -23,6 +24,7 @@ type PushNotificationsTypes = {
 		note: Packed<'Note'>;
 	};
 	'readAllNotifications': undefined;
+	heartlinkWake: undefined;
 	newChatMessage: Packed<'ChatMessage'>;
 };
 
@@ -45,6 +47,14 @@ function truncateBody<T extends keyof PushNotificationsTypes>(type: T, body: Pus
 			},
 		} : {}),
 	};
+}
+
+export function createPushPayload<T extends keyof PushNotificationsTypes>(userId: string, type: T, body: PushNotificationsTypes[T]) {
+	const roomInvite = type === 'notification' && body && 'invitation' in body && body.invitation?.room.protocolVersion === 1;
+	if (roomInvite || type === 'heartlinkWake' || (type === 'newChatMessage' && body && 'encryptionVersion' in body && body.encryptionVersion === 1)) {
+		return { type: 'heartlinkWake', body: { v: 1, wakeId: randomUUID(), route: '/chat' } };
+	}
+	return { type, body: (type === 'notification' || type === 'unreadAntennaNote') ? truncateBody(type, body) : body, userId, dateTime: Date.now() };
 }
 
 @Injectable()
@@ -116,12 +126,7 @@ export class PushNotificationService implements OnApplicationShutdown {
 				},
 			};
 
-			push.sendNotification(pushSubscription, JSON.stringify({
-				type,
-				body: (type === 'notification' || type === 'unreadAntennaNote') ? truncateBody(type, body) : body,
-				userId,
-				dateTime: Date.now(),
-			}), {
+			push.sendNotification(pushSubscription, JSON.stringify(createPushPayload(userId, type, body)), {
 				agent: this.httpRequestService.getAgentForHttps(new URL(subscription.endpoint)),
 			}).catch((err: any) => {
 				//swLogger.info(err.statusCode);

@@ -8,6 +8,7 @@
 	},
 	"scripts": {
 		"start": "node ./built/entry.js",
+		"heartlink:moderation": "node --import reflect-metadata ./built/entry.js heartlink-moderation",
 		"start:inspect": "node --inspect ./built/entry.js",
 		"start:test": "cross-env NODE_ENV=test node ./built/entry.js",
 		"migrate": "pnpm typeorm migration:run -d ormconfig.js",
@@ -70,6 +71,8 @@
 		"@sentry/profiling-node": "11.10.0",
 		"@simplewebauthn/server": "14.0.3",
 		"@smithy/node-http-handler": "4.14.1",
+		"@trekker-camp/heartlink-crypto": "workspace:*",
+		"@trekker-camp/heartlink-vault": "workspace:*",
 		"@zip.js/zip.js": "2.24.0",
 		"accepts": "1.3.8",
 		"ajv": "8.20.0",
