@@ -6,9 +6,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { build } from 'esbuild';
-import { createVaultClientHello, hybridSign } from '@trekker-camp/heartlink-crypto';
+import { createVaultClientHello, encodeCbor, generateHybridSignKeyPair, hybridSign, randomBytes, sameCbor, toBase64Url } from '@trekker-camp/heartlink-crypto';
 import { setup, PgPool } from './fixtures.mjs';
 import { createVaultBlindProxyHandler, prefix, newTicketClaims, signVaultTicket, verifyVaultTicket, PostgresStore } from '../built/index.js';
+import { readConfig } from '../built/entries/config.js';
 
 for (const entry of ['cf-worker', 'vercel-handler']) {
 	test(entry + ' bundles for web runtimes without Node builtins or external imports', async () => {
@@ -103,4 +104,51 @@ test('Postgres expiry cleanup stays under the account lock and consumption check
 	const consume = () => store.withUserTransaction('a', tx => verifyVaultTicket(signed, live, f.site.publicKey, tx));
 	const results = await Promise.allSettled([consume(), consume()]);
 	assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+});
+
+test('readConfig resolves dynamic directory-signed authorized keys and rejects tampered or expired responses', async () => {
+	const pack = value => toBase64Url(encodeCbor(value));
+	const makeSeeds = () => {
+		const pair = [randomBytes(32), randomBytes(32)];
+		return { seeds: pack(pair), kp: generateHybridSignKeyPair(...pair) };
+	};
+	const origin = 'https://camp.test';
+	const ticket = makeSeeds();
+	const dir = makeSeeds();
+	const vps = makeSeeds();
+	const cf = makeSeeds();
+	const vercel = makeSeeds();
+	const userKey = makeSeeds().kp.publicKey;
+	const env = {
+		VAULT_NODE_SEEDS: vps.seeds,
+		VAULT_CONFIG: JSON.stringify({
+			origin,
+			directoryOrigin: 'http://web.internal:3000',
+			providerId: 'camp-v1',
+			profileId: 'heartlink-2of3-v1',
+			ticketKey: pack(ticket.kp.publicKey),
+			directoryKey: pack(dir.kp.publicKey),
+			nodeKeys: { vps: pack(vps.kp.publicKey), cf: pack(cf.kp.publicKey), vercel: pack(vercel.kp.publicKey) },
+			authorizedKeys: {},
+		}),
+	};
+	const now = Date.now();
+	const validBody = ['user-1', 'management', 'user-1', userKey, now, now + 60000];
+	const validSig = hybridSign(origin, 'vault-authorized-key', validBody, dir.kp.secretKey);
+	const { vault } = readConfig(env, 'vps', async input => {
+		assert.equal(String(input), 'http://web.internal:3000/heartlink-vault/v1/directory-key/user-1/management/user-1');
+		return new Response(encodeCbor([validBody, validSig]), { status: 200, headers: { 'content-type': 'application/cbor' } });
+	});
+	const resolved = await vault.authorizedKey('user-1', 'management', 'user-1');
+	assert.ok(resolved && sameCbor(resolved, userKey));
+
+	const expiredBody = ['user-1', 'management', 'user-1', userKey, now - 70000, now - 1000];
+	const expiredSig = hybridSign(origin, 'vault-authorized-key', expiredBody, dir.kp.secretKey);
+	const { vault: expiredVault } = readConfig(env, 'vps', async () => new Response(encodeCbor([expiredBody, expiredSig]), { status: 200 }));
+	assert.equal(await expiredVault.authorizedKey('user-1', 'management', 'user-1'), null);
+
+	const badSig = structuredClone(validSig);
+	badSig[0][0] ^= 1;
+	const { vault: tamperedVault } = readConfig(env, 'vps', async () => new Response(encodeCbor([validBody, badSig]), { status: 200 }));
+	assert.equal(await tamperedVault.authorizedKey('user-1', 'management', 'user-1'), null);
 });
