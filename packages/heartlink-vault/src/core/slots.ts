@@ -61,7 +61,7 @@ function verifyRejoin(cfg: NodeConfig, user: string, expected: number, binding: 
 		const [origin, owner, node, gen, slot, root, points, issued, expires, opNonce] = body;
 		requireValid(origin === cfg.origin && owner === user && node === peers[i] && gen === expected);
 		if (body.length === 10) requireValid(opNonce === binding[1]);
-		requireValid(integer(issued) <= now && integer(expires) > now && Number(expires) - Number(issued) <= 60000);
+		requireValid(integer(issued) <= now + 10000 && integer(expires) > now && Number(expires) - Number(issued) <= 60000);
 		requireValid(hybridVerify(cfg.origin, 'vault-slot-attestation', body, pair(signature), cfg.nodeKeys[peers[i]]));
 		return [binary(slot, 48), binary(root, 48), binary(points, 48)];
 	});
