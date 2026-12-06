@@ -4,10 +4,12 @@
  */
 
 import { Injectable } from '@nestjs/common';
+import { toBase64Url } from '@trekker-camp/heartlink-crypto';
 import { Endpoint } from '@/server/api/endpoint-base.js';
+import { HeartlinkIdentityService } from '@/core/heartlink/HeartlinkIdentityService.js';
 import { HeartlinkVaultService } from '@/core/heartlink/HeartlinkVaultService.js';
 import { blobResponse } from '@/core/heartlink/api-schemas.js';
-import { errors } from '@/core/heartlink/protocol.js';
+import { check, errors, zeroHash } from '@/core/heartlink/protocol.js';
 
 export const meta = {
 	tags: ['chat'], requireCredential: true, secure: true, kind: 'write:chat',
@@ -28,14 +30,22 @@ export const paramDef = {
 		blob: { type: 'string', pattern: '^[A-Za-z0-9_-]+$', maxLength: 900000 },
 		signature: { type: 'string', minLength: 1, maxLength: 65536 },
 		opId: { type: 'string', minLength: 1, maxLength: 128 },
+		password: { type: 'string', minLength: 1, maxLength: 1024 },
+		token: { type: 'string', minLength: 1, maxLength: 256 },
 	},
 	required: ['kind', 'objectId', 'expectedHead', 'deviceId', 'providerId', 'keyGen', 'blob', 'signature', 'opId'],
 } as const;
 
 @Injectable()
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
-	constructor(vault: HeartlinkVaultService) {
+	constructor(vault: HeartlinkVaultService, identity: HeartlinkIdentityService) {
 		super(meta, paramDef, async (ps, me) => {
+			if (ps.kind === 'pin-slot' && ps.expectedHead !== toBase64Url(zeroHash)) {
+				check(ps.password !== undefined, 'denied');
+				await identity.reauthenticate(me.id, ps.password, ps.token);
+			} else if (ps.password !== undefined) {
+				await identity.reauthenticate(me.id, ps.password, ps.token);
+			}
 			return vault.put(me.id, ps);
 		});
 	}

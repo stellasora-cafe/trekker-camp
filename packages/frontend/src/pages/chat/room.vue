@@ -226,6 +226,23 @@ function ingestMessages(list: (Misskey.entities.ChatMessageLite | Misskey.entiti
 	return out;
 }
 
+async function isImageBlobUrl(url: string): Promise<boolean> {
+	try {
+		const res = await window.fetch(url);
+		// Slice only the first 16 bytes from the Blob so large video/archive attachments are never copied into RAM.
+		const head = (await res.blob()).slice(0, 16);
+		const buf = new Uint8Array(await head.arrayBuffer());
+		if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a) return true; // PNG
+		if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true; // JPEG
+		if (buf.length >= 6 && buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38 && (buf[4] === 0x37 || buf[4] === 0x39) && buf[5] === 0x61) return true; // GIF
+		if (buf.length >= 12 && buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 && buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50) return true; // WebP
+		if (buf.length >= 12 && buf[4] === 0x66 && buf[5] === 0x74 && buf[6] === 0x79 && buf[7] === 0x70 && buf[8] === 0x61 && buf[9] === 0x76 && buf[10] === 0x69 && (buf[11] === 0x66 || buf[11] === 0x73)) return true; // AVIF
+		return false;
+	} catch {
+		return false;
+	}
+}
+
 async function decryptMessageIntoState(raw: RawMessage) {
 	if (heartlinkRuntime.state.status !== 'unlocked') {
 		await heartlinkRuntime.unlock($i.id).catch(() => {});
@@ -253,7 +270,7 @@ async function decryptMessageIntoState(raw: RawMessage) {
 				try {
 					const blobUrl = await heartlinkRuntime.attachmentUrl(raw.convId!, stream);
 					const fileName = stream.name || `${i18n.ts.file}-${i + 1}`;
-					const isImage = hasThumbnail || stream.manifest[1] === 'thumbnail' || /\.(png|jpe?g|gif|webp|avif)$/i.test(fileName);
+					const isImage = hasThumbnail || stream.manifest[1] === 'thumbnail' || await isImageBlobUrl(blobUrl);
 					return {
 						url: blobUrl,
 						kind: stream.manifest[1] as 'original' | 'thumbnail',

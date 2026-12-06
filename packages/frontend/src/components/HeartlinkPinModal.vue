@@ -33,15 +33,24 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<MkInput
 					v-model="pin"
 					type="password"
-					inputmode="numeric"
+					:inputmode="useRecoveryCode ? 'text' : 'numeric'"
 					autocomplete="one-time-code"
-					:maxlength="6"
+					:maxlength="useRecoveryCode ? 64 : 6"
 					:disabled="submitting"
-					:placeholder="i18n.ts._heartlink.pinPlaceholder"
+					:placeholder="useRecoveryCode ? i18n.ts._heartlink.recoveryCodePlaceholder : i18n.ts._heartlink.pinPlaceholder"
 					@enter="onPrimaryEnter"
 				>
 					<template #prefix><i class="ti ti-key"></i></template>
 				</MkInput>
+
+				<MkButton
+					v-if="props.mode === 'unlock'"
+					small
+					:disabled="submitting"
+					@click="toggleRecoveryCode"
+				>
+					{{ useRecoveryCode ? i18n.ts._heartlink.usePinCode : i18n.ts._heartlink.useRecoveryCode }}
+				</MkButton>
 
 				<MkInput
 					v-if="requiresConfirm"
@@ -96,7 +105,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, useTemplateRef } from 'vue';
+import { computed, onBeforeUnmount, ref, useTemplateRef } from 'vue';
 import MkModal from '@/components/MkModal.vue';
 import MkInput from '@/components/MkInput.vue';
 import MkButton from '@/components/MkButton.vue';
@@ -125,11 +134,12 @@ const confirmPin = ref('');
 const password = ref('');
 const totpToken = ref('');
 const submitting = ref(false);
+const useRecoveryCode = ref(false);
 const errorMessage = ref<string | null>(null);
 const recoveryCode = ref<string | null>(null);
 
 const requiresConfirm = computed(() => props.mode === 'setup' || props.mode === 'rotate');
-const requiresPassword = computed(() => props.mode === 'setup');
+const requiresPassword = computed(() => props.mode === 'setup' || props.mode === 'rotate');
 
 const titleText = computed(() => {
 	if (props.mode === 'setup') return i18n.ts._heartlink.pinSetupTitle;
@@ -150,18 +160,37 @@ const submitText = computed(() => {
 	return i18n.ts._heartlink.pinSubmitUnlock;
 });
 
-const pinValid = computed(() => /^\d{6}$/.test(pin.value));
+const pinValid = computed(() => {
+	if (props.mode === 'unlock' && useRecoveryCode.value) return /^[A-Za-z0-9_-]{43}$/.test(pin.value.trim());
+	return /^\d{6}$/.test(pin.value);
+});
 const canSubmit = computed(() => {
 	if (submitting.value || !pinValid.value) return false;
 	if (requiresPassword.value && password.value.length === 0) return false;
+	if (requiresPassword.value && $i.twoFactorEnabled && totpToken.value.trim().length === 0) return false;
 	if (requiresConfirm.value && pin.value !== confirmPin.value) return false;
 	return true;
 });
+
+function toggleRecoveryCode() {
+	useRecoveryCode.value = !useRecoveryCode.value;
+	pin.value = '';
+	errorMessage.value = null;
+}
 
 function mapErrorCode(err: unknown): string {
 	const msg = err instanceof Error ? err.message : String(err);
 	if (msg.includes('PIN_LOCKED')) return i18n.ts._heartlink.pinLocked;
 	if (msg.includes('PIN_UNAVAILABLE') || msg.includes('VAULT_UNCONFIGURED')) return i18n.ts._heartlink.pinUnavailable;
+	if (msg.includes('STORAGE_UNAVAILABLE')) return i18n.ts._heartlink.pinStorageUnavailable;
+	if (msg.includes('NETWORK_ERROR')) return i18n.ts._heartlink.pinNetworkError;
+	if (msg.includes('PASSWORD_REQUIRED') || msg.includes('INCORRECT_PASSWORD') || msg.includes('HEARTLINK_ACCESS_DENIED')) {
+		return i18n.ts._heartlink.pinAuthFailed;
+	}
+	const remainingMatch = /PIN_WRONG:(\d+)/.exec(msg);
+	if (remainingMatch) {
+		return i18n.tsx._heartlink.pinWrongRemaining({ remaining: remainingMatch[1] });
+	}
 	return i18n.ts._heartlink.pinWrong;
 }
 
@@ -175,10 +204,23 @@ function copyRecoveryCode() {
 	os.success();
 }
 
+function clearSecrets(includeRecoveryCode = true) {
+	pin.value = '';
+	confirmPin.value = '';
+	password.value = '';
+	totpToken.value = '';
+	if (includeRecoveryCode) recoveryCode.value = null;
+}
+
 function finishWithRecoveryCode() {
+	clearSecrets(true);
 	emit('done');
 	modal.value?.close();
 }
+
+onBeforeUnmount(() => {
+	clearSecrets(true);
+});
 
 async function submit() {
 	errorMessage.value = null;
@@ -203,23 +245,28 @@ async function submit() {
 				token,
 			});
 			if (res.recoveryCode) {
+				clearSecrets(false);
 				recoveryCode.value = res.recoveryCode;
 				return;
 			}
 		} else if (props.mode === 'rotate') {
 			const res = await heartlinkRuntime.rotatePinWithCurrentDevice({
 				pin: pin.value,
+				password: password.value,
+				token,
 			});
 			if (res.recoveryCode) {
+				clearSecrets(false);
 				recoveryCode.value = res.recoveryCode;
 				return;
 			}
 		} else {
 			await heartlinkRuntime.recoverDeviceWithPin({
-				pin: pin.value,
+				pin: useRecoveryCode.value ? pin.value.trim() : pin.value,
 			});
 		}
 
+		clearSecrets(true);
 		emit('done');
 		modal.value?.close();
 	} catch (err) {

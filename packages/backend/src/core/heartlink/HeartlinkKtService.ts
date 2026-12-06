@@ -99,7 +99,7 @@ export class HeartlinkKtService {
 	private async witness(signedHead: string) {
 		const nodes = ['cf', 'vercel'] as const;
 		if (!process.env.HEARTLINK_WITNESS_SET_ID && nodes.every(n => !process.env['HEARTLINK_WITNESS_' + n.toUpperCase() + '_KEY'])) {
-			check(process.env.HEARTLINK_WITNESS_MODE === 'tofu' || process.env.NODE_ENV === 'test' && process.env.HEARTLINK_WITNESS_MODE !== 'public', 'witness');
+			check(process.env.NODE_ENV !== 'production' && (process.env.HEARTLINK_WITNESS_MODE === 'tofu' || process.env.NODE_ENV === 'test' && process.env.HEARTLINK_WITNESS_MODE !== 'public'), 'witness');
 			return { trustMode: 'tofu' as const, witnesses: [] as string[] };
 		}
 		const [target] = tuple(unpack(signedHead), 2);
@@ -119,12 +119,16 @@ export class HeartlinkKtService {
 				const stored = await this.db.manager.findOneBy(HeartlinkKtHead, { logId, treeSize: String(oldSize) });
 				check(stored && sameCbor(tuple(unpack(stored.signedHead), 2)[0], body) && oldSize <= size, 'witness');
 			}
+			const catchupDeadline = Date.now() + 15000;
+			check(size - oldSize <= 64, 'witness');
 			while (oldSize < size) {
+				const remainingMs = catchupDeadline - Date.now();
+				check(remainingMs > 0, 'witness');
 				const next = oldSize + 1;
 				const head = await this.db.manager.findOneByOrFail(HeartlinkKtHead, { logId, treeSize: String(next) });
 				const leaf = await this.db.manager.findOneByOrFail(HeartlinkKtLog, { leafIndex: String(oldSize) });
 				const proof = await consistencyPath(this.db.manager, 0, next, oldSize);
-				const sent = await fetch(new URL('submit-sth', url), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
+				const sent = await fetch(new URL('submit-sth', url), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(Math.min(5000, remainingMs)),
 					headers: { 'Content-Type': 'application/cbor' }, body: Buffer.from(encodeCbor([unpack(head.signedHead), proof, [unpack(leaf.event)]])) });
 				check(sent.ok, 'witness');
 				result = await readBody(sent);
@@ -134,7 +138,7 @@ export class HeartlinkKtService {
 			const [body, sig] = tuple(fresh, 2);
 			const [set, witness, seq, issued, hash] = tuple(body, 5);
 			check(sameCbor(tuple(sth, 2)[0], target) && sameCbor(hash, hashStructure(target)) && set === process.env.HEARTLINK_WITNESS_SET_ID &&
-				witness === node && integer(seq) > 0 && integer(issued) >= Date.now() - 900000 && integer(issued) <= Date.now() + 60000 &&
+				witness === node && integer(seq) > 0 && integer(issued) >= Date.now() - 360000 && integer(issued) <= Date.now() + 60000 &&
 				hybridVerify(this.keys.origin, 'kt-fresh', body, pair(sig), pair(unpack(key))), 'witness');
 			return pack(fresh);
 		}));

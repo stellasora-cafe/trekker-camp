@@ -23,10 +23,16 @@ export async function open(secret: Uint8Array, origin: string, ctx: Cbor, sealed
 		bytes(expected, 32);
 		bytes(ciphertext);
 		const { commitment, key, params } = deriveSealParameters(secret, origin, ctx, salt);
-		requireValid(constantTimeEqual(expected, commitment));
-		const aes = await crypto.subtle.importKey('raw', Uint8Array.from(key), 'AES-GCM', false, ['decrypt']);
-		key.fill(0);
-		return new Uint8Array(await crypto.subtle.decrypt(params, aes, Uint8Array.from(ciphertext)));
+		let rawKey: Uint8Array<ArrayBuffer> | undefined;
+		try {
+			requireValid(constantTimeEqual(expected, commitment));
+			rawKey = Uint8Array.from(key);
+			const aes = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt']);
+			return new Uint8Array(await crypto.subtle.decrypt(params, aes, Uint8Array.from(ciphertext)));
+		} finally {
+			key.fill(0);
+			rawKey?.fill(0);
+		}
 	} catch {
 		throw new Error('Opening failed');
 	}

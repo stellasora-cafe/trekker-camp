@@ -26,7 +26,15 @@ export function signout(options: { revoked?: boolean } = {}) {
 }
 
 async function performSignout(options: { revoked?: boolean }) {
-	if (!$i) return;
+	const activeUserId = $i?.id ?? heartlinkRuntime.state.userId;
+	if (!$i) {
+		if (activeUserId) {
+			await heartlinkRuntime.lockAndWipeForSignout(activeUserId).catch(() => heartlinkRuntime.lock());
+		} else {
+			heartlinkRuntime.lock();
+		}
+		return;
+	}
 
 	waiting();
 	await heartlinkRuntime.lockAndWipeForSignout($i.id).catch(() => heartlinkRuntime.lock());

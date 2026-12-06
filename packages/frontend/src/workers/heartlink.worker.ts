@@ -67,7 +67,9 @@ async function run({ request, controller }: Pending) {
 		controller.signal.throwIfAborted();
 		port.postMessage({ type: 'result', value } satisfies WorkerEvent);
 	} catch (error) {
-		port.postMessage({ type: 'error', code: errorCode(error, 'VERIFICATION_FAILED') } satisfies WorkerEvent);
+		const code = errorCode(error, 'VERIFICATION_FAILED');
+		const detail = code === 'PIN_WRONG' && error instanceof Error && error.message.startsWith('PIN_WRONG:') ? error.message : undefined;
+		port.postMessage({ type: 'error', code, ...(detail ? { detail } : {}) } satisfies WorkerEvent);
 	} finally {
 		port.close();
 		jobs.delete(request.id);

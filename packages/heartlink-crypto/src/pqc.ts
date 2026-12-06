@@ -63,8 +63,19 @@ export function xwingDecapsulate(secretKey: Uint8Array, ciphertext: Uint8Array) 
 	const { kem, scalar } = expand(secretKey);
 	try {
 		const ctX = ciphertext.subarray(1088);
-		const dh = x25519.getSharedSecret(scalar, ctX);
-		return combine(ml_kem768.decapsulate(ciphertext.subarray(0, 1088), kem.secretKey), dh, ctX, x25519.getPublicKey(scalar));
+		let dh: Uint8Array;
+		try {
+			dh = x25519.getSharedSecret(scalar, ctX);
+		} catch {
+			dh = new Uint8Array(32);
+		}
+		const kemShared = ml_kem768.decapsulate(ciphertext.subarray(0, 1088), kem.secretKey);
+		try {
+			return combine(kemShared, dh, ctX, x25519.getPublicKey(scalar));
+		} finally {
+			kemShared.fill(0);
+			dh.fill(0);
+		}
 	} finally {
 		kem.secretKey.fill(0);
 		scalar.fill(0);
@@ -87,8 +98,11 @@ export function hybridSign(origin: string, role: string, fields: Cbor, secretKey
 
 export function hybridVerify(origin: string, role: string, fields: Cbor, sig: HybridPair, publicKey: HybridPair): boolean {
 	try {
+		if (sig.length !== 2 || publicKey.length !== 2) return false;
 		const input = domainEncode(origin, role, fields);
-		return sig.length === 2 && publicKey.length === 2 && ed25519.verify(sig[0], input, publicKey[0], { zip215: false }) && ml_dsa65.verify(sig[1], input, publicKey[1]);
+		const edOk = ed25519.verify(sig[0], input, publicKey[0], { zip215: false });
+		const pqOk = ml_dsa65.verify(sig[1], input, publicKey[1]);
+		return edOk && pqOk;
 	} catch {
 		return false;
 	}

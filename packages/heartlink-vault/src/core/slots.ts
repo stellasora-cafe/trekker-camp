@@ -52,25 +52,29 @@ export function checkReceipt(cfg: Pick<NodeConfig, 'origin' | 'nodeKeys'>, recei
 	requireValid(sameCbor(body, [binding, node, phase]) && hybridVerify(cfg.origin, 'vault-receipt', body, pair(sig), cfg.nodeKeys[node]));
 }
 
-function verifyRejoin(cfg: NodeConfig, user: string, expected: number, evidence: Cbor, now: number) {
+function verifyRejoin(cfg: NodeConfig, user: string, expected: number, binding: Binding, evidence: Cbor, now: number) {
 	const peers = nodes.filter(node => node !== cfg.nodeId);
 	const attestations = tuple(evidence, 2);
 	const hashes = attestations.map((attestation, i) => {
 		const [body, signature] = tuple(attestation, 2);
-		const [origin, owner, node, gen, slot, root, points, issued, expires] = tuple(body, 9);
+		requireValid(Array.isArray(body) && (body.length === 9 || body.length === 10));
+		const [origin, owner, node, gen, slot, root, points, issued, expires, opNonce] = body;
 		requireValid(origin === cfg.origin && owner === user && node === peers[i] && gen === expected);
+		if (body.length === 10) requireValid(opNonce === binding[1]);
 		requireValid(integer(issued) <= now && integer(expires) > now && Number(expires) - Number(issued) <= 60000);
 		requireValid(hybridVerify(cfg.origin, 'vault-slot-attestation', body, pair(signature), cfg.nodeKeys[peers[i]]));
 		return [binary(slot, 48), binary(root, 48), binary(points, 48)];
 	});
-	requireValid(sameCbor(hashes[0], hashes[1]));
+	requireValid(sameCbor(hashes[0], hashes[1]) && sameCbor(hashes[0][1], binding[5]));
 }
 
 export async function changeSlot(cfg: NodeConfig, tx: Transaction, user: string, action: string, input: Cbor, now: number) {
-	if (action === 'status' && sameCbor(input, ['attest-active', 1])) {
+	if (action === 'status' && Array.isArray(input) && input[0] === 'attest-active' && input[1] === 1 && (input.length === 2 || input.length === 3)) {
 		const active = await readSlot(tx, 'active');
 		if (!active) return null;
-		const body = [cfg.origin, user, cfg.nodeId, ...active.binding.slice(3), now, now + 60000];
+		const body = input.length === 3
+			? [cfg.origin, user, cfg.nodeId, ...active.binding.slice(3), now, now + 60000, name(input[2])]
+			: [cfg.origin, user, cfg.nodeId, ...active.binding.slice(3), now, now + 60000];
 		return [body, hybridSign(cfg.origin, 'vault-slot-attestation', body, cfg.nodeSecret)];
 	}
 	if (action === 'status' && sameCbor(input, ['eval-state', 1])) {
@@ -115,7 +119,7 @@ export async function changeSlot(cfg: NodeConfig, tx: Transaction, user: string,
 		}
 		const retired = Number(await tx.get('slot', 'retired') ?? 0);
 		requireValid(!previous && !pending && generation > retired);
-		if (!active && retired === 0 && expected > 0) verifyRejoin(cfg, user, expected, args[6], now);
+		if (!active && retired === 0 && expected > 0) verifyRejoin(cfg, user, expected, binding, args[6], now);
 		else requireValid(expected === (active?.binding[3] ?? retired));
 		// Verify canonical scalar and its exact registered public point.
 		evaluateShare(cfg.origin, secret, commitment, commitment, binding);
@@ -197,6 +201,11 @@ export async function evaluatePin(cfg: NodeConfig, tx: Transaction, user: string
 	const blinded = binary(point, 32);
 	const slot = await readSlot(tx, 'active');
 	requireValid(slot && slot.binding[3] === gen && sameCbor(bindingHash, hashStructure(slot.binding)));
+	if (slot.activeChallenge && now >= slot.activeChallenge[2]) {
+		settle(slot, slot.activeChallenge[2]);
+		writeSlot(tx, 'active', slot);
+	}
+	if (slot.locked) return null;
 	const key = gen + '/' + requestId;
 	const reqHash = hashStructure(input);
 	const prior = await tx.get('eval', key);
@@ -205,11 +214,7 @@ export async function evaluatePin(cfg: NodeConfig, tx: Transaction, user: string
 		requireValid(sameCbor(hash, reqHash));
 		return result;
 	}
-	if (slot.activeChallenge && now >= slot.activeChallenge[2]) {
-		settle(slot, slot.activeChallenge[2]);
-		writeSlot(tx, 'active', slot);
-	}
-	if (slot.locked || slot.activeChallenge || slot.nextAllowedAt > now || slot.remainingAttempts < 1) return null;
+	if (slot.activeChallenge || slot.nextAllowedAt > now || slot.remainingAttempts < 1) return null;
 	const index = nodes.indexOf(cfg.nodeId) + 1;
 	const context = [cfg.origin, user, gen, index, requestId, blinded];
 	const { evaluatedElement, dleqProof } = evaluateShare(cfg.origin, slot.shareScalar, slot.commitmentPoint, blinded, context);
@@ -218,7 +223,7 @@ export async function evaluatePin(cfg: NodeConfig, tx: Transaction, user: string
 	slot.remainingAttempts--;
 	slot.activeChallenge = [requestId, nonce, now + 60000];
 	writeSlot(tx, 'active', slot);
-	tx.put('eval', key, [reqHash, result]);
+	tx.put('eval', key, [reqHash, result], now + 120000);
 	return result;
 }
 

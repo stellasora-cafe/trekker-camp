@@ -59,6 +59,12 @@ export class HeartlinkVaultService {
 			}
 			const latest = await tx.findOne(HeartlinkVaultBlob, { where: { userId, kind, objectId }, order: { revision: 'DESC' } });
 			check(expectedHead === (latest?.headHash ?? toBase64Url(zeroHash)), 'conflict');
+			const usage = await tx.createQueryBuilder(HeartlinkVaultBlob, 'b')
+				.select('COUNT(*)', 'count')
+				.addSelect('COALESCE(SUM(LENGTH(b.ciphertext)), 0)', 'bytes')
+				.where('b.userId = :userId', { userId })
+				.getRawOne<{ count: string; bytes: string }>();
+			check(Number(usage?.count ?? 0) < 200 && Number(usage?.bytes ?? 0) + blob.length <= 16 * 1024 * 1024, 'denied');
 			const row = tx.create(HeartlinkVaultBlob, { userId, kind, objectId, revision: (latest?.revision ?? 0) + 1, providerId, keyGen,
 				prevHash: expectedHead, ciphertext: blob, writerSig: signature, opId, headHash });
 			await tx.insert(HeartlinkVaultBlob, row);

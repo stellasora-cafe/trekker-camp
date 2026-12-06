@@ -576,7 +576,11 @@ test.each(['recovery-code', 'threshold'] as const)('onboarding backs up %s, retr
 			}
 			if (endpoint === 'heartlink/directory/get') return directory as T;
 			if (endpoint === 'heartlink/vault/blobs/put') {
-				if (Object.keys(p).sort().join() !== 'blob,deviceId,expectedHead,keyGen,kind,objectId,opId,providerId,signature') throw new Error('Bad backup');
+				const isPinRotation = p.kind === 'pin-slot' && p.expectedHead !== h.toBase64Url(new Uint8Array(48));
+				const expectedKeys = isPinRotation
+					? 'blob,deviceId,expectedHead,keyGen,kind,objectId,opId,password,providerId,signature,token'
+					: 'blob,deviceId,expectedHead,keyGen,kind,objectId,opId,providerId,signature';
+				if (Object.keys(p).sort().join() !== expectedKeys) throw new Error('Bad backup');
 				const body = ['alice', p.kind, p.objectId, p.expectedHead, p.providerId, p.keyGen, p.deviceId, p.blob, p.opId] as Crypto.Cbor[];
 				const [cert] = unpack(directory.devices[0].ownerCert) as readonly [readonly Crypto.Cbor[]];
 				if (!h.hybridVerify(location.origin, 'vault-blob', body, unpack(String(p.signature)) as Crypto.HybridPair, cert[4] as Crypto.HybridPair)) throw new Error('Bad writer');
@@ -618,7 +622,9 @@ test.each(['recovery-code', 'threshold'] as const)('onboarding backs up %s, retr
 		const pending = app.state.status;
 		const saved = await app.completeOnboardingWithPin(input);
 		const ready = app.state.status;
-		const rotated = await app.rotatePinWithCurrentDevice({ pin: '000002' });
+		const rotateWithoutPassword = await app.rotatePinWithCurrentDevice({ pin: '000002' }).then(() => '', (e: Error) => e.message);
+		if (rotateWithoutPassword !== 'PASSWORD_REQUIRED') throw new Error('Expected PASSWORD_REQUIRED on rotate without password');
+		const rotated = await app.rotatePinWithCurrentDevice({ pin: '000002', password: 'pass', token: 'otp' });
 		const secret = roots ? '000002' : rotated.recoveryCode!;
 		const encrypted = Array.from(rows.values()).every(r => !r.ciphertext.includes(secret) && !r.ciphertext.includes('000002'));
 		if (roots) await window.enableCloudRecovery(directory!.identity.ik, true);

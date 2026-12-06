@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Column, Entity, ForeignKey, PrimaryColumn } from 'typeorm';
+import { Column, Entity, ForeignKey, Index, PrimaryColumn } from 'typeorm';
 import { HeartlinkAbuseCase } from './HeartlinkAbuseCase.js';
 
 @Entity('heartlink_abuse_submission')
+@Index('idx_heartlink_abuse_submission_pending_notice', ['pendingNotice'])
 @ForeignKey(() => HeartlinkAbuseCase, ['reportId'], ['reportId'], { name: 'fk_heartlink_abuse_submission_reportid', onDelete: 'CASCADE' })
 export class HeartlinkAbuseSubmission {
 	@PrimaryColumn('text', { primaryKeyConstraintName: 'pk_heartlink_abuse_submission' })

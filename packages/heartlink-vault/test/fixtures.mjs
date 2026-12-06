@@ -61,9 +61,9 @@ export class PgPool {
 						await wait;
 						locked = scope;
 						held.add(scope);
-					} else if (sql.includes('WHERE scope=$1 AND expires < $2')) {
+					} else if (sql.includes('WHERE scope=$1 AND expires <= $2')) {
 						assert.equal(scope, locked);
-						const expired = [...values].filter(([, row]) => row.expires !== null && row.expires < args[1] && row.scope === locked);
+						const expired = [...values].filter(([, row]) => row.expires !== null && row.expires <= args[1] && row.scope === locked);
 						for (const [id] of expired.sort((a, b) => a[1].expires - b[1].expires).slice(0, 256)) changes.set(id, null);
 					} else {
 						assert.equal(scope, locked);

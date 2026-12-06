@@ -9,7 +9,7 @@ import type { EntityManager } from 'typeorm';
 import { buildInclusionProof, computeRoomConvId, fromBase64Url, hashStructure, hybridVerify, sameCbor, sha384, T, toBase64Url } from '@trekker-camp/heartlink-crypto';
 import type { Cbor } from '@trekker-camp/heartlink-crypto';
 import { DI } from '@/di-symbols.js';
-import { HeartlinkConversation, HeartlinkConversationEpoch, HeartlinkIdentity, HeartlinkKeyEnvelope, HeartlinkRoomControl, MiChatRoom, MiChatRoomInvitation, MiChatRoomMembership } from '@/models/_.js';
+import { HeartlinkBlob, HeartlinkConversation, HeartlinkConversationEpoch, HeartlinkIdentity, HeartlinkKeyEnvelope, HeartlinkRoomControl, MiChatRoom, MiChatRoomInvitation, MiChatRoomMembership } from '@/models/_.js';
 import { IdService } from '@/core/IdService.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { ChatService, MAX_ROOM_MEMBERS } from '@/core/ChatService.js';
@@ -314,8 +314,10 @@ export class HeartlinkRoomService {
 				record = pack([body, hashStructure(unpack(this.keys.moderationPublicKey())), this.keys.signTermination(body)]);
 			}
 			const stamp = await this.control(tx, ctx, actor, 'room-end', record);
-			await tx.update(MiChatRoom, ctx.room.id, { terminatedAt: new Date(), terminationRecord: record, terminationStamp: stamp });
+			const terminatedAt = new Date();
+			await tx.update(MiChatRoom, ctx.room.id, { terminatedAt, terminationRecord: record, terminationStamp: stamp });
 			await tx.update(MiChatRoomInvitation, { roomId: ctx.room.id, consumedAt: IsNull() }, { ignored: true });
+			await tx.update(HeartlinkBlob, { convId: conv.convId }, { uploadState: 'released', referenceExpiry: terminatedAt });
 			return { record, stamp };
 		}, true);
 	}

@@ -81,7 +81,7 @@ test('two independent witnesses replay authorized events, check consistency and 
 	assert.equal(newest.statements[0][0][2], 3);
 	assert.equal(newest.sth[0][1], 3);
 	await submitBoth(one, 400);
-	await assert.rejects(f.client.fetchWitnessedFreshness({ ...opts, now: Date.now() + 900001 }));
+	await assert.rejects(f.client.fetchWitnessedFreshness({ ...opts, now: Date.now() + 360001 }));
 	await assert.rejects(f.client.fetchWitnessedFreshness({ ...opts, now: Date.now() - 61000 }));
 	f.intercept = (node, action, _req, invoke) => action === 'witness/freshness' && node === 'cf' ? reply([refreshed.sth, refreshed.statements[0]]) : invoke();
 	await assert.rejects(f.client.fetchWitnessedFreshness({ ...opts, previous: null }));

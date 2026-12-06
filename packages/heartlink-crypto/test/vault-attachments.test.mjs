@@ -25,14 +25,18 @@ test('TOPRF reconstructs registration output for all node pairs and rejects sing
 	assert.throws(() => hl.evaluateShare(origin, split.shares[0].secretShare, split.shares[0].commitment, fixed(32, 0), []));
 });
 
-test('node-specific confirm verifies the revealed key, registration generation and current challenge', () => {
+test('node-specific confirm verifies the revealed key, registration generation and current challenge', async () => {
 	const { y } = sampleShares();
-	const key = hl.deriveVaultResetAuthKey(y, origin, 'alice', 1, 'cf');
+	const key = await hl.deriveVaultResetAuthKey(y, origin, 'alice', 1, 'cf');
+	const { wrappingKey, resetAuthKeys } = await hl.deriveVaultPinKeys(y, origin, 'alice', 'slot', 1, 'vault', ['vps', 'cf', 'vercel']);
+	assert.deepEqual(wrappingKey, await hl.derivePinWrappingKey(y, origin, 'alice', 'slot', 1, 'vault'));
+	assert.deepEqual(resetAuthKeys[1], key);
 	const digest = hl.sha384(key);
 	const fields = ['alice', 1, 'cf', 'req', fixed(32, 1)];
 	const mac = hl.computeVaultConfirmMac(key, origin, fields);
 	assert(hl.verifyVaultConfirmMac(digest, key, origin, fields, mac));
-	const other = hl.deriveVaultResetAuthKey(y, origin, 'alice', 1, 'vercel');
+	const other = await hl.deriveVaultResetAuthKey(y, origin, 'alice', 1, 'vercel');
+	assert.deepEqual(resetAuthKeys[2], other);
 	assert(!hl.verifyVaultConfirmMac(digest, other, origin, fields, mac));
 	assert(!hl.verifyVaultConfirmMac(hl.sha384(other), key, origin, fields, mac));
 	for (let i = 0; i < fields.length; i++) {
@@ -129,9 +133,17 @@ test('attachment truncation, reorder, duplicate, key/salt change, frame damage a
 	await assert.rejects(hl.encryptAttachment(origin, cap, 'original', 0, [fixed(1, 1)], () => undefined));
 });
 
-test('DLEQ verification binds the origin independently of the request context', () => {
-	const { responses: [s], blind } = sampleShares();
+test('DLEQ verification binds the origin independently of the request context and rejects forged in-range proofs', () => {
+	const { responses: [s, s2], blind } = sampleShares();
 	const fields = [s.commitment, blind.blindedElement, s.evaluatedElement, s.dleqProof, s.context];
 	assert.ok(hl.verifyDleqProof(origin, ...fields));
 	assert.equal(hl.verifyDleqProof('https://other.example', ...fields), false);
+	const forgedC = [Uint8Array.from(s.dleqProof[0]), s.dleqProof[1]];
+	forgedC[0][0] ^= 1;
+	const forgedS = [s.dleqProof[0], Uint8Array.from(s.dleqProof[1])];
+	forgedS[1][0] ^= 1;
+	assert.equal(hl.verifyDleqProof(origin, s.commitment, blind.blindedElement, s.evaluatedElement, forgedC, s.context), false);
+	assert.equal(hl.verifyDleqProof(origin, s.commitment, blind.blindedElement, s.evaluatedElement, forgedS, s.context), false);
+	assert.equal(hl.verifyDleqProof(origin, s.commitment, blind.blindedElement, s.evaluatedElement, [fixed(32, 0), fixed(32, 0)], s.context), false);
+	assert.equal(hl.verifyDleqProof(origin, s.commitment, blind.blindedElement, s2.evaluatedElement, s.dleqProof, s.context), false);
 });

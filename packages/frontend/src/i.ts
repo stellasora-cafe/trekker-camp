@@ -9,6 +9,7 @@ import { miLocalStorage } from '@/local-storage.js';
 import { apiUrl } from '@@/js/config.js';
 import { restoreClientSession } from '@/utility/restore-client-session.js';
 import { offlineContentCache } from '@/utility/offline-cache.js';
+import { wipeAccountDatabase } from '@/utility/heartlink/idb-store.js';
 
 // TODO: 他のタブと永続化されたstateを同期
 
@@ -26,6 +27,7 @@ export const upgradedClientSession = restoredSession.upgraded;
 if (discardedSessionAccountId != null) {
 	miLocalStorage.removeItem('account');
 	await offlineContentCache.clear(window.location.origin, discardedSessionAccountId);
+	await wipeAccountDatabase(window.location.origin, discardedSessionAccountId).catch(() => {});
 } else if (restoredSession.upgraded) miLocalStorage.setItem('account', JSON.stringify(restoredSession.account));
 
 // TODO: 外部からはreadonlyに

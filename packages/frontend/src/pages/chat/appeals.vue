@@ -88,7 +88,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 import MkButton from '@/components/MkButton.vue';
 import MkInfo from '@/components/MkInfo.vue';
 import MkInput from '@/components/MkInput.vue';
@@ -195,6 +195,15 @@ onMounted(() => {
 		void loadAppeals($i.id);
 	} else {
 		loading.value = false;
+	}
+});
+
+onBeforeUnmount(() => {
+	appealTicket.value = undefined;
+	selectedAppeal.value = null;
+	windowMessages.value = [];
+	if (!$i) {
+		heartlinkRuntime.lock();
 	}
 });
 

@@ -38,6 +38,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<div v-if="bilateralCode" :class="$style.codeCard">
 				<div :class="$style.codeLabel">{{ i18n.ts._heartlink.bilateralCode }}</div>
 				<code :class="$style.codeValue" class="_selectable">{{ bilateralCode }}</code>
+				<p :class="$style.description">{{ i18n.ts._heartlink.bilateralCodeHint }}</p>
 				<div class="_buttons">
 					<MkButton small @click="copyCode(bilateralCode)">
 						<i class="ti ti-copy"></i> {{ i18n.ts._heartlink.copyCode }}

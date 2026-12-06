@@ -104,8 +104,10 @@ export class HeartlinkRuntime extends EventTarget {
 			if (method === 'completeOnboardingWithPin' || method === 'recoverDeviceWithPin') this.update({ status: 'unlocked', error: null });
 			return value;
 		} catch (error) {
+			const rawMsg = error instanceof Error ? error.message : '';
 			const code = errorCode(error, 'VERIFICATION_FAILED');
 			if (this.client === client && code !== 'ABORTED') this.update({ error: code });
+			if (code === 'PIN_WRONG' && rawMsg.startsWith('PIN_WRONG:')) throw new Error(rawMsg);
 			throw new Error(code);
 		}
 	}

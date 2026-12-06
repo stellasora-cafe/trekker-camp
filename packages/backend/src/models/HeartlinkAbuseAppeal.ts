@@ -9,6 +9,7 @@ import { decimalCounter } from './util/decimal-counter.js';
 
 @Entity('heartlink_abuse_appeal')
 @Index('idx_heartlink_abuse_appeal_report_id', ['reportId'], { unique: true })
+@Index('idx_heartlink_abuse_appeal_purge', ['state', 'purgedAt', 'caseHoldUntil'])
 @ForeignKey(() => HeartlinkAbuseCase, ['reportId'], ['reportId'], { name: 'fk_heartlink_abuse_appeal_reportid', onDelete: 'CASCADE' })
 export class HeartlinkAbuseAppeal {
 	@PrimaryColumn('text', { primaryKeyConstraintName: 'pk_heartlink_abuse_appeal' })

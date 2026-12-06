@@ -16,6 +16,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 	<MkButton primary rounded @click="search">{{ i18n.ts.search }}</MkButton>
 
+	<MkInfo v-if="needUnlock" warn>{{ i18n.ts._heartlink.searchNeedUnlock }}</MkInfo>
+
 	<div v-if="indexingOlder" :class="$style.indexStatus">
 		<MkLoading :em="true"/> {{ i18n.ts._heartlink.searchingOlderEncrypted }}
 	</div>
@@ -39,6 +41,7 @@ import * as Misskey from 'misskey-js';
 import { toBase64Url } from '@trekker-camp/heartlink-crypto';
 import XMessage from './XMessage.vue';
 import MkButton from '@/components/MkButton.vue';
+import MkInfo from '@/components/MkInfo.vue';
 import { i18n } from '@/i18n.js';
 import { ensureSignin } from '@/i.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
@@ -55,23 +58,29 @@ const props = defineProps<{
 
 const searchQuery = ref('');
 const searched = ref(false);
+const needUnlock = ref(false);
 const indexingOlder = ref(false);
 const searchResults = ref<Misskey.entities.ChatMessage[]>([]);
+let searchGeneration = 0;
 
 async function search() {
 	const query = searchQuery.value.trim();
 	if (!query) return;
 
+	const gen = ++searchGeneration;
+	needUnlock.value = false;
 	const localIds = new Set<string>();
 	let usedLocalIndex = false;
 	try {
 		await heartlinkRuntime.unlock($i.id);
+		if (gen !== searchGeneration) return;
 		if (heartlinkRuntime.state.status === 'unlocked' && (props.userId || props.roomId)) {
 			const convBytes = props.userId
 				? await heartlinkRuntime.call('computeDmConvId', [$i.id, props.userId])
 				: await heartlinkRuntime.call('computeRoomConvId', [props.roomId!]);
 			const convKey = toBase64Url(convBytes);
 			const progress = await heartlinkRuntime.call('indexProgress', [convKey]);
+			if (gen !== searchGeneration) return;
 			indexingOlder.value = progress != null && progress.isIndexingOlder;
 			const hits = await heartlinkRuntime.call('search', [convKey, query]);
 			for (const hit of hits) localIds.add(hit.messageId);
@@ -81,39 +90,42 @@ async function search() {
 		indexingOlder.value = false;
 	}
 
-	const seen = new Set<string>();
-	const merged: Misskey.entities.ChatMessage[] = [];
-
+	if (gen !== searchGeneration) return;
 	if (!usedLocalIndex) {
-		const legacyRes = await misskeyApi('chat/messages/search', {
-			query,
-			roomId: props.roomId,
-			userId: props.userId,
-		}).catch(() => [] as Misskey.entities.ChatMessage[]);
-
-		for (const msg of legacyRes) {
-			if (!seen.has(msg.id)) {
-				seen.add(msg.id);
-				merged.push(msg);
-			}
-		}
+		needUnlock.value = true;
+		searchResults.value = [];
+		searched.value = false;
+		return;
 	}
 
-	for (const id of localIds) {
-		if (seen.has(id)) continue;
-		const shown = await misskeyApi('chat/messages/show', { messageId: id }).catch(() => null);
-		if (shown) {
-			seen.add(shown.id);
+	const ids = [...localIds];
+	const seen = new Set<string>();
+	const merged: Misskey.entities.ChatMessage[] = [];
+	const BATCH_SIZE = 6;
+
+	for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+		if (gen !== searchGeneration) return;
+		const batch = ids.slice(i, i + BATCH_SIZE);
+		const fetched = await Promise.all(batch.map(async id => {
+			const shown = await misskeyApi('chat/messages/show', { messageId: id }).catch(() => null);
+			if (!shown) return null;
 			const raw = shown as unknown as Parameters<typeof heartlinkRuntime.decryptChatMessage>[0];
 			if (raw.encryptionVersion === 1 && raw.wire) {
 				const decrypted = await heartlinkRuntime.decryptChatMessage(raw).catch(() => null);
-				merged.push({ ...shown, text: decrypted?.verified ? (decrypted.text ?? null) : i18n.ts._heartlink.unableToDecrypt });
-			} else {
-				merged.push(shown);
+				return { ...shown, text: decrypted?.verified ? (decrypted.text ?? null) : i18n.ts._heartlink.unableToDecrypt };
+			}
+			return shown;
+		}));
+		if (gen !== searchGeneration) return;
+		for (const item of fetched) {
+			if (item && !seen.has(item.id)) {
+				seen.add(item.id);
+				merged.push(item);
 			}
 		}
 	}
 
+	if (gen !== searchGeneration) return;
 	searchResults.value = merged;
 	searched.value = true;
 }

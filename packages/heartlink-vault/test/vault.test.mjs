@@ -108,7 +108,7 @@ test('twenty competing evaluations debit once, idempotent replay is exact, final
 			assert.ok(a.reply);
 			if (spent === 7) {
 				assert.equal((await f.state(node))[5], 0);
-				const key = deriveVaultResetAuthKey(y, f.origin, f.userId, meta.binding[3], node);
+				const key = await deriveVaultResetAuthKey(y, f.origin, f.userId, meta.binding[3], node);
 				const mac = computeVaultConfirmMac(key, f.origin, [f.userId, meta.binding[3], node, a.request, a.reply[2]]);
 				assert.equal(await a.channel.call('confirm', [key, mac]), true);
 				assert.equal((await f.state(node))[5], 7);
@@ -253,7 +253,7 @@ test('manifest validates full-device authority, signed challenge, CAS, receipts 
 test('VPS restart retains the pending session, debit and challenge, and a valid reset key still requires the correct MAC', async t => {
 	const f = await setup(t);
 	const meta = await f.client.registerPin(f.opts);
-	const key = deriveVaultResetAuthKey(await output(f, f.opts.pin), f.origin, f.userId, 1, 'vps');
+	const key = await deriveVaultResetAuthKey(await output(f, f.opts.pin), f.origin, f.userId, 1, 'vps');
 	const channel = await f.client.channel('vps', 'eval');
 	const request = [1, id(), blindPin(f.opts.pin).blindedElement, hashStructure(meta.binding)];
 	assert.ok(await channel.call('eval', request));

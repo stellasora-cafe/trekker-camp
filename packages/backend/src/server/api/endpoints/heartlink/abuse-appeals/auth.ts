@@ -20,7 +20,7 @@ export const paramDef = {
 		deviceId: { type: 'string', minLength: 1, maxLength: 128 },
 		expiresAt: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
 		signature: { type: 'string', minLength: 1, maxLength: 65536 },
-	}, required: ['userId', 'deviceId', 'expiresAt', 'signature'],
+	}, required: ['userId', 'deviceId', 'expiresAt', 'signature'], additionalProperties: false,
 } as const;
 
 @Injectable()
