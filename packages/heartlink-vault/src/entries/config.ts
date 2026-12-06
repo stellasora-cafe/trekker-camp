@@ -51,8 +51,8 @@ export function readConfig(env: VaultEnv, nodeId: NodeId, fetcher: typeof fetch 
 			if (!directoryKey) return null;
 			try {
 				const url = new URL(`/heartlink-vault/v1/directory-key/${encodeURIComponent(user)}/${encodeURIComponent(role)}/${encodeURIComponent(id)}`, directoryOrigin);
-				const response = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(5000) });
-				if (!response.ok) return null;
+				const response = await fetcher(url, { redirect: 'manual', signal: AbortSignal.timeout(5000) });
+				if (response.status !== 200) return null;
 				const [body, signature] = tuple(await readBody(response), 2);
 				const [resUser, resRole, resKeyId, resPk, issuedAt, expiresAt] = tuple(body, 6);
 				const now = Date.now();
@@ -76,7 +76,7 @@ export function readConfig(env: VaultEnv, nodeId: NodeId, fetcher: typeof fetch 
 		requireValid(directoryKey);
 		witness = {
 			origin: vault.origin, nodeId, logId: name(data.logId), keyId: name(data.directoryKeyId), directoryKey,
-			setId: name(data.setId), witnessSecret: signingKeys(env.VAULT_WITNESS_SEEDS).secretKey, resetAuthority: data.resetAuthority ? key(data.resetAuthority) : undefined,
+			setId: name(data.setId), witnessSecret: signingKeys(env.VAULT_WITNESS_SEEDS).secretKey, resetAuthority: data.resetAuthority ? key(data.resetAuthority) : directoryKey,
 		};
 	}
 	return { vault, witness };
