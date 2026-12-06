@@ -120,20 +120,21 @@ export class LocalSearchIndex {
 		return matches.sort((a, b) => BigInt(a.seq) < BigInt(b.seq) ? 1 : -1);
 	}
 
-	async tombstone(conv: string, messageId: string) {
+	async tombstone(conv: string, messageId: string, signal?: AbortSignal) {
 		const key = this.docPrefix(conv) + await this.docId(conv, messageId);
-		await this.remove(conv, { key });
+		await this.remove(conv, { key }, signal);
 	}
 
-	pruneThrough(conv: string, throughSeq: string) {
-		return this.remove(conv, { throughSeq });
+	pruneThrough(conv: string, throughSeq: string, signal?: AbortSignal) {
+		return this.remove(conv, { throughSeq }, signal);
 	}
 
-	private async remove(conv: string, target: { key: string } | { throughSeq: string }) {
+	private async remove(conv: string, target: { key: string } | { throughSeq: string }, signal?: AbortSignal) {
 		const versionKey = 'index-version:' + conv;
 		// WebCrypto runs between transactions. Retry if another tab changes this
 		// conversation before the encrypted reverse postings can be removed.
-		for (;;) {
+		for (let attempt = 0; attempt < 32; attempt++) {
+			signal?.throwIfAborted();
 			const snapshot = await this.store.transaction('readonly', async tx => {
 				const version = await tx.get<number>(versionKey) ?? 0;
 				const keys = 'key' in target ? [target.key] : await tx.keys(this.docPrefix(conv));
@@ -146,6 +147,7 @@ export class LocalSearchIndex {
 			});
 			const removeKeys: string[] = [];
 			for (const [key, page] of snapshot.pages) {
+				signal?.throwIfAborted();
 				const ids: string[] = JSON.parse(decoder.decode(await openPage(this.aes, 'refs:' + key, page)));
 				removeKeys.push(key, 'refs:' + key, ...ids);
 			}
@@ -163,6 +165,7 @@ export class LocalSearchIndex {
 			});
 			if (committed) return;
 		}
+		throw new Error('HEARTLINK_CONFLICT');
 	}
 
 	async setProgress(conv: string, progress: SearchProgress) {

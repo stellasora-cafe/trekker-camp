@@ -54,7 +54,7 @@ export class SqliteStore implements VaultNodeStore {
 	private async run<T>(scope: string, fn: (tx: Transaction) => Promise<T>) {
 		// WebCrypto yields. Validate the optimistic read version under the durable
 		// write lock before releasing any response, including a read-only response.
-		for (;;) {
+		for (let attempt = 0; attempt < 64; attempt++) {
 			const version = this.version(scope);
 			const tx = new StagedTransaction(async (bucket, key) => {
 				if (!this.hasSchema()) return null;
@@ -76,5 +76,6 @@ export class SqliteStore implements VaultNodeStore {
 			});
 			if (committed) return result;
 		}
+		throw new Error('Vault transaction conflict retry limit exceeded');
 	}
 }

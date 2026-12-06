@@ -25,7 +25,7 @@ export const paramDef = {
 		after: { type: 'string', pattern: '^[0-9]{1,19}$' },
 		convSeq: { type: 'string', pattern: '^[0-9]{1,19}$' },
 		appealTicket: { type: 'string', minLength: 1, maxLength: 65536 },
-	}, required: ['userId', 'deviceId', 'expiresAt', 'signature', 'appealId'],
+	}, required: ['userId', 'deviceId', 'expiresAt', 'signature', 'appealId'], additionalProperties: false,
 } as const;
 
 @Injectable()

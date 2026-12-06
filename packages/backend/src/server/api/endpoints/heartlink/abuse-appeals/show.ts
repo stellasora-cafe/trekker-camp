@@ -22,7 +22,7 @@ export const paramDef = {
 		signature: { type: 'string', minLength: 1, maxLength: 65536 },
 		appealId: { type: 'string', minLength: 1, maxLength: 128 },
 		appealTicket: { type: 'string', minLength: 1, maxLength: 65536 },
-	}, required: ['userId', 'deviceId', 'expiresAt', 'signature', 'appealId'],
+	}, required: ['userId', 'deviceId', 'expiresAt', 'signature', 'appealId'], additionalProperties: false,
 } as const;
 
 @Injectable()

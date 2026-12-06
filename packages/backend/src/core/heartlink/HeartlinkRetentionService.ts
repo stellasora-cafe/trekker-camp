@@ -8,7 +8,7 @@ import { DataSource, In, LessThan } from 'typeorm';
 import { hashStructure, toBase64Url } from '@trekker-camp/heartlink-crypto';
 import { DI } from '@/di-symbols.js';
 import { ChatService } from '@/core/ChatService.js';
-import { HeartlinkCaseHold, HeartlinkConversation, HeartlinkDeliveryOutbox, HeartlinkMessageTombstone, HeartlinkPrunedSlot, HeartlinkSpentSend, MiChatMessage } from '@/models/_.js';
+import { HeartlinkBlob, HeartlinkCaseHold, HeartlinkConversation, HeartlinkDeliveryOutbox, HeartlinkMessageTombstone, HeartlinkPrunedSlot, HeartlinkSpentSend, MiChatMessage } from '@/models/_.js';
 
 export function replayId(convId: string, deviceId: string, clientMsgId: string) {
 	return toBase64Url(hashStructure(['spent-send', convId, deviceId, clientMsgId]));
@@ -71,6 +71,7 @@ export class HeartlinkRetentionService {
 							chainId: chainId(item.convId, message.senderDeviceId!, message.epoch!), senderCounter: message.senderCounter!, wireHash: message.wireHash! });
 						await tx.insert(HeartlinkPrunedSlot, { convId: item.convId, convSeq: message.convSeq! });
 					}
+					await tx.update(HeartlinkBlob, { messageId: In([item.messageId, item.deleteEventId]) }, { uploadState: 'released', referenceExpiry: new Date(now) });
 					await tx.delete(HeartlinkDeliveryOutbox, { messageId: In([item.messageId, item.deleteEventId]) });
 					await tx.delete(MiChatMessage, { id: In([item.messageId, item.deleteEventId]) });
 					await tx.delete(HeartlinkMessageTombstone, { messageId: item.messageId });

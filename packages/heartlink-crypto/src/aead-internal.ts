@@ -22,8 +22,14 @@ export function deriveSealParameters(secret: Uint8Array, origin: string, ctx: Cb
 
 export async function sealWithSalt(secret: Uint8Array, origin: string, ctx: Cbor, plaintext: Uint8Array, salt: Uint8Array): Promise<Sealed> {
 	const { commitment, key, params } = deriveSealParameters(secret, origin, ctx, salt);
-	const aes = await crypto.subtle.importKey('raw', Uint8Array.from(key), 'AES-GCM', false, ['encrypt']);
-	key.fill(0);
+	const rawKey = Uint8Array.from(key);
+	let aes: CryptoKey;
+	try {
+		aes = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['encrypt']);
+	} finally {
+		key.fill(0);
+		rawKey.fill(0);
+	}
 	const ciphertext = await crypto.subtle.encrypt(params, aes, Uint8Array.from(plaintext));
 	return [salt.slice(), commitment, new Uint8Array(ciphertext)];
 }

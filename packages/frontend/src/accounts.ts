@@ -157,10 +157,12 @@ export function updateCurrentAccount(accountData: Partial<Misskey.entities.MeDet
 export async function refreshCurrentAccount() {
 	if (!$i) return;
 	const me = $i;
-	return fetchAccount($i.token, $i.id).then(replaceCurrentAccountData).catch(reason => {
+	return fetchAccount($i.token, $i.id).then(replaceCurrentAccountData).catch(async reason => {
 		if (reason === isAccountDeleted) {
 			removeAccount(host, me.id);
 			if (Object.keys(store.s.accountTokens).length > 0) {
+				const { heartlinkRuntime } = await import('@/utility/heartlink/runtime.js');
+				await heartlinkRuntime.lockAndWipeForSignout(me.id).catch(() => heartlinkRuntime.lock());
 				login(Object.values(store.s.accountTokens)[0]);
 			} else {
 				signout();

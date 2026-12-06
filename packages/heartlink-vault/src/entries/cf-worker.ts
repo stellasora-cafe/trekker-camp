@@ -33,8 +33,13 @@ export class HeartlinkVaultUserDO {
 		this.engine = new VaultNodeEngine(readConfig(env, 'cf').vault, this.store);
 	}
 	async fetch(req: Request) {
-		const user = req.headers.get('x-heartlink-user');
-		if (!user || this.env.VAULT_USERS.idFromName(user).toString() !== this.ctx.id.toString()) return reply(null, 400);
+		let user: string;
+		try {
+			user = name(req.headers.get('x-heartlink-user'));
+		} catch {
+			return reply(null, 400);
+		}
+		if (this.env.VAULT_USERS.idFromName(user).toString() !== this.ctx.id.toString()) return reply(null, 400);
 		const result = await this.engine.fetch(req);
 		if (result.ok && route(req.url)?.action === 'hello') {
 			const next = this.store.nextExpiry();

@@ -91,6 +91,16 @@ test('Seal and Wrap bind the commitment, payload, public key and context', async
 	}
 	assert.throws(() => hl.xwingEncapsulate(fixed(1216, 0)));
 	assert.throws(() => hl.xwingDecapsulate(own.secretKey, fixed(1119, 0)));
+	// Low-order X25519 ciphertext must implicitly reject without throwing (X-Wing draft-11).
+	const lowOrderCt = hl.concat(envelope[0].subarray(0, 1088), fixed(32, 0));
+	const implicit = hl.xwingDecapsulate(own.secretKey, lowOrderCt);
+	assert.equal(implicit.length, 32);
+	assert.deepEqual(hl.xwingDecapsulate(own.secretKey, lowOrderCt), implicit);
+	await assert.rejects(hl.unwrapKey(origin, own.secretKey, own.publicKey, [lowOrderCt, envelope[1]], ctx), /Opening failed/);
+	// verifyDeviceInsertion rejects malformed newRow structures.
+	const emptyDeviceRoot = hl.T(origin, 'device', []);
+	assert.equal(hl.verifyDeviceInsertion(origin, emptyDeviceRoot, emptyDeviceRoot, ['only-two', 'fields'], [], 0, null, null), false);
+	assert.equal(hl.verifyDeviceInsertion(origin, emptyDeviceRoot, emptyDeviceRoot, [123, fixed(48, 1), 'active'], [], 0, null, null), false);
 });
 
 test('RFC 9162 inclusion and consistency for every prefix and index through 24 leaves', () => {

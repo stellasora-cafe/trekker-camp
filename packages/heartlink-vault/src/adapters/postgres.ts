@@ -42,7 +42,7 @@ export class PostgresStore implements VaultNodeStore {
 			});
 			const result = await fn(tx);
 			// The scope row above serializes cleanup with ticket consumption.
-			await client.query('DELETE FROM vault_record WHERE scope=$1 AND (bucket,key) IN (SELECT bucket,key FROM vault_record WHERE scope=$1 AND expires < $2 ORDER BY expires LIMIT 256)', [scope, Date.now()]);
+			await client.query('DELETE FROM vault_record WHERE scope=$1 AND (bucket,key) IN (SELECT bucket,key FROM vault_record WHERE scope=$1 AND expires <= $2 ORDER BY expires LIMIT 256)', [scope, Date.now()]);
 			for (const { bucket, key, value, expiresAt } of tx.writes.values()) {
 				if (value === null) await client.query('DELETE FROM vault_record WHERE scope=$1 AND bucket=$2 AND key=$3', [scope, bucket, key]);
 				else await client.query('INSERT INTO vault_record(scope,bucket,key,value,expires) VALUES ($1,$2,$3,$4,$5) ON CONFLICT(scope,bucket,key) DO UPDATE SET value=excluded.value,expires=excluded.expires', [scope, bucket, key, encodeCbor(value), expiresAt]);

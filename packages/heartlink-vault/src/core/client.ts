@@ -4,8 +4,8 @@
  */
 
 import {
-	blindPin, combineAndUnblind, computeVaultConfirmMac, createVaultClientHello, decodeCbor, derivePinWrappingKey,
-	deriveVaultResetAuthKey, encodeCbor, establishVaultClientSession, hashStructure, hybridSign, hybridVerify, open,
+	blindPin, combineAndUnblind, computeVaultConfirmMac, createVaultClientHello, decodeCbor, deriveVaultPinKeys,
+	encodeCbor, establishVaultClientSession, hashStructure, hybridSign, hybridVerify, open,
 	randomBytes, registrationPinOutput, requireValid, sameCbor, seal, sha384, splitOprfSecret, toBase64Url, verifyConsistencyProof, verifyDleqProof,
 } from '@trekker-camp/heartlink-crypto';
 import type { Cbor, HybridPair, NodeId, Sealed, ServerHello, ShareResponse, VaultRecord } from '@trekker-camp/heartlink-crypto';
@@ -135,19 +135,12 @@ export class ThresholdVaultClient {
 		const y = registrationPinOutput(opts.pin, secret);
 		const gen = expected + 1;
 		const slotId = id();
-		const key = await derivePinWrappingKey(y, cfg.origin, cfg.userId, slotId, gen, cfg.providerId);
+		const { wrappingKey: key, resetAuthKeys } = await deriveVaultPinKeys(y, cfg.origin, cfg.userId, slotId, gen, cfg.providerId, nodes);
 		let change: PinChange;
 		try {
 			const wrappedBK = await seal(key, cfg.origin, ['pin-slot', cfg.userId, slotId, gen, cfg.providerId], binary(opts.bk, 32));
 			const commitments = shares.map(s => s.commitment);
-			const shards = shares.map((s, i) => {
-				const reset = deriveVaultResetAuthKey(y, cfg.origin, cfg.userId, gen, nodes[i]);
-				try {
-					return [s.secretShare, sha384(reset)];
-				} finally {
-					reset.fill(0);
-				}
-			});
+			const shards = shares.map((s, i) => [s.secretShare, sha384(resetAuthKeys[i])]);
 			const meta = { slotId, commitments, wrappedBK };
 			const binding: Binding = [cfg.userId, id(), expected, gen, hashStructure(slotBody(cfg, meta, gen)), binary(opts.rootBlobHash, 48), hashStructure(commitments)];
 			const clear = encodeCbor(shards.map(([share, digest], i) => [
@@ -162,6 +155,7 @@ export class ThresholdVaultClient {
 			secret.fill(0);
 			y.fill(0);
 			key.fill(0);
+			resetAuthKeys.forEach(k => k.fill(0));
 			shares.forEach(s => s.secretShare.fill(0));
 		}
 		await opts.savePending(change);
@@ -187,7 +181,7 @@ export class ThresholdVaultClient {
 			return receipt;
 		};
 		try {
-			if (action === 'replace') attestations = await requireEveryNode(nodes.map(node => this.call(node, 'status', ['attest-active', 1])));
+			if (action === 'replace') attestations = await requireEveryNode(nodes.map(node => this.call(node, 'status', ['attest-active', 1, binding[1]])));
 			const first = await prepare('vps', 0);
 			const receipts = [first, ...await requireEveryNode([prepare('cf', 1), prepare('vercel', 2)])];
 			const decisions = await requireEveryNode(nodes.map(async node => {
@@ -221,24 +215,38 @@ export class ThresholdVaultClient {
 		const { blindFactor, blindedElement } = blindPin(pin);
 		const requestId = id();
 		const ask = async (node: NodeId) => {
-			const channel = await this.channel(node, 'eval');
-			try {
-				const [point, proof, nonce] = tuple(await channel.call('eval', [gen, requestId, blindedElement, bindingHash]), 3);
-				const index = nodes.indexOf(node) + 1;
-				const share: ShareResponse = {
-					index, commitment: meta.commitments[index - 1], evaluatedElement: binary(point, 32), dleqProof: pair(proof),
-					context: [cfg.origin, cfg.userId, gen, index, requestId, blindedElement],
-				};
-				requireValid(verifyDleqProof(cfg.origin, share.commitment, blindedElement, share.evaluatedElement, share.dleqProof, share.context));
-				return { channel, node, share, nonce: binary(nonce, 32) };
-			} catch (error) {
-				channel.close();
-				throw error;
+			for (let attempt = 0; attempt < 2; attempt++) {
+				const channel = await this.channel(node, 'eval');
+				let reply: Cbor;
+				try {
+					reply = await channel.call('eval', [gen, requestId, blindedElement, bindingHash]);
+				} catch (error) {
+					channel.close();
+					const msg = error instanceof Error ? error.message : '';
+					// Retry once on dropped transport response using the same idempotent requestId.
+					if (attempt === 0 && msg !== 'Vault operation rejected') continue;
+					throw error;
+				}
+				try {
+					const [point, proof, nonce] = tuple(reply, 3);
+					const index = nodes.indexOf(node) + 1;
+					const share: ShareResponse = {
+						index, commitment: meta.commitments[index - 1], evaluatedElement: binary(point, 32), dleqProof: pair(proof),
+						context: [cfg.origin, cfg.userId, gen, index, requestId, blindedElement],
+					};
+					requireValid(verifyDleqProof(cfg.origin, share.commitment, blindedElement, share.evaluatedElement, share.dleqProof, share.context));
+					return { channel, node, share, nonce: binary(nonce, 32) };
+				} catch (error) {
+					channel.close();
+					throw error;
+				}
 			}
+			throw new Error('Vault node unavailable');
 		};
 		const selected: Awaited<ReturnType<typeof ask>>[] = [];
 		let y: Uint8Array | undefined;
 		let wrapping: Uint8Array | undefined;
+		let resetAuthKeys: Uint8Array[] | undefined;
 		try {
 			let queue: NodeId[];
 			if (order) {
@@ -269,7 +277,9 @@ export class ThresholdVaultClient {
 				throw new Error('PIN_UNAVAILABLE');
 			}
 			y = combineAndUnblind(cfg.origin, blindFactor, selected.map(r => r.share), blindedElement);
-			wrapping = await derivePinWrappingKey(y, cfg.origin, cfg.userId, meta.slotId, gen, cfg.providerId);
+			const derived = await deriveVaultPinKeys(y, cfg.origin, cfg.userId, meta.slotId, gen, cfg.providerId, selected.map(r => r.node));
+			wrapping = derived.wrappingKey;
+			resetAuthKeys = derived.resetAuthKeys;
 			let bk: Uint8Array;
 			try {
 				bk = await open(wrapping, cfg.origin, ['pin-slot', cfg.userId, meta.slotId, gen, cfg.providerId], meta.wrappedBK);
@@ -277,24 +287,26 @@ export class ThresholdVaultClient {
 				await Promise.allSettled(selected.map(({ channel }) => channel.call('confirm', null)));
 				const states = await this.evalStates().catch(() => []);
 				if (states.filter(s => s.locked).length >= 2) throw new Error('PIN_LOCKED');
+				if (states.length >= 2) {
+					const remaining = Math.floor(states.reduce((sum, s) => sum + (s.locked ? 0 : s.remaining), 0) / 2);
+					const pinErr = Object.assign(new Error(`PIN_WRONG:${remaining}`), { cause: err, remainingAttempts: remaining });
+					throw pinErr;
+				}
 				throw err;
 			}
-			const output = y;
+			const keys = resetAuthKeys;
 			// A lost acknowledgement must not discard a locally authenticated BK.
-			await Promise.allSettled(selected.map(async ({ channel, node, nonce }) => {
-				const key = deriveVaultResetAuthKey(output, cfg.origin, cfg.userId, gen, node);
-				try {
-					const mac = computeVaultConfirmMac(key, cfg.origin, [cfg.userId, gen, node, requestId, nonce]);
-					requireValid(await channel.call('confirm', [key, mac]) === true);
-				} finally {
-					key.fill(0);
-				}
+			await Promise.allSettled(selected.map(async ({ channel, node, nonce }, i) => {
+				const key = keys[i];
+				const mac = computeVaultConfirmMac(key, cfg.origin, [cfg.userId, gen, node, requestId, nonce]);
+				requireValid(await channel.call('confirm', [key, mac]) === true);
 			}));
 			return bk;
 		} finally {
 			blindFactor.fill(0);
 			y?.fill(0);
 			wrapping?.fill(0);
+			resetAuthKeys?.forEach(k => k.fill(0));
 			selected.forEach(r => r.channel.close());
 		}
 	}
@@ -330,10 +342,12 @@ export class ThresholdVaultClient {
 			return { head: parseHead([gen, rev, hash]), initialized, pending };
 		}));
 		const heads = results.flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
-		const latest = heads[0];
-		requireValid(heads.length >= 2 && heads.every(h => !h.pending && h.initialized === latest.initialized && sameCbor(h.head, latest.head)),
-			'Manifest heads disagree or publication is pending');
-		return { head: latest.head, initialized: latest.initialized };
+		requireValid(heads.length >= 2 && !heads.some(h => h.pending), 'Manifest heads disagree or publication is pending');
+		const agreed = heads.find(candidate =>
+			heads.filter(h => h.initialized === candidate.initialized && sameCbor(h.head, candidate.head)).length >= 2,
+		);
+		requireValid(agreed, 'Manifest heads disagree or publication is pending');
+		return { head: agreed.head, initialized: agreed.initialized };
 	}
 	async fetchWitnessedFreshness(opts: FreshnessOptions) {
 		const cfg = this.config;
@@ -344,7 +358,7 @@ export class ThresholdVaultClient {
 			const [body, signature] = tuple(statement, 2);
 			const [set, witness, sequence, issued, digest] = tuple(body, 5);
 			requireValid(set === opts.setId && witness === node && integer(sequence) > 0 && sameCbor(digest, hashStructure(sth[0])));
-			requireValid(integer(issued) >= now - 900000 && Number(issued) <= now + 60000);
+			requireValid(integer(issued) >= now - 360000 && Number(issued) <= now + 60000);
 			requireValid(hybridVerify(cfg.origin, 'kt-fresh', body, pair(signature), opts.witnessKeys[node]));
 			if (opts.previous) {
 				const prev = tuple(tuple(opts.previous.statements[i], 2)[0], 5);

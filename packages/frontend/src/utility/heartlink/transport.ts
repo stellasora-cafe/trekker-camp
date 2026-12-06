@@ -21,10 +21,10 @@ export async function accountApi<T>(userId: string, endpoint: string, data: Reco
 }
 
 export const errorCodes = [
-	'UPGRADE_REQUIRED', 'STALE_EPOCH', 'REKEY_REQUIRED', 'PIN_LOCKED', 'PIN_UNAVAILABLE', 'IDENTITY_CHANGED',
+	'UPGRADE_REQUIRED', 'STALE_EPOCH', 'REKEY_REQUIRED', 'PIN_LOCKED', 'PIN_UNAVAILABLE', 'PIN_WRONG', 'IDENTITY_CHANGED',
 	'ACCOUNT_LOCKED', 'HEARTLINK_CONFLICT', 'HEARTLINK_ACCESS_DENIED', 'INVALID_HEARTLINK_REQUEST',
 	'VERIFICATION_FAILED', 'ABORTED', 'WORKER_FAILED', 'QUEUE_FULL', 'VAULT_UNCONFIGURED',
-	'PASSWORD_REQUIRED', 'STORAGE_UNAVAILABLE', 'NETWORK_ERROR', 'CAS_CONFLICT', 'DELEGATION_REVOKED',
+	'PASSWORD_REQUIRED', 'INCORRECT_PASSWORD', 'STORAGE_UNAVAILABLE', 'NETWORK_ERROR', 'CAS_CONFLICT', 'DELEGATION_REVOKED',
 ] as const;
 export type HeartlinkErrorCode = typeof errorCodes[number];
 
@@ -32,6 +32,7 @@ export function errorCode(error: unknown, fallback: HeartlinkErrorCode): Heartli
 	if (error && typeof error === 'object') {
 		const { code, message, name } = error as { code?: unknown; message?: string; name?: string };
 		if (name === 'AbortError') return 'ABORTED';
+		if (typeof message === 'string' && message.startsWith('PIN_WRONG:')) return 'PIN_WRONG';
 		return errorCodes.find(k => k === code || k === message) ?? fallback;
 	}
 	return fallback;

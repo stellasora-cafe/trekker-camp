@@ -13,7 +13,7 @@ export interface RpcOptions { priority?: Priority; signal?: AbortSignal; transfe
 export type Ready = { storageMode: StorageMode; hasIdentity: boolean };
 export type Job = { [K in Method]: { method: K; args: Args<K> } }[Method] | { method: 'open'; args: [string, string, RuntimePins] };
 export type WorkerRequest = { id: number; job: Job; port: MessagePort; priority: Priority } | { cancel: number };
-export type WorkerEvent = { type: 'result'; value: unknown } | { type: 'error'; code: HeartlinkErrorCode } |
+export type WorkerEvent = { type: 'result'; value: unknown } | { type: 'error'; code: HeartlinkErrorCode; detail?: string } |
 	{ type: 'api'; id: number; endpoint: string; data: Record<string, unknown> };
 export type ApiReply = { id: number; ok: true; value: unknown } | { id: number; ok: false; code: HeartlinkErrorCode };
 
@@ -60,7 +60,7 @@ export class HeartlinkWorkerClient {
 			port1.onmessageerror = () => reject(new Error('WORKER_FAILED'));
 			port1.onmessage = async ({ data }: MessageEvent<WorkerEvent>) => {
 				if (data.type === 'result') return resolve(data.value as T);
-				if (data.type === 'error') return reject(new Error(data.code));
+				if (data.type === 'error') return reject(new Error(data.detail ?? data.code));
 				const params = data.data;
 				try {
 					if (data.endpoint === 'heartlink/files/put-part' && params.ciphertext instanceof ArrayBuffer) params.ciphertext = toBase64(params.ciphertext);

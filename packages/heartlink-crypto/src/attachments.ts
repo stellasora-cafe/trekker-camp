@@ -73,31 +73,39 @@ export async function encryptAttachment(origin: string, cap: FileCapability, kin
 
 	async function flush() {
 		const { key, ctx, length } = state.part(index++);
-		requireValid(used === length);
-		const frame = encodeCbor(await seal(key, origin, ctx, buffer.subarray(0, used)));
-		state.frame(frame);
-		await write(frame);
-		used = 0;
-	}
-
-	for await (const data of source) {
-		bytes(data);
-		received += data.length;
-		requireValid(received <= total);
-		state.plain.update(data);
-		let offset = 0;
-		while (offset < data.length) {
-			const size = Math.min(buffer.length - used, data.length - offset);
-			buffer.set(data.subarray(offset, offset + size), used);
-			used += size;
-			offset += size;
-			if (used === buffer.length) await flush();
+		try {
+			requireValid(used === length);
+			const frame = encodeCbor(await seal(key, origin, ctx, buffer.subarray(0, used)));
+			state.frame(frame);
+			await write(frame);
+			used = 0;
+		} finally {
+			key.fill(0);
 		}
 	}
-	requireValid(received === total);
-	if (used || total === 0) await flush();
-	const manifest: Manifest = [cap[0], kind, total, index, state.cipher.digest()];
-	return { manifest, fileHash: state.plain.digest() };
+
+	try {
+		for await (const data of source) {
+			bytes(data);
+			received += data.length;
+			requireValid(received <= total);
+			state.plain.update(data);
+			let offset = 0;
+			while (offset < data.length) {
+				const size = Math.min(buffer.length - used, data.length - offset);
+				buffer.set(data.subarray(offset, offset + size), used);
+				used += size;
+				offset += size;
+				if (used === buffer.length) await flush();
+			}
+		}
+		requireValid(received === total);
+		if (used || total === 0) await flush();
+		const manifest: Manifest = [cap[0], kind, total, index, state.cipher.digest()];
+		return { manifest, fileHash: state.plain.digest() };
+	} finally {
+		buffer.fill(0);
+	}
 }
 
 // Staging lets callers stream to temporary storage and publish only after whole-file verification.
@@ -117,9 +125,14 @@ export async function decryptAttachment(origin: string, cap: FileCapability, man
 		for await (const frame of frames) {
 			requireValid(index < count);
 			const { key, ctx, length } = state.part(index++);
-			requireValid(frame.length <= length + 128);
-			state.frame(frame);
-			const clear = await open(key, origin, ctx, decodeCbor(frame) as Sealed);
+			let clear: Uint8Array;
+			try {
+				requireValid(frame.length <= length + 128);
+				state.frame(frame);
+				clear = await open(key, origin, ctx, decodeCbor(frame) as Sealed);
+			} finally {
+				key.fill(0);
+			}
 			requireValid(clear.length === length);
 			state.plain.update(clear);
 			await sink.stage(clear);

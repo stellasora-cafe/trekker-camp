@@ -42,6 +42,7 @@ export function verifyDeviceInsertion(origin: string, previousRoot: Uint8Array, 
 		requireValid(Number.isSafeInteger(index) && index >= 0 && index <= hashes.length);
 		hashes.forEach(hash => bytes(hash, 32));
 		requireValid(constantTimeEqual(root(hashes, 0, hashes.length), previousRoot));
+		requireValid(Array.isArray(newRow) && newRow.length === 3 && typeof newRow[0] === 'string');
 		const insertedKey = encodeCbor(newRow[0]);
 		for (const [position, neighbor] of [[index - 1, left], [index, right]] as const) {
 			if (position < 0 || position === hashes.length) {

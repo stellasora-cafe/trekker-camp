@@ -111,12 +111,15 @@ export class KtWitnessEngine {
 		if (request.method !== (submit ? 'POST' : 'GET')) return reply(null, 405);
 		try {
 			const input = submit ? tuple(await readBody(request), 3) : null;
+			// Authenticate the signed STH before acquiring the global witness lock.
+			const verifiedNext = input ? verifySth(this.cfg, input[0]) : null;
+			if (input) requireValid(Array.isArray(input[1]) && Array.isArray(input[2]));
 			const result = await this.store.withWitnessTransaction(async tx => {
 				let signed = await tx.get('witness', 'sth') as SignedSth | null;
 				const old = signed?.[0];
 				let changed = false;
-				if (input) {
-					const next = verifySth(this.cfg, input[0]);
+				if (input && verifiedNext) {
+					const next = verifiedNext;
 					if (old) {
 						requireValid(old[0] === next[0][0] && old[4] === next[0][4]);
 						if (old[1] === next[0][1]) requireValid(sameCbor(old, next[0]));
@@ -144,7 +147,8 @@ export class KtWitnessEngine {
 				const issued = Math.max(now, last?.[0][3] ?? 0);
 				const body = [name(this.cfg.setId), this.cfg.nodeId, (last?.[0][2] ?? 0) + 1, issued, hashStructure(signed[0])] as const;
 				const fresh = [body, hybridSign(this.cfg.origin, 'kt-fresh', body, this.cfg.witnessSecret)] as const;
-				tx.put('history', String(body[2]), fresh);
+				tx.put('history', String(body[2]), fresh, now + 7 * 86400000);
+				if (body[2] > 64) tx.delete('history', String(body[2] - 64));
 				tx.put('witness', 'fresh', fresh);
 				return [signed, fresh];
 			});

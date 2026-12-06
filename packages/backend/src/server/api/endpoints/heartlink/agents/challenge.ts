@@ -15,8 +15,8 @@ export const meta = {
 
 export const paramDef = {
 	type: 'object', properties: {
-		tokenBindingId: { type: 'string', minLength: 1, maxLength: 128 },
-	}, required: ['tokenBindingId'],
+		tokenBindingId: { type: 'string', pattern: '^[a-zA-Z0-9_-]{16,32}$' },
+	}, required: ['tokenBindingId'], additionalProperties: false,
 } as const;
 
 @Injectable()

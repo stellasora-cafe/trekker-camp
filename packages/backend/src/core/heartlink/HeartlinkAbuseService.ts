@@ -315,8 +315,11 @@ export class HeartlinkAbuseService {
 				check(initial ? seen.has(mainId) : selected.size <= 40);
 				statement = await this.caseKeys.encrypt(c.caseKeyId, binding, note);
 			} catch (error) {
-				if (error instanceof Error && 'code' in error && typeof error.code === 'string' && !['MATERIAL_UNAVAILABLE', 'INVALID_HEARTLINK_REQUEST', 'SCOPE_DENIED'].includes(error.code)) throw error;
-				const receipt = error instanceof ApiError && error.code === 'MATERIAL_UNAVAILABLE' ? 'material_unavailable' : 'tampered_rejected';
+				if (error instanceof Error && 'code' in error && typeof error.code === 'string' && !['MATERIAL_UNAVAILABLE', 'INVALID_HEARTLINK_REQUEST', 'SCOPE_DENIED', 'TAMPERED_REJECTED'].includes(error.code)) throw error;
+				const receipt = error instanceof ApiError && error.code === 'MATERIAL_UNAVAILABLE' ? 'material_unavailable'
+					: error instanceof ApiError && error.code === 'SCOPE_DENIED' ? 'scope_denied'
+					: error instanceof ApiError && error.code === 'INVALID_HEARTLINK_REQUEST' ? 'invalid_request'
+					: 'tampered_rejected';
 				await tx.delete(HeartlinkCasePart, { reportId: c.reportId, role, requestId: req.requestId, evidenceId: IsNull() });
 				await tx.insert(HeartlinkAbuseSubmission, { ...lookup, packageHash: digest, binding: '', receipt });
 				return { receipt, notify: false };
@@ -361,6 +364,8 @@ export class HeartlinkAbuseService {
 		});
 		if (result.receipt === 'tampered_rejected') throw new ApiError(errors.tampered);
 		if (result.receipt === 'material_unavailable') throw new ApiError(errors.material);
+		if (result.receipt === 'scope_denied') throw new ApiError(errors.scope);
+		if (result.receipt === 'invalid_request') throw new ApiError(errors.invalid);
 		if (result.notify) await this.deliverNotices(req.reportId);
 		return JSON.parse(result.receipt) as { reportId: string; appealId: string; state: string; version: number };
 	}
@@ -494,8 +499,33 @@ export class HeartlinkAbuseService {
 		}
 	}
 
+	private async reassignOrphanedCases() {
+		const moderators = await this.roles.getModeratorIds({ includeRoot: true, includeAdmins: true, excludeExpire: true });
+		const activeMods = new Set(moderators);
+		const openCases = await this.db.manager.createQueryBuilder(HeartlinkAbuseCase, 'c')
+			.innerJoin(HeartlinkAbuseAppeal, 'a', 'a.reportId = c.reportId')
+			.where("a.state <> 'resolved' AND a.purgedAt IS NULL")
+			.getMany();
+		for (const candidate of openCases) {
+			const current = data(candidate).assignee;
+			if (current && activeMods.has(current)) continue;
+			const replacement = moderators.find(id => id !== candidate.reporterSubject && id !== candidate.respondentSubject);
+			if (!replacement) continue;
+			await this.db.transaction(async tx => {
+				const c = await tx.findOne(HeartlinkAbuseCase, { where: { reportId: candidate.reportId }, lock: { mode: 'pessimistic_write' } });
+				if (!c) return;
+				const existing = data(c).assignee;
+				if (existing && activeMods.has(existing)) return;
+				data(c).assignee = replacement;
+				await tx.save(c);
+				if (c.compatibilityId) await tx.update(MiAbuseUserReport, c.compatibilityId, { assigneeId: replacement });
+			});
+		}
+	}
+
 	public async purge(now = new Date()) {
 		await this.deliverNotices();
+		await this.reassignOrphanedCases();
 		await this.db.manager.delete(HeartlinkCasePart, { expiresAt: LessThan(now) });
 		const stale = await this.db.manager.createQueryBuilder(HeartlinkAbuseCase, 'c')
 			.innerJoin(HeartlinkAbuseAppeal, 'a', 'a.reportId = c.reportId')
@@ -559,5 +589,15 @@ export async function detachCaseActor(tx: EntityManager, userId: string) {
 		await tx.insert(HeartlinkAbuseSubmission, { reportId: c.reportId, actorUserId: anonymous, opKind: 'account-deletion', round: 0,
 			requestId: randomUUID(), packageHash: '', binding: '', receipt: 'anonymized' });
 		await tx.save(c);
+	}
+	const assignedCases = await tx.createQueryBuilder(HeartlinkAbuseCase, 'c')
+		.where("c.accessSnapshot ->> 'assignee' = :userId", { userId })
+		.orderBy('c.reportId', 'ASC')
+		.setLock('pessimistic_write')
+		.getMany();
+	for (const c of assignedCases) {
+		delete data(c).assignee;
+		await tx.save(c);
+		if (c.compatibilityId) await tx.update(MiAbuseUserReport, c.compatibilityId, { assigneeId: null });
 	}
 }

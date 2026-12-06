@@ -34,7 +34,8 @@ async function verifiedDirectorySnapshot(tx: EntityManager, keys: HeartlinkKeySe
 	check(fields[0] === log.directoryRev && fields[5] === log.securityRev && sameCbor(fields[2], hashStructure(publicKey)) && sameCbor(fields[4], hashStructure(inboxBundle)) &&
 		sameCbor(fields[6], T(keys.origin, 'device', rows.map(r => tuple(r, 3)))) && sameCbor(entry[5], sha384(domainEncode(keys.origin, 'directory-value', [value]))));
 	const site = pair(unpack(keys.publicKeys().directory));
-	const head = await tx.findOneByOrFail(HeartlinkKtHead, { logId: 'heartlink-directory-v1', treeSize: String(BigInt(log.leafIndex) + 1n) });
+	const head = await tx.findOneBy(HeartlinkKtHead, { logId: 'heartlink-directory-v1', treeSize: String(BigInt(log.leafIndex) + 1n) });
+	check(head, 'material');
 	const [sth, sig] = tuple(unpack(head.signedHead), 2);
 	const [id, size, , mapRoot] = tuple(sth, 5);
 	check(id === head.logId && BigInt(integer(size)) === BigInt(head.treeSize) && hybridVerify(keys.origin, 'kt-sth', sth, pair(sig), site));
@@ -103,7 +104,7 @@ export async function verifyDisclosure(tx: EntityManager, keys: HeartlinkKeyServ
 	check(history && slot.stampBody && slot.serverStamp, 'material');
 	const [chain, epoch, dk, auth] = tuple(unpack(history), 4);
 	const stamp = [tuple(unpack(slot.stampBody), 17) as DeliveryStamp[0], pair(unpack(slot.serverStamp))] as const;
-	check(sameCbor(stamp, [opening[1], opening[2]]) && opening[1][2] === slot.messageId && String(opening[1][3]) === slot.convSeq);
+	check(sameCbor(stamp, [opening[1], opening[2]]) && opening[1][2] === slot.messageId && String(opening[1][3]) === slot.convSeq, 'tampered');
 	const anchor: OpeningAnchor = { actorCertChain: chain, epochAuthProof: epoch, dmUsers: users, deviceKey: pair(dk),
 		siteKey: pair(unpack(keys.publicKeys().delivery)), authStateHash: binary(auth, 48), receiptHash: computeReceiptHash(stamp) };
 	let peer: PeerDevice | undefined;
@@ -111,9 +112,9 @@ export async function verifyDisclosure(tx: EntityManager, keys: HeartlinkKeyServ
 		const [userId, deviceId, directoryRev] = opening[8];
 		const { device, identity } = await fullDevice(tx, userId, deviceId);
 		const historical = await tx.findOneBy(HeartlinkKtLog, { userId, directoryRev: integer(directoryRev) });
-		check(historical && directoryRev <= identity.directoryRev);
+		check(historical && directoryRev <= identity.directoryRev, 'tampered');
 		const { rows } = await verifiedDirectorySnapshot(tx, keys, historical);
-		check(Array.isArray(rows) && rows.some(row => sameCbor(row, [deviceId, hashStructure(unpack(device.ownerCert)), 'active'])));
+		check(Array.isArray(rows) && rows.some(row => sameCbor(row, [deviceId, hashStructure(unpack(device.ownerCert)), 'active'])), 'tampered');
 		peer = { userId, deviceId, directoryRev, publicKey: pair(unpack(device.signPk)), active: true, full: true };
 	}
 	return verifySelectiveOpening(keys.origin, opening, anchor, { peer, frames });

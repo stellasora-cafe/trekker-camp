@@ -200,5 +200,30 @@ test('partial manifest commits fence lagging reads, converge by opId and resist 
 		});
 		assert.deepEqual((await f.client.readVerifiedManifestHead()).head, next);
 		offline.mock.restore();
+		// M6: 2-of-3 quorum survives a single compromised node returning a stale non-pending head.
+		const rogue = t.mock.method(f.client, 'call', (node, action, input) => {
+			if (input[0] === 'read' && node === 'vps') {
+				const vote = [f.userId, input[1], ...expected, !initial, false];
+				return [vote, hybridSign(f.origin, 'vault-manifest-read', vote, f.roots.vps.secretKey)];
+			}
+			return call(node, action, input);
+		});
+		assert.deepEqual((await f.client.readVerifiedManifestHead()).head, next);
+		rogue.mock.restore();
 	}
+});
+
+test('dropped eval response retries same node idempotently without burning extra attempts', async t => {
+	const f = await setup(t);
+	const meta = await f.client.registerPin(f.opts);
+	let dropped = false;
+	f.after = (node, action) => {
+		if (!dropped && node === 'vps' && action === 'eval') {
+			dropped = true;
+			throw new Error('proxy dropped eval response');
+		}
+	};
+	assert.deepEqual(await f.client.recoverWithPin(f.opts.pin, meta, ['vps', 'cf']), f.opts.bk);
+	assert.equal(dropped, true);
+	for (const node of nodes) assert.equal((await f.state(node))[5], 7);
 });

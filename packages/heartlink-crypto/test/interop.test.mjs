@@ -66,8 +66,10 @@ test('independent CBOR and OpenSSL reproduce draft-11 decapsulation, HKDF, Seal,
 	const x = createPublicKey(sk('302e020100300506032b656e04220420', publicKey.subarray(64))).export({ type: 'spki', format: 'der' }).subarray(-32);
 	const ctx = ['kem', unpack(v.envelopeContext), H(Buffer.concat([kem, x])), ct];
 	assert.equal(open(xwingDecap(raw(v.inboxSeed), ct), ctx, sealed).toString('hex'), v.epochKey);
-	const exported = argon2Sync('argon2id', { message: raw(v.toprf.output), nonce: Buffer.alloc(16), memory: 65536, passes: 3, parallelism: 1, tagLength: 64 });
+	const pinSalt = K(raw(v.toprf.output), 'pin-salt', ['alice', 1], 16);
+	const exported = argon2Sync('argon2id', { message: raw(v.toprf.output), nonce: pinSalt, memory: 65536, passes: 3, parallelism: 1, tagLength: 64 });
 	assert.equal(K(exported, 'pin-slot', ['alice', 'slot', 1, 'vault']).toString('hex'), v.toprf.wrappingKey);
+	assert.equal(K(exported, 'vault-reset', ['alice', 1, 'cf']).toString('hex'), v.toprf.reset);
 });
 
 test('independent receiver authenticates and opens both DM directions, file capabilities and receipt chain', () => {
@@ -149,7 +151,9 @@ test('independent vault endpoint authenticates handshake, both record directions
 			assert.equal(clear, true);
 		} else {
 			const [reset, mac] = clear;
-			assert.deepEqual(Buffer.from(reset), K(raw(v.toprf.output), 'vault-reset', ['alice', 1, 'cf']));
+			const pinSalt = K(raw(v.toprf.output), 'pin-salt', ['alice', 1], 16);
+			const stretched = argon2Sync('argon2id', { message: raw(v.toprf.output), nonce: pinSalt, memory: 65536, passes: 3, parallelism: 1, tagLength: 64 });
+			assert.deepEqual(Buffer.from(reset), K(stretched, 'vault-reset', ['alice', 1, 'cf']));
 			assert.deepEqual(Buffer.from(mac), createHmac('sha256', reset).update(D('vault-confirm', ['alice', 1, 'cf', 'req', Buffer.alloc(32, 11)])).digest());
 		}
 	}

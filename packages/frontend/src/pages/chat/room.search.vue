@@ -16,6 +16,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 	<MkButton primary rounded @click="search">{{ i18n.ts.search }}</MkButton>
 
+	<MkInfo v-if="needUnlock" warn>{{ i18n.ts._heartlink.searchNeedUnlock }}</MkInfo>
+
 	<div v-if="indexingOlder" :class="$style.indexStatus">
 		<MkLoading :em="true"/> {{ i18n.ts._heartlink.searchingOlderEncrypted }}
 	</div>
@@ -39,6 +41,7 @@ import * as Misskey from 'misskey-js';
 import { toBase64Url } from '@trekker-camp/heartlink-crypto';
 import XMessage from './XMessage.vue';
 import MkButton from '@/components/MkButton.vue';
+import MkInfo from '@/components/MkInfo.vue';
 import { i18n } from '@/i18n.js';
 import { ensureSignin } from '@/i.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
@@ -55,6 +58,7 @@ const props = defineProps<{
 
 const searchQuery = ref('');
 const searched = ref(false);
+const needUnlock = ref(false);
 const indexingOlder = ref(false);
 const searchResults = ref<Misskey.entities.ChatMessage[]>([]);
 
@@ -62,6 +66,7 @@ async function search() {
 	const query = searchQuery.value.trim();
 	if (!query) return;
 
+	needUnlock.value = false;
 	const localIds = new Set<string>();
 	let usedLocalIndex = false;
 	try {
@@ -81,23 +86,15 @@ async function search() {
 		indexingOlder.value = false;
 	}
 
+	if (!usedLocalIndex) {
+		needUnlock.value = true;
+		searchResults.value = [];
+		searched.value = false;
+		return;
+	}
+
 	const seen = new Set<string>();
 	const merged: Misskey.entities.ChatMessage[] = [];
-
-	if (!usedLocalIndex) {
-		const legacyRes = await misskeyApi('chat/messages/search', {
-			query,
-			roomId: props.roomId,
-			userId: props.userId,
-		}).catch(() => [] as Misskey.entities.ChatMessage[]);
-
-		for (const msg of legacyRes) {
-			if (!seen.has(msg.id)) {
-				seen.add(msg.id);
-				merged.push(msg);
-			}
-		}
-	}
 
 	for (const id of localIds) {
 		if (seen.has(id)) continue;

@@ -88,7 +88,11 @@ export function deriveChainKey(ek: Uint8Array, origin: string, convId: Uint8Arra
 	const ctx = chainContext(convId, epoch, deviceId, n);
 	let ck = hkdfSha256(ek, origin, 'chain', ctx);
 	const advance = domainEncode(origin, 'advance', ctx);
-	for (let i = 0; i < Number(BigInt(n) % 128n); i++) ck = hmacSha256(ck, advance);
+	for (let i = 0; i < Number(BigInt(n) % 128n); i++) {
+		const next = hmacSha256(ck, advance);
+		ck.fill(0);
+		ck = next;
+	}
 	return ck;
 }
 
@@ -96,7 +100,11 @@ export function deriveMessageKey(ek: Uint8Array, origin: string, hdr: MessageHea
 	validateHeader(hdr);
 	const ctx = chainContext(hdr[2], hdr[3], hdr[8], hdr[11]);
 	const ck = deriveChainKey(ek, origin, hdr[2], hdr[3], hdr[8], hdr[11]);
-	return hkdfSha256(ck, origin, 'message', [ctx, hdr[11], hdr[10]]);
+	try {
+		return hkdfSha256(ck, origin, 'message', [ctx, hdr[11], hdr[10]]);
+	} finally {
+		ck.fill(0);
+	}
 }
 
 export function deriveMessageSubkeys(mk: Uint8Array, origin: string, hdr: MessageHeader) {
@@ -162,11 +170,19 @@ function signedFields(hdr: MessageHeader, c: Sealed, caps: Sealed, ft: FrankingT
 export async function encryptMessageWire(origin: string, ek: Uint8Array, hdr: MessageHeader, body: MessageBody, fileCapabilities: readonly FileCapability[], deviceSecret: HybridPair): Promise<MessageWire> {
 	const refs = references(body);
 	validateCaps(refs, fileCapabilities);
-	const { KB, KF, KC } = deriveMessageSubkeys(deriveMessageKey(ek, origin, hdr), origin, hdr);
-	const c = await seal(KB, origin, ['body', hdr], encodeCbor(body));
-	const caps = await seal(KC, origin, ['caps', hdr], encodeCbor(fileCapabilities));
-	const ft = frank(origin, KF, hdr, body, c, caps);
-	return [hdr, c, caps, ft, refs, hybridSign(origin, 'message', signedFields(hdr, c, caps, ft, refs), deviceSecret)];
+	const mk = deriveMessageKey(ek, origin, hdr);
+	const { KB, KF, KC } = deriveMessageSubkeys(mk, origin, hdr);
+	mk.fill(0);
+	try {
+		const c = await seal(KB, origin, ['body', hdr], encodeCbor(body));
+		const caps = await seal(KC, origin, ['caps', hdr], encodeCbor(fileCapabilities));
+		const ft = frank(origin, KF, hdr, body, c, caps);
+		return [hdr, c, caps, ft, refs, hybridSign(origin, 'message', signedFields(hdr, c, caps, ft, refs), deviceSecret)];
+	} finally {
+		KB.fill(0);
+		KF.fill(0);
+		KC.fill(0);
+	}
 }
 
 async function verifyBody(origin: string, wire: MessageWire, pk: HybridPair, kb: Uint8Array, kf: Uint8Array) {
@@ -179,11 +195,19 @@ async function verifyBody(origin: string, wire: MessageWire, pk: HybridPair, kb:
 }
 
 export async function decryptAndVerifyMessageWire(origin: string, ek: Uint8Array, wire: MessageWire, deviceKey: HybridPair) {
-	const { KB, KF, KC } = deriveMessageSubkeys(deriveMessageKey(ek, origin, wire[0]), origin, wire[0]);
-	const body = await verifyBody(origin, wire, deviceKey, KB, KF);
-	const capabilities = decodeCbor(await open(KC, origin, ['caps', wire[0]], wire[2])) as readonly FileCapability[];
-	validateCaps(wire[4], capabilities);
-	return { body, capabilities };
+	const mk = deriveMessageKey(ek, origin, wire[0]);
+	const { KB, KF, KC } = deriveMessageSubkeys(mk, origin, wire[0]);
+	mk.fill(0);
+	try {
+		const body = await verifyBody(origin, wire, deviceKey, KB, KF);
+		const capabilities = decodeCbor(await open(KC, origin, ['caps', wire[0]], wire[2])) as readonly FileCapability[];
+		validateCaps(wire[4], capabilities);
+		return { body, capabilities };
+	} finally {
+		KB.fill(0);
+		KF.fill(0);
+		KC.fill(0);
+	}
 }
 
 export function computeCiphertextHash(origin: string, wire: MessageWire) {
@@ -282,7 +306,10 @@ export async function createSelectiveOpening(origin: string, ek: Uint8Array, wir
 		files.push([...capability, descriptor[0]]);
 	}
 	requireValid(selected.size === 0);
-	const { KB, KF } = deriveMessageSubkeys(deriveMessageKey(ek, origin, wire[0]), origin, wire[0]);
+	const mk = deriveMessageKey(ek, origin, wire[0]);
+	const { KB, KF, KC } = deriveMessageSubkeys(mk, origin, wire[0]);
+	mk.fill(0);
+	KC.fill(0);
 	return [wire, stamp[0], stamp[1], KB, KF, anchor.actorCertChain, anchor.epochAuthProof, files, peerVerification];
 }
 

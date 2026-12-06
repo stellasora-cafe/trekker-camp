@@ -41,7 +41,7 @@ async function cases() {
 	tree.set(key, [hl.T(origin, 'grant-access', grants)]);
 	const smt = { empty, root: hex(tree.root), inclusion: encoded(tree.proof(key)), absence: encoded(tree.proof(fixed(32, 2))) };
 	const { blind, responses, y, split } = sampleShares();
-	const reset = hl.deriveVaultResetAuthKey(y, origin, 'alice', 1, 'cf');
+	const reset = await hl.deriveVaultResetAuthKey(y, origin, 'alice', 1, 'cf');
 	const confirm = hl.computeVaultConfirmMac(reset, origin, ['alice', 1, 'cf', 'req', fixed(32, 11)]);
 	const wrap = await hl.derivePinWrappingKey(y, origin, 'alice', 'slot', 1, 'vault');
 	const client = hl.createVaultClientHello('alice', 'cf', 'vault', 'v1');

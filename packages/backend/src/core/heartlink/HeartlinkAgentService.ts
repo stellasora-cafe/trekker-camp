@@ -32,9 +32,16 @@ export class HeartlinkAgentService {
 	constructor(@Inject(DI.db) private db: DataSource, private keys: HeartlinkKeyService, private events: GlobalEventService, private chat: ChatService) {}
 
 	public async challenge(tokenBindingId: string) {
+		check(/^[a-zA-Z0-9_-]{16,32}$/.test(tokenBindingId));
+		const now = new Date();
 		const nonce = toBase64Url(randomBytes(32));
-		const expiresAt = new Date(Date.now() + 60000);
-		await this.db.manager.delete(HeartlinkAgentChallenge, { expiresAt: LessThan(new Date()) });
+		const expiresAt = new Date(now.getTime() + 60000);
+		await this.db.manager.delete(HeartlinkAgentChallenge, { expiresAt: LessThan(now) });
+		const [perBinding, total] = await Promise.all([
+			this.db.manager.countBy(HeartlinkAgentChallenge, { tokenBindingId }),
+			this.db.manager.count(HeartlinkAgentChallenge),
+		]);
+		check(perBinding < 5 && total < 5000, 'limited');
 		await this.db.manager.insert(HeartlinkAgentChallenge, { nonce, tokenBindingId, expiresAt });
 		return { nonce, tokenBindingId, expiresAt: expiresAt.getTime() };
 	}

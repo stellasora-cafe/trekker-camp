@@ -30,6 +30,41 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
 	});
 }
 
+function deleteDatabaseBounded(name: string, timeoutMs = 3000): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const deletion = indexedDB.deleteDatabase(name);
+		let settled = false;
+		const fail = (err: Error) => {
+			if (settled) return;
+			settled = true;
+			window.clearTimeout(timer);
+			reject(err);
+		};
+		const timer = window.setTimeout(() => fail(new Error('STORAGE_UNAVAILABLE')), timeoutMs);
+		deletion.onsuccess = () => {
+			if (settled) return;
+			settled = true;
+			window.clearTimeout(timer);
+			resolve();
+		};
+		deletion.onblocked = () => fail(new Error('STORAGE_UNAVAILABLE'));
+		deletion.onerror = () => fail(deletion.error ?? new Error('STORAGE_UNAVAILABLE'));
+	});
+}
+
+function zeroBuffers(value: unknown) {
+	if (value instanceof Uint8Array) {
+		value.fill(0);
+	} else if (value instanceof ArrayBuffer) {
+		new Uint8Array(value).fill(0);
+	} else if (value && typeof value === 'object') {
+		for (const item of Object.values(value)) {
+			if (item instanceof Uint8Array) item.fill(0);
+			else if (item instanceof ArrayBuffer) new Uint8Array(item).fill(0);
+		}
+	}
+}
+
 async function openDatabase(name: string) {
 	const req = indexedDB.open(name, 1);
 	req.onupgradeneeded = () => req.result.createObjectStore('records');
@@ -98,11 +133,17 @@ export class AccountStore {
 		} catch (error) {
 			db?.close();
 			if (error instanceof Error && error.message === 'WIPE_PENDING') {
-				await request(indexedDB.deleteDatabase(databaseName(origin, userId)));
-				return this.open(origin, userId);
+				try {
+					await deleteDatabaseBounded(databaseName(origin, userId));
+					return this.open(origin, userId);
+				} catch {
+					store = new AccountStore(null, candidate, 'memory_only');
+				}
+			} else if (error instanceof Error && error.message === 'INVALID_LWK') {
+				throw error;
+			} else {
+				store = new AccountStore(null, candidate, 'memory_only');
 			}
-			if (error instanceof Error && error.message === 'INVALID_LWK') throw error;
-			store = new AccountStore(null, candidate, 'memory_only');
 		}
 		await store.sweepEvidence();
 		return store;
@@ -112,6 +153,7 @@ export class AccountStore {
 		this.closed = true;
 		this.lwk = null;
 		this.db?.close();
+		for (const value of this.memory.values()) zeroBuffers(value);
 		this.memory.clear();
 	}
 
@@ -286,11 +328,13 @@ export async function wipeAccountDatabase(origin: string, userId: string, persis
 	const name = databaseName(origin, userId);
 	const marker = wipePrefix + name;
 	let db: IDBDatabase | undefined;
+	let confirmedAbsent = false;
 	try {
 		if (typeof indexedDB === 'undefined') throw new Error('STORAGE_UNAVAILABLE');
 		if (!persistent && indexedDB.databases) {
 			const databases = await indexedDB.databases();
 			if (!databases.some(db => db.name === name)) {
+				confirmedAbsent = true;
 				localStorage.removeItem(marker);
 				return;
 			}
@@ -318,8 +362,12 @@ export async function wipeAccountDatabase(origin: string, userId: string, persis
 			};
 			req.onerror = () => {
 				window.clearTimeout(timeout);
-				if (absent) resolve(undefined);
-				else reject(req.error);
+				if (absent) {
+					confirmedAbsent = true;
+					resolve(undefined);
+				} else {
+					reject(req.error);
+				}
 			};
 			req.onblocked = later;
 		});
@@ -330,16 +378,11 @@ export async function wipeAccountDatabase(origin: string, userId: string, persis
 				tx.put('wiping', true);
 			});
 			db.close();
-			const deletion = indexedDB.deleteDatabase(name);
-			await new Promise<void>((resolve, reject) => {
-				deletion.onsuccess = () => resolve();
-				deletion.onblocked = () => reject(new Error('WIPE_PENDING'));
-				deletion.onerror = () => reject(deletion.error);
-			});
+			await deleteDatabaseBounded(name);
 		}
 		localStorage.removeItem(marker);
 	} catch {
-		if (persistent) {
+		if (persistent || !confirmedAbsent) {
 			try { localStorage.setItem(marker, '1'); } catch { /* Storage access can be disabled during logout. */ }
 		}
 	} finally {

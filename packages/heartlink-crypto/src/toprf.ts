@@ -36,6 +36,7 @@ function randomScalar() {
 		const data = randomBytes(32);
 		data[31] &= 31;
 		const value = littleEndian(data);
+		data.fill(0);
 		if (value > 0n && value < field.ORDER) return value;
 	}
 }
@@ -135,10 +136,19 @@ export function combineAndUnblind(origin: string, blindFactor: Uint8Array, share
 	return z.multiply(field.inv(scalar(blindFactor))).toBytes();
 }
 
-export async function derivePinWrappingKey(y: Uint8Array, origin: string, userId: string, slotId: string, regGen: Uint, providerId: string) {
+async function stretchPinOutput(y: Uint8Array, origin: string, userId: string, regGen: Uint) {
 	point(y);
 	uint(regGen);
-	const secret = await argon2idAsync(y, new Uint8Array(16), { version: 0x13, m: 65536, t: 3, p: 1, dkLen: 64 });
+	const salt = hkdfSha256(y, origin, 'pin-salt', [userId, regGen], 16);
+	try {
+		return await argon2idAsync(y, salt, { version: 0x13, m: 65536, t: 3, p: 1, dkLen: 64 });
+	} finally {
+		salt.fill(0);
+	}
+}
+
+export async function derivePinWrappingKey(y: Uint8Array, origin: string, userId: string, slotId: string, regGen: Uint, providerId: string) {
+	const secret = await stretchPinOutput(y, origin, userId, regGen);
 	try {
 		return hkdfSha256(secret, origin, 'pin-slot', [userId, slotId, regGen, providerId]);
 	} finally {
@@ -146,9 +156,25 @@ export async function derivePinWrappingKey(y: Uint8Array, origin: string, userId
 	}
 }
 
-export function deriveVaultResetAuthKey(y: Uint8Array, origin: string, userId: string, regGen: Uint, nodeId: NodeId) {
-	point(y);
-	return hkdfSha256(y, origin, 'vault-reset', [userId, regGen, nodeId]);
+export async function deriveVaultResetAuthKey(y: Uint8Array, origin: string, userId: string, regGen: Uint, nodeId: NodeId) {
+	const secret = await stretchPinOutput(y, origin, userId, regGen);
+	try {
+		return hkdfSha256(secret, origin, 'vault-reset', [userId, regGen, nodeId]);
+	} finally {
+		secret.fill(0);
+	}
+}
+
+export async function deriveVaultPinKeys(y: Uint8Array, origin: string, userId: string, slotId: string, regGen: Uint, providerId: string, nodeIds: readonly NodeId[]) {
+	const secret = await stretchPinOutput(y, origin, userId, regGen);
+	try {
+		return {
+			wrappingKey: hkdfSha256(secret, origin, 'pin-slot', [userId, slotId, regGen, providerId]),
+			resetAuthKeys: nodeIds.map(nodeId => hkdfSha256(secret, origin, 'vault-reset', [userId, regGen, nodeId])),
+		};
+	} finally {
+		secret.fill(0);
+	}
 }
 
 export type ConfirmChallenge = readonly [string, Uint, NodeId, Cbor, Uint8Array];

@@ -6283,6 +6283,46 @@ export interface Locale extends ILocale {
          */
         "pinWrong": string;
         /**
+         * 密码验证未通过，剩余约 {remaining} 次尝试机会。
+         */
+        "pinWrongRemaining": ParameterizedString<"remaining">;
+        /**
+         * 账号密码或两步验证码校验失败，请核对后重试。
+         */
+        "pinAuthFailed": string;
+        /**
+         * 浏览器本地持久化存储不可用，无法安全保存或更新密钥。
+         */
+        "pinStorageUnavailable": string;
+        /**
+         * 网络连接异常，请稍后重试。
+         */
+        "pinNetworkError": string;
+        /**
+         * 改用 256 位后备恢复码解锁
+         */
+        "useRecoveryCode": string;
+        /**
+         * 改用 6 位数字密码解锁
+         */
+        "usePinCode": string;
+        /**
+         * 请输入 256 位后备恢复码
+         */
+        "recoveryCodePlaceholder": string;
+        /**
+         * 请先解锁本机心链密钥，再在本地安全搜索加密聊天记录（不会将搜索词发送给服务器）。
+         */
+        "searchNeedUnlock": string;
+        /**
+         * 当前浏览器持久化存储（IndexedDB）不可用，心链已降级为仅内存模式。刷新或关闭标签页后本机密钥与本地草稿将丢失，请检查浏览器隐私或存储权限。
+         */
+        "memoryOnlyWarning": string;
+        /**
+         * 核对码仅用于带外人工比对（当前尚未持久化信任）；如需在本机记录「已验证」状态，请互相粘贴下方核对载荷完成校验。
+         */
+        "bilateralCodeHint": string;
+        /**
          * 256 位后备恢复码（可选）
          */
         "recoveryCodeTitle": string;

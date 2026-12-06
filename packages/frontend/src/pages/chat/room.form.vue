@@ -9,6 +9,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 	@dragover.stop="onDragover"
 	@drop.stop="onDrop"
 >
+	<div v-if="storageMode === 'memory_only'" :class="$style.memoryOnlyBanner">
+		<i class="ti ti-alert-triangle"></i>
+		<span>{{ i18n.ts._heartlink.memoryOnlyWarning }}</span>
+	</div>
+
 	<div v-if="readonlyReason" :class="$style.readonlyBanner">
 		<div :class="$style.readonlyText">
 			<i class="ti ti-lock"></i>
@@ -90,6 +95,7 @@ const driveFile = ref<Misskey.entities.DriveFile | null>(null);
 const sending = ref(false);
 const textareaReadOnly = ref(false);
 const runtimeStatus = ref(heartlinkRuntime.state.status);
+const storageMode = ref(heartlinkRuntime.state.storageMode);
 const hasCloudIdentity = ref(false);
 const serverReadonly = ref<'peer_not_upgraded' | 'room_not_upgraded' | 'rekey_pending' | null>(null);
 const legacyDraftAvailable = ref(false);
@@ -120,6 +126,7 @@ function getDraftKey() {
 
 function syncRuntimeStatus() {
 	runtimeStatus.value = heartlinkRuntime.state.status;
+	storageMode.value = heartlinkRuntime.state.storageMode;
 }
 
 function clearFile() {
@@ -436,6 +443,17 @@ onBeforeUnmount(() => {
 .send {
 	margin-left: auto;
 	color: var(--MI_THEME-accent);
+}
+
+.memoryOnlyBanner {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 14px;
+	background: var(--MI_THEME-warnBg, var(--MI_THEME-accentedBg));
+	color: var(--MI_THEME-warn, var(--MI_THEME-fg));
+	font-size: 0.84em;
+	border-bottom: 1px solid var(--MI_THEME-divider);
 }
 
 .readonlyBanner {

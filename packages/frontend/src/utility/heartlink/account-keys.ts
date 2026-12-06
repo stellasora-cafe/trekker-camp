@@ -31,7 +31,11 @@ export class AccountKeys {
 	async keys() {
 		const raw = await this.store.loadSecret(this.staging ? 'reset-identity' : 'identity');
 		if (!raw) throw new Error('UPGRADE_REQUIRED');
-		return hl.decodeCbor(raw) as LocalKeys;
+		try {
+			return hl.decodeCbor(raw) as LocalKeys;
+		} finally {
+			raw.fill(0);
+		}
 	}
 
 	private provision(bk: Uint8Array, root: Root, inbox: Uint8Array, inboxGen: number, opId: string) {
@@ -180,13 +184,16 @@ export class AccountKeys {
 	}
 
 	private async putBlob(dir: DirectoryClient, kind: string, objectId: string, keyGen: number, blob: string, opId: string,
-		expectedHead = hl.toBase64Url(new Uint8Array(48))) {
+		expectedHead = hl.toBase64Url(new Uint8Array(48)), auth?: { password?: string; token?: string }) {
 		const [, , deviceId, , secret] = await this.keys();
 		const providerId = this.pins?.providerId ?? 'account';
 		const fields = [this.userId, kind, objectId, expectedHead, providerId, keyGen, deviceId, blob, opId];
 		const signature = pack(hl.hybridSign(this.origin, 'vault-blob', fields, secret));
-		const row = await dir.api<entities.HeartlinkVaultBlobsPutResponse>('heartlink/vault/blobs/put',
-			{ kind, objectId, expectedHead, deviceId, providerId, keyGen, blob, signature, opId }, dir.signal);
+		const row = await dir.api<entities.HeartlinkVaultBlobsPutResponse>('heartlink/vault/blobs/put', {
+			kind, objectId, expectedHead, deviceId, providerId, keyGen, blob, signature, opId,
+			...(auth?.password ? { password: auth.password } : {}),
+			...(auth?.token ? { token: auth.token } : {}),
+		}, dir.signal);
 		hl.requireValid(row.headHash === hl.toBase64Url(hl.hashStructure([fields, signature])) && row.ciphertext === blob && row.opId === opId);
 		return row;
 	}
@@ -207,7 +214,7 @@ export class AccountKeys {
 		return active[0];
 	}
 
-	private async writeSlot(dir: DirectoryClient, pin: string, rootHash: Uint8Array, gen: number, opId: string, old?: entities.HeartlinkVaultBlobsGetResponse) {
+	private async writeSlot(dir: DirectoryClient, pin: string, rootHash: Uint8Array, gen: number, opId: string, old?: entities.HeartlinkVaultBlobsGetResponse, auth?: { password?: string; token?: string }) {
 		const objectId = String(gen);
 		const revision = (old?.revision ?? 0) + 1;
 		let recoveryCode: string | null = null;
@@ -234,7 +241,7 @@ export class AccountKeys {
 				// Publish the wrapped BK before the nodes retire the previous PIN.
 				const publish = async (r: PinRegistration) => {
 					const blob = pack([r.binding, r.slotId, r.commitments, r.wrappedBK]);
-					await this.putBlob(dir, 'pin-slot', objectId, revision, blob, opId, old?.headHash);
+					await this.putBlob(dir, 'pin-slot', objectId, revision, blob, opId, old?.headHash, auth);
 				};
 				if (await this.store.loadSecret('pin-journal')) await this.resumePin(dir.api, dir.signal, publish);
 				else await this.changePin(dir.api, dir.signal, pin, rootHash, active, publish);
@@ -254,7 +261,7 @@ export class AccountKeys {
 				await this.store.saveSecret(id, hl.encodeCbor([recoveryCode, blob]), true);
 			}
 		}
-		await this.putBlob(dir, 'pin-slot', objectId, revision, blob, opId, old?.headHash);
+		await this.putBlob(dir, 'pin-slot', objectId, revision, blob, opId, old?.headHash, auth);
 		return { recoveryCode };
 	}
 
@@ -359,6 +366,7 @@ export class AccountKeys {
 	}
 
 	async rotate(dir: DirectoryClient, input: DevicePinInput) {
+		hl.requireValid(typeof input.password === 'string' && input.password.length > 0, 'PASSWORD_REQUIRED');
 		const current = await dir.get(this.userId);
 		const [root] = await this.keys();
 		hl.requireValid(root[0] === current.identity.identityGen && pack(root[2]) === current.identity.ik);
@@ -370,7 +378,7 @@ export class AccountKeys {
 		if (!saved) await this.store.saveSecret('rotation', hl.encodeCbor([opId, expectedHead]), true);
 		const prior = old.opId === opId ? await this.getBlob(dir, 'pin-slot', old.objectId, old.revision - 1) : old;
 		hl.requireValid(prior.headHash === expectedHead, 'HEARTLINK_CONFLICT');
-		const result = await this.writeSlot(dir, input.pin, rootHash, root[0], opId, prior);
+		const result = await this.writeSlot(dir, input.pin, rootHash, root[0], opId, prior, { password: input.password, token: input.token });
 		await this.activate(['rotation', 'pin-operation', 'pending-slot:' + opId]);
 		return result;
 	}

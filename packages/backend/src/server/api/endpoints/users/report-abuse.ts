@@ -17,6 +17,7 @@ export const meta = {
 
 	requireCredential: true,
 	kind: 'write:report-abuse',
+	limit: { duration: 60000, max: 60 },
 
 	description: 'File an account report, reserve a Heartlink case key, or submit encrypted DM evidence.',
 	res: { type: 'object', optional: true, properties: { reportId: { type: 'string' }, appealId: { type: 'string', optional: true },
