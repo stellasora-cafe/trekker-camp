@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { load as loadYaml } from 'js-yaml';
 import ts from 'typescript';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -37,14 +38,9 @@ export function isCheckableDeclarationFile(filePath, rootDir = defaultRootDir) {
 	return true;
 }
 
-// root package.json の workspaces を信頼して、検査対象 package を列挙する。
-function readJson(filePath) {
-	return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-}
-
-function getWorkspacePackageDirs(rootDir) {
-	const rootPackageJson = readJson(path.join(rootDir, 'package.json'));
-	const directories = rootPackageJson.workspaces
+export function getWorkspacePackageDirs(rootDir) {
+	const workspaceConfig = loadYaml(fs.readFileSync(path.join(rootDir, 'pnpm-workspace.yaml'), 'utf8'));
+	const directories = workspaceConfig.packages
 		.flatMap((workspace) => workspace.includes('*') ? [...fs.globSync(workspace, { cwd: rootDir })] : [workspace])
 		.map((workspace) => path.resolve(rootDir, workspace))
 		.filter((workspaceDir) => fs.existsSync(path.join(workspaceDir, 'package.json')));

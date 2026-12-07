@@ -4,6 +4,7 @@
  */
 
 import * as fs from 'node:fs';
+import { resolve } from 'node:path';
 import sharp from 'sharp';
 import { sharpBmp } from '@misskey-dev/sharp-read-bmp';
 import type { Config } from '@/config.js';
@@ -14,10 +15,10 @@ import { correctFilename } from '@/misc/correct-filename.js';
 import { isMimeImage } from '@/misc/is-mime-image.js';
 import { IImageStreamable, ImageProcessingService, webpDefault } from '@/core/ImageProcessingService.js';
 import { createRangeStream, attachStreamCleanup, needsCleanup } from './FileServerUtils.js';
-import type { DownloadedFileResult, FileResolveResult, FileServerFileResolver } from './FileServerFileResolver.js';
+import type { ClientAssetResolveResult, DownloadedFileResult, FileResolveResult, FileServerFileResolver } from './FileServerFileResolver.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-type ProxySource = DownloadedFileResult | FileResolveResult;
+type ProxySource = ClientAssetResolveResult | DownloadedFileResult | FileResolveResult;
 type CleanupableFile = ProxySource & { cleanup: () => void };
 type AvailableFile = Exclude<ProxySource, { kind: 'not-found' | 'unavailable' }>;
 type ProxyQuery = {
@@ -265,6 +266,14 @@ export class FileServerProxyHandler {
 			if (!key) throw new StatusError('Invalid File Key', 400, 'Invalid File Key');
 
 			return await this.fileResolver.resolveFileByAccessKey(key);
+		}
+
+		const clientAssetsPrefix = `${this.config.url}/client-assets/`;
+		if (url.startsWith(clientAssetsPrefix)) {
+			// Validate the original path before URL parsing can normalize dot segments.
+			const [relativePath] = url.slice(clientAssetsPrefix.length).split(/[?#]/, 1);
+			const clientAssetsRoot = resolve(this.config.rootDir, 'packages/frontend/assets');
+			return await this.fileResolver.resolveClientAsset(clientAssetsRoot, relativePath);
 		}
 
 		return await this.fileResolver.downloadAndDetectTypeFromUrl(url);

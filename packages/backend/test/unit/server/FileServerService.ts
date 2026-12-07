@@ -798,5 +798,38 @@ describe('FileServerService', () => {
 			expect(res.headers['cache-control']).toBe('max-age=31536000, immutable');
 			expect(res.headers['content-disposition'] ?? '').toContain('dummy.png');
 		});
+
+		test('GET /proxy/:url* 本地 client-assets 不经过外网回环直接读取并转换为 webp', async () => {
+			const downloadSpy = vi.spyOn(DownloadService.prototype, 'downloadUrl');
+			try {
+				const assetUrl = `${config.url}/client-assets/trekker-camp/branding/app-icon-192-v1.png`;
+				const res = await fastify.inject({
+					method: 'GET',
+					url: `/proxy/emoji.webp?url=${encodeURIComponent(assetUrl)}&emoji=1`,
+					headers: {
+						'user-agent': 'Mozilla/5.0',
+					},
+				});
+
+				expect(res.statusCode).toBe(200);
+				expect(res.headers['content-type']).toBe('image/webp');
+				expect(downloadSpy).not.toHaveBeenCalled();
+			} finally {
+				downloadSpy.mockRestore();
+			}
+		});
+
+		test('GET /proxy/:url* 拒绝 client-assets 路径穿越', async () => {
+			const traversalUrl = `${config.url}/client-assets/%2e%2e/%2e%2e/package.json`;
+			const res = await fastify.inject({
+				method: 'GET',
+				url: `/proxy/emoji.webp?url=${encodeURIComponent(traversalUrl)}&emoji=1`,
+				headers: {
+					'user-agent': 'Mozilla/5.0',
+				},
+			});
+
+			expect(res.statusCode).toBe(404);
+		});
 	});
 });
