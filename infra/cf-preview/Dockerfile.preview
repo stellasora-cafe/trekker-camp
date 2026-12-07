@@ -1,0 +1,34 @@
+ARG BASE_IMAGE=trekker-camp-base:preview
+FROM ${BASE_IMAGE}
+
+USER root
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postgresql redis-server ca-certificates \
+    && pg_lsclusters --no-header | while read -r version cluster rest; do pg_dropcluster --stop "$version" "$cluster" || exit 1; done \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -m 0700 -o postgres -g postgres /var/lib/camp-preview/pgdata \
+    && install -d -m 0700 -o redis -g redis /var/lib/camp-preview/redis \
+    && install -d -m 0755 -o misskey -g misskey /var/lib/camp-preview/files /misskey/.config \
+    && install -d -m 0700 -o misskey -g misskey /var/lib/camp-preview/vault /var/lib/camp-preview/heartlink-files \
+    && ln -s /var/lib/camp-preview/files /misskey/files
+
+COPY --chmod=755 preview-entrypoint.sh /usr/local/bin/preview-entrypoint.sh
+COPY preview-heartlink-keys.mjs preview-vault-nodes.mjs preview-admin.mjs /usr/local/lib/camp-preview/
+COPY preview-vault-browser.js /usr/local/lib/camp-preview/
+RUN node --input-type=module <<'JS'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const assets = '/misskey/built/_frontend_vite_';
+const entries = readdirSync(assets).filter(file => /^heartlink\.worker-[\w-]+\.js$/.test(file));
+if (entries.length !== 1) throw new Error('Expected one built Heartlink web worker.');
+const entry = join(assets, entries[0]);
+const prelude = readFileSync('/usr/local/lib/camp-preview/preview-vault-browser.js', 'utf8');
+writeFileSync(entry, prelude + '\n' + readFileSync(entry, 'utf8'));
+JS
+WORKDIR /misskey
+EXPOSE 3000
+HEALTHCHECK --interval=5s --retries=20 CMD ["curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:3001/ready"]
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["/usr/local/bin/preview-entrypoint.sh"]

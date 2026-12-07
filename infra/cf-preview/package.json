@@ -1,0 +1,17 @@
+{
+  "name": "trekker-camp-cf-preview",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "wrangler types .wrangler/env.d.ts --include-runtime=false --strict-vars=false && tsc --noEmit",
+    "test": "node --test",
+    "dry-run": "wrangler deploy --dry-run --outdir dist",
+    "preview": "wrangler preview",
+    "preview:delete": "wrangler preview delete"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261203.1",
+    "typescript": "7.0.2",
+    "wrangler": "4.171.1"
+  }
+}

@@ -1,0 +1,132 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+
+const WRANGLER = fileURLToPath(new URL('../node_modules/wrangler/bin/wrangler.js', import.meta.url));
+const WORKER_NAME = 'trekker-camp-preview';
+const { PREVIEW_NAME, PREVIEW_URL, GITHUB_OUTPUT } = process.env;
+const PREVIEW_BINDINGS = [
+	'CAMP_PREVIEW_HEARTLINK_SEED',
+	'CAMP_PREVIEW_SETUP_PASSWORD',
+	'PREVIEW_ADMIN_USERNAME',
+	'PREVIEW_ADMIN_PASSWORD',
+	'PREVIEW_ALLOW_REGISTRATION',
+	'PREVIEW_SEED_TEST_USERS',
+	'PREVIEW_ACCESS_TOKEN',
+];
+
+export function workersDevUrl(result) {
+	for (const value of [...(result.preview?.urls ?? []), ...(result.deployment?.urls ?? [])]) {
+		const url = URL.parse(value);
+		if (url?.protocol === 'https:' && url.hostname.endsWith('.workers.dev')
+			&& url.href === `${url.origin}/`) return url.origin;
+	}
+	return undefined;
+}
+
+export function previewApps(apps, name) {
+	const prefix = `${WORKER_NAME}_${name}_`;
+	return apps.filter(app => app.name.startsWith(prefix));
+}
+
+function wrangler(command, args, missingCodes = []) {
+	const env = { ...process.env, FORCE_COLOR: '0', WRANGLER_SEND_METRICS: 'false' };
+	for (const name of PREVIEW_BINDINGS) delete env[name];
+	try {
+		return execFileSync(process.execPath, [WRANGLER, ...command, ...args], {
+			env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024,
+		});
+	} catch (error) {
+		// Wrangler's raw diagnostics can include request details. Report only its exit status and API codes.
+		const codes = [...`${error.stdout ?? ''}\n${error.stderr ?? ''}`.matchAll(/\[code: (\d+)\]/g)]
+			.map(match => Number(match[1]));
+		if (codes.length > 0 && codes.every(code => missingCodes.includes(code))) return null;
+		const apiError = codes.length > 0 ? `, Cloudflare API code ${codes.join(', ')}` : '';
+		throw new Error(`wrangler ${command.join(' ')} failed (exit ${error.status ?? error.code}${apiError}).`);
+	}
+}
+
+function deploy() {
+	const bindings = Object.fromEntries(PREVIEW_BINDINGS.map(name => [name, process.env[name]]).filter(([, value]) => value));
+	if (!bindings.CAMP_PREVIEW_HEARTLINK_SEED) throw new Error('CAMP_PREVIEW_HEARTLINK_SEED is required to publish a Preview.');
+	const args = ['--name', PREVIEW_NAME, '--json', '--ignore-base-config', '--var', `CAMP_PREVIEW_URL:${PREVIEW_URL}`];
+	const secretsDir = mkdtempSync(join(tmpdir(), 'camp-preview-'));
+	try {
+		const secretsFile = join(secretsDir, 'secrets.json');
+		writeFileSync(secretsFile, JSON.stringify(bindings), { mode: 0o600 });
+		args.push('--secrets-file', secretsFile);
+		const result = JSON.parse(wrangler(['preview'], args));
+		const fallback = workersDevUrl(result);
+		if (fallback && GITHUB_OUTPUT) appendFileSync(GITHUB_OUTPUT, `workers_dev_url=${fallback}\n`);
+		console.log(`Published Preview ${PREVIEW_NAME}.`);
+	} finally {
+		rmSync(secretsDir, { recursive: true, force: true });
+	}
+}
+
+async function smoke() {
+	const clientId = process.env.CF_ACCESS_CLIENT_ID;
+	const clientSecret = process.env.CF_ACCESS_CLIENT_SECRET;
+	if (Boolean(clientId) !== Boolean(clientSecret)) throw new Error('Configure both Cloudflare Access service token secrets.');
+	const headers = clientId ? { 'CF-Access-Client-Id': clientId, 'CF-Access-Client-Secret': clientSecret } : {};
+	if (process.env.PREVIEW_ACCESS_TOKEN) headers.Authorization = `Bearer ${process.env.PREVIEW_ACCESS_TOKEN}`;
+	const deadline = Date.now() + 4 * 60 * 1000;
+	let lastStatus = 'connection pending';
+	while (Date.now() < deadline) {
+		try {
+			const response = await fetch(`${PREVIEW_URL}/_preview/health`, {
+				headers, signal: AbortSignal.timeout(5_000), redirect: 'manual',
+			});
+			lastStatus = `HTTP ${response.status}`;
+			if (response.headers.get('content-type')?.includes('application/json')) {
+				const health = await response.json();
+				if (response.ok && health.status === 'ready' && health.previewUrl === PREVIEW_URL && health.running === true) {
+					console.log(`Ready: ${PREVIEW_URL}`);
+					return;
+				}
+				if (['starting', 'error', 'ready'].includes(health.status)) lastStatus += ` (${health.status})`;
+			} else {
+				await response.body?.cancel();
+			}
+		} catch {
+			lastStatus = 'connection or response unavailable';
+		}
+		await setTimeout(3_000);
+	}
+	throw new Error(`Preview did not become ready at ${PREVIEW_URL} (${lastStatus}). Check the preview-only Custom Domain and Worker/Container logs.`);
+}
+
+function cleanup() {
+	// Wrangler reports 10025 for a missing Preview and 10007 or 10090 for a missing Worker.
+	wrangler(['preview', 'delete'], ['--name', PREVIEW_NAME, '--skip-confirmation'], [10025, 10007, 10090]);
+	const apps = JSON.parse(wrangler(['containers', 'list'], ['--json']));
+	for (const app of previewApps(apps, PREVIEW_NAME)) {
+		wrangler(['containers', 'delete'], [app.id]);
+	}
+	console.log(`Removed Preview ${PREVIEW_NAME} and its container applications.`);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+	try {
+		if (!/^pr[1-9]\d*-tcweb-sscafe$/.test(PREVIEW_NAME) || PREVIEW_URL !== `https://${PREVIEW_NAME}.pudcraft.app`) {
+			throw new Error('Invalid preview name or URL.');
+		}
+		switch (process.argv[2]) {
+			case 'deploy': deploy(); break;
+			case 'smoke': await smoke(); break;
+			case 'delete': cleanup(); break;
+			default: throw new Error('Expected deploy, smoke, or delete.');
+		}
+	} catch (error) {
+		console.error(error instanceof SyntaxError ? 'Wrangler did not return valid JSON.' : error.message);
+		process.exitCode = 1;
+	}
+}
