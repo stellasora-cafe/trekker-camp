@@ -45,10 +45,16 @@ function wrangler(command, args, missingCodes = []) {
 			env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024,
 		});
 	} catch (error) {
-		// Wrangler's raw diagnostics can include request details. Report only its exit status and API codes.
-		const codes = [...`${error.stdout ?? ''}\n${error.stderr ?? ''}`.matchAll(/\[code: (\d+)\]/g)]
-			.map(match => Number(match[1]));
+		const raw = `${error.stdout ?? ''}\n${error.stderr ?? ''}`;
+		const codes = [...raw.matchAll(/\[code: (\d+)\]/g)].map(match => Number(match[1]));
 		if (codes.length > 0 && codes.every(code => missingCodes.includes(code))) return null;
+		let sanitized = raw;
+		for (const secretName of [...PREVIEW_BINDINGS, 'CLOUDFLARE_API_TOKEN']) {
+			const val = process.env[secretName];
+			if (val && val.length >= 6) sanitized = sanitized.replaceAll(val, '***');
+		}
+		const tail = sanitized.trim().split('\n').slice(-25).join('\n');
+		if (tail) console.error(tail);
 		const apiError = codes.length > 0 ? `, Cloudflare API code ${codes.join(', ')}` : '';
 		throw new Error(`wrangler ${command.join(' ')} failed (exit ${error.status ?? error.code}${apiError}).`);
 	}
