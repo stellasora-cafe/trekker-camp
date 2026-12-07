@@ -36,7 +36,7 @@ type DeveloperRequest = FastifyRequest<{ Body: Input; Querystring: Input; Params
 
 export function registerDeveloperApi(
 	fastify: FastifyInstance,
-	resolve: (name: string) => (request: DeveloperRequest, reply: FastifyReply, params: Input) => Promise<void>,
+	resolve: (name: string) => (request: DeveloperRequest, reply: FastifyReply, params: Input) => void | Promise<void>,
 ) {
 	for (const [name, route] of Object.entries(routes)) {
 		const handle = resolve(name);

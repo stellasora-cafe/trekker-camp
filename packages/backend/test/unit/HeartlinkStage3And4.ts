@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import Fastify from 'fastify';
 import { WebSocket, WebSocketServer } from 'ws';
 import { permissions } from 'misskey-js';
-import { ApiCallService } from '@/server/api/ApiCallService.js';
+import { ApiCallService, resolveApiEndpoint } from '@/server/api/ApiCallService.js';
 import { MainChannel } from '@/server/api/stream/channels/main.js';
 import { relayCaseRequest } from '@/core/heartlink/moderation-transport.js';
 import { listenAgent } from '@/server/api/stream/heartlink-agent.js';
@@ -290,8 +290,10 @@ describe('Heartlink Stage 3 and 4 on PostgreSQL', () => {
 		{ startSpan: (_: string, cb: () => unknown) => cb() } as never, agents);
 		const blocked = vi.fn();
 		const list = new appealList.default(cases);
-		http.post('/list', async (q, r) => api.handleRequest({ name: 'heartlink/abuse-appeals/list', meta: appealList.meta, params: appealList.paramDef, exec: list.exec }, q as never, r));
-		http.post('/chat', async (q, r) => api.handleRequest({ name: 'chat/read-all', meta: readAll.meta, params: readAll.paramDef, exec: blocked }, q as never, r));
+		const listEndpoint = resolveApiEndpoint({ name: 'heartlink/abuse-appeals/list', meta: appealList.meta, params: appealList.paramDef, exec: list.exec });
+		const chatEndpoint = resolveApiEndpoint({ name: 'chat/read-all', meta: readAll.meta, params: readAll.paramDef, exec: blocked });
+		http.post('/list', async (q, r) => api.handleRequest(listEndpoint, q as never, r));
+		http.post('/chat', async (q, r) => api.handleRequest(chatEndpoint, q as never, r));
 		try {
 			const socket = process.platform === 'win32' ? '\\\\.\\pipe\\hl-appeal-' + randomUUID() : join(keyDir, 'appeal.sock');
 			await http.listen({ path: socket });

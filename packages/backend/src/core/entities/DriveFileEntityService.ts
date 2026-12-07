@@ -273,8 +273,10 @@ export class DriveFileEntityService {
 				.filter(x => x != null);
 
 			const uniqueUsers = uniqueByKey(users, (user) => typeof user === 'string' ? user : user.id);
-			const packedUsers = await this.userEntityService.packMany(uniqueUsers);
-			userMap = new Map(packedUsers.map(user => [user.id, user]));
+			if (uniqueUsers.length > 0) {
+				const packedUsers = await this.userEntityService.packMany(uniqueUsers);
+				userMap = new Map(packedUsers.map(user => [user.id, user]));
+			}
 		}
 
 		// -- フォルダ情報の事前取得 --
@@ -286,8 +288,10 @@ export class DriveFileEntityService {
 				.filter(x => x != null);
 
 			const uniqueFolders = uniqueByKey(folders, (folder) => typeof folder === 'string' ? folder : folder.id);
-			const packedFolders = await this.driveFolderEntityService.packMany(uniqueFolders, { detail: true });
-			folderMap = new Map(packedFolders.map(folder => [folder.id, folder]));
+			if (uniqueFolders.length > 0) {
+				const packedFolders = await this.driveFolderEntityService.packMany(uniqueFolders, { detail: true });
+				folderMap = new Map(packedFolders.map(folder => [folder.id, folder]));
+			}
 		}
 
 		const items = await Promise.all(files.map(f => this.packNullable(

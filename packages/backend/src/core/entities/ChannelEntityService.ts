@@ -92,7 +92,7 @@ export class ChannelEntityService {
 		}
 
 		const pinnedNotes = Array.of<MiNote>();
-		if (channel.pinnedNoteIds.length > 0) {
+		if (detailed && channel.pinnedNoteIds.length > 0) {
 			pinnedNotes.push(
 				...(
 					opts?.pinnedNotes
@@ -138,54 +138,50 @@ export class ChannelEntityService {
 		src: MiChannel['id'][] | MiChannel[],
 		me?: { id: MiUser['id'] } | null | undefined,
 		detailed?: boolean,
+		options?: { preserveOrder?: boolean },
 	): Promise<Packed<'Channel'>[]> {
 		// IDのみの要素がある場合、DBからオブジェクトを取得して補う
 		const channels = src.filter(it => typeof it === 'object') as MiChannel[];
 		const ids = src.filter(it => typeof it === 'string') as MiChannel['id'][];
-		if (ids.length > 0) channels.push(...await this.channelsRepository.findBy({ id: In(ids) }));
+		if (ids.length > 0) {
+			const loaded = await this.channelsRepository.findBy({ id: In(ids) });
+			if (options?.preserveOrder) {
+				const byId = new Map(loaded.map(channel => [channel.id, channel]));
+				for (const id of ids) {
+					const channel = byId.get(id);
+					if (channel) channels.push(channel);
+				}
+			} else {
+				channels.push(...loaded);
+			}
+		}
 		if (channels.length === 0) return [];
-		channels.sort((a, b) => a.id.localeCompare(b.id));
+		if (!options?.preserveOrder) channels.sort((a, b) => a.id.localeCompare(b.id));
 
-		const bannerFiles = await this.driveFilesRepository
-			.findBy({
-				id: In(channels.map(it => it.bannerId).filter(it => it != null)),
-			})
-			.then(it => new Map(it.map(it => [it.id, it])));
-
-		const followings = me
-			? await this.channelFollowingsRepository
-				.findBy({
-					followerId: me.id,
-					followeeId: In(channels.map(it => it.id)),
-				})
-				.then(it => new Set(it.map(it => it.followeeId)))
-			: new Set<MiChannel['id']>();
-
-		const favorites = me
-			? await this.channelFavoritesRepository
-				.findBy({
-					userId: me.id,
-					channelId: In(channels.map(it => it.id)),
-				})
-				.then(it => new Set(it.map(it => it.channelId)))
-			: new Set<MiChannel['id']>();
-
-		const muting = me
-			? await this.channelMutingRepository
-				.findBy({
-					userId: me.id,
-					channelId: In(channels.map(it => it.id)),
-				})
-				.then(it => new Set(it.map(it => it.channelId)))
-			: new Set<MiChannel['id']>();
-
-		const pinnedNotes = await this.notesRepository
-			.find({
-				where: {
-					id: In(channels.flatMap(it => it.pinnedNoteIds)),
-				},
-			})
-			.then(it => new Map(it.map(it => [it.id, it])));
+		const channelIds = me ? channels.map(channel => channel.id) : [];
+		const bannerIds = [...new Set(channels.flatMap(channel => channel.bannerId ? [channel.bannerId] : []))];
+		const pinnedNoteIds = detailed ? [...new Set(channels.flatMap(channel => channel.pinnedNoteIds))] : [];
+		const [banners, followed, favorited, muted, pinned] = await Promise.all([
+			bannerIds.length > 0 ? this.driveFilesRepository.findBy({ id: In(bannerIds) }) : [],
+			me ? this.channelFollowingsRepository.find({
+				select: { followeeId: true },
+				where: { followerId: me.id, followeeId: In(channelIds) },
+			}) : [],
+			me ? this.channelFavoritesRepository.find({
+				select: { channelId: true },
+				where: { userId: me.id, channelId: In(channelIds) },
+			}) : [],
+			me ? this.channelMutingRepository.find({
+				select: { channelId: true },
+				where: { userId: me.id, channelId: In(channelIds) },
+			}) : [],
+			pinnedNoteIds.length > 0 ? this.notesRepository.findBy({ id: In(pinnedNoteIds) }) : [],
+		]);
+		const bannerFiles = new Map(banners.map(file => [file.id, file]));
+		const followings = new Set(followed.map(follow => follow.followeeId));
+		const favorites = new Set(favorited.map(favorite => favorite.channelId));
+		const muting = new Set(muted.map(mute => mute.channelId));
+		const pinnedNotes = new Map(pinned.map(note => [note.id, note]));
 
 		return Promise.all(channels.map(it => this.pack(it, me, detailed, {
 			bannerFiles,

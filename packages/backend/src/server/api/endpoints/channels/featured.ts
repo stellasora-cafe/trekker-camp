@@ -4,9 +4,11 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
+import { MemorySingleCache } from '@/misc/cache.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import type { ChannelsRepository } from '@/models/_.js';
 import { ChannelEntityService } from '@/core/entities/ChannelEntityService.js';
+import type { Packed } from '@/misc/json-schema.js';
 import { DI } from '@/di-symbols.js';
 
 export const meta = {
@@ -39,15 +41,19 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 
 		private channelEntityService: ChannelEntityService,
 	) {
-		super(meta, paramDef, async (ps, me) => {
-			const query = this.channelsRepository.createQueryBuilder('channel')
-				.where('channel.lastNotedAt IS NOT NULL')
-				.andWhere('channel.isArchived = FALSE')
-				.orderBy('channel.lastNotedAt', 'DESC');
+		const cache = new MemorySingleCache<Packed<'Channel'>[]>(1000);
+		super(meta, paramDef, (ps, me) => {
+			const fetch = async () => {
+				const query = this.channelsRepository.createQueryBuilder('channel')
+					.where('channel.lastNotedAt IS NOT NULL')
+					.andWhere('channel.isArchived = FALSE')
+					.orderBy('channel.lastNotedAt', 'DESC');
 
-			const channels = await query.limit(10).getMany();
+				const channels = await query.limit(10).getMany();
 
-			return await Promise.all(channels.map(x => this.channelEntityService.pack(x, me)));
+				return this.channelEntityService.packMany(channels, me, false, { preserveOrder: true });
+			};
+			return me || process.env.NODE_ENV === 'test' ? fetch() : cache.fetch(fetch);
 		});
 	}
 }

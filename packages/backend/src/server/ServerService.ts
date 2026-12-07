@@ -89,6 +89,7 @@ export class ServerService implements OnApplicationShutdown {
 			logger: false,
 			keepAliveTimeout: 65_000,
 			requestTimeout: 300_000,
+			// Supported Node versions close idle sockets natively during server.close().
 			forceCloseConnections: 'idle',
 		});
 		fastify.server.headersTimeout = 66_000;
@@ -135,8 +136,13 @@ export class ServerService implements OnApplicationShutdown {
 		if (!this.meta.allowExternalApRedirect) {
 			const maybeApLookupRegex = /application\/activity\+json|application\/ld\+json.+activitystreams/i;
 			fastify.addHook('onSend', (request, reply, _, done) => {
+				if (reply.statusCode < 300 || reply.statusCode >= 400) {
+					done();
+					return;
+				}
+
 				const location = reply.getHeader('location');
-				if (reply.statusCode < 300 || reply.statusCode >= 400 || typeof location !== 'string') {
+				if (typeof location !== 'string') {
 					done();
 					return;
 				}

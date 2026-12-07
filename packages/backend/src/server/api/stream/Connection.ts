@@ -44,8 +44,7 @@ import type { ChannelConstructor } from './channel.js';
 import type Channel from './channel.js';
 import type { EventEmitter } from 'events';
 
-// Each Redis broadcast is parsed once and delivered to every connection.
-const broadcastFrames = new WeakMap<GlobalEvents['broadcast']['payload'], Buffer>();
+export const TEXT_FRAME_OPTIONS = { binary: false } as const;
 const MAX_CHANNELS_PER_CONNECTION = 32;
 const MAX_SUBSCRIBING_NOTES_PER_CONNECTION = 1536;
 const MAX_BUFFERED_AMOUNT_PER_CONNECTION = 1024 * 1024 * 8; // 8MiB
@@ -137,15 +136,11 @@ export default class Connection {
 	}
 
 	@bindThis
-	public async listen(subscriber: EventEmitter, wsConnection: WebSocket.WebSocket) {
+	public async listen(subscriber: EventEmitter, wsConnection: WebSocket.WebSocket): Promise<void> {
 		this.subscriber = subscriber;
 
 		this.wsConnection = wsConnection;
 		this.wsConnection.on('message', data => this.messageQueue(() => this.onWsConnectionMessage(data)));
-
-		this.subscriber.on('broadcast', data => {
-			this.onBroadcastMessage(data);
-		});
 	}
 
 	/**
@@ -180,14 +175,8 @@ export default class Connection {
 		}
 	}
 
-	@bindThis
-	private onBroadcastMessage(data: GlobalEvents['broadcast']['payload']) {
+	public sendBroadcast(frame: Buffer): void {
 		if (this.wsConnection.readyState !== WebSocket.WebSocket.OPEN) return;
-		let frame = broadcastFrames.get(data);
-		if (!frame) {
-			frame = Buffer.from(JSON.stringify({ type: data.type, body: data.body }));
-			broadcastFrames.set(data, frame);
-		}
 		this.sendTextFrame(frame, frame.byteLength);
 	}
 
@@ -317,7 +306,7 @@ export default class Connection {
 			return;
 		}
 
-		this.wsConnection.send(message, { binary: false });
+		this.wsConnection.send(message, TEXT_FRAME_OPTIONS);
 	}
 
 	/**

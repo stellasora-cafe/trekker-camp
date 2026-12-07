@@ -12,7 +12,7 @@ import { NestLogger } from '@/NestLogger.js';
 import { HeartlinkCaseKeyService } from '@/core/heartlink/HeartlinkCaseKeyService.js';
 import { HeartlinkAbuseService } from '@/core/heartlink/HeartlinkAbuseService.js';
 import { enterModerationProcess, isCaseEndpoint } from '@/core/heartlink/moderation-transport.js';
-import { ApiCallService } from '@/server/api/ApiCallService.js';
+import { ApiCallService, resolveApiEndpoint } from '@/server/api/ApiCallService.js';
 import endpoints from '@/server/api/endpoints.js';
 
 export async function serve() {
@@ -29,10 +29,11 @@ export async function serve() {
 	const abuse = app.get(HeartlinkAbuseService);
 	const server = Fastify({ trustProxy: true, logger: false, bodyLimit: 3 * 1024 * 1024 });
 	for (const ep of endpoints.filter(e => isCaseEndpoint(e.name, { encryptionVersion: 1 }))) {
-		const endpoint = { ...ep, exec: app.get('ep:' + ep.name).exec };
+		const endpoint = resolveApiEndpoint({ ...ep, exec: app.get('ep:' + ep.name).exec });
+		const isReportAbuse = ep.name === 'users/report-abuse';
 		for (const prefix of ['/api/', '/api/client/']) {
 			server.post<{ Body: Record<string, unknown>; Querystring: Record<string, unknown> }>(prefix + ep.name, async (request, reply) => {
-				if (!isCaseEndpoint(ep.name, request.body)) return reply.code(404).send();
+				if (isReportAbuse && request.body?.encryptionVersion !== 1 && !request.body?.operation) return reply.code(404).send();
 				await api.handleRequest(endpoint, request, reply);
 				return reply;
 			});

@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { MemorySingleCache } from '@/misc/cache.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
-import { DI } from '@/di-symbols.js';
 import { FeaturedService } from '@/core/FeaturedService.js';
 import { HashtagService } from '@/core/HashtagService.js';
 
@@ -56,18 +56,22 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private featuredService: FeaturedService,
 		private hashtagService: HashtagService,
 	) {
-		super(meta, paramDef, async () => {
-			const ranking = await this.featuredService.getHashtagsRanking(10);
+		const cache = new MemorySingleCache<{ tag: string; chart: number[]; usersCount: number }[]>(1000);
+		super(meta, paramDef, () => {
+			const fetch = async () => {
+				const ranking = await this.featuredService.getHashtagsRanking(10);
 
-			const charts = ranking.length === 0 ? {} : await this.hashtagService.getCharts(ranking, 20);
+				const charts = ranking.length === 0 ? {} : await this.hashtagService.getCharts(ranking, 20);
 
-			const stats = ranking.map((tag, i) => ({
-				tag,
-				chart: charts[tag],
-				usersCount: Math.max(...charts[tag]),
-			}));
+				const stats = ranking.map((tag) => ({
+					tag,
+					chart: charts[tag],
+					usersCount: Math.max(...charts[tag]),
+				}));
 
-			return stats;
+				return stats;
+			};
+			return process.env.NODE_ENV === 'test' ? fetch() : cache.fetch(fetch);
 		});
 	}
 }

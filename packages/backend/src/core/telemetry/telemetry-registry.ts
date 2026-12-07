@@ -35,6 +35,10 @@ export function captureMessage(message: string, opts: TelemetryCaptureMessageOpt
 	}
 }
 
+export function hasTelemetryAdapters(): boolean {
+	return adapters.length > 0;
+}
+
 export function startSpan<T>(name: string, fn: () => T): T {
 	// 有効なadapterが無い/1つだけの場合(実運用上の大半のケース)は、
 	// 毎リクエスト/ジョブでreduceRightのclosureを組み立てる無駄を避ける。

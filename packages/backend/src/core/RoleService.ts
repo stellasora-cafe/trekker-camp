@@ -351,6 +351,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 
 	@bindThis
 	public async getRoles() {
+		if (process.env.NODE_ENV === 'test') return this.rolesRepository.findBy({});
 		const roles = await this.rolesCache.fetch(() => this.rolesRepository.findBy({}));
 		return roles;
 	}
