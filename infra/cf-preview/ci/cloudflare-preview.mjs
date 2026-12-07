@@ -60,6 +60,21 @@ function wrangler(command, args, missingCodes = []) {
 	}
 }
 
+export function parseWranglerJson(output) {
+	const trimmed = String(output ?? '').trim();
+	try {
+		return JSON.parse(trimmed);
+	} catch {
+		// Wrangler with containers may print Docker build/push progress lines before the final JSON payload.
+		const start = trimmed.lastIndexOf('\n{');
+		if (start >= 0) return JSON.parse(trimmed.slice(start + 1));
+		const firstBrace = trimmed.indexOf('{');
+		const lastBrace = trimmed.lastIndexOf('}');
+		if (firstBrace >= 0 && lastBrace > firstBrace) return JSON.parse(trimmed.slice(firstBrace, lastBrace + 1));
+		throw new SyntaxError('Wrangler did not return valid JSON.');
+	}
+}
+
 function deploy() {
 	const bindings = Object.fromEntries(PREVIEW_BINDINGS.map(name => [name, process.env[name]]).filter(([, value]) => value));
 	if (!bindings.CAMP_PREVIEW_HEARTLINK_SEED) throw new Error('CAMP_PREVIEW_HEARTLINK_SEED is required to publish a Preview.');
@@ -69,7 +84,7 @@ function deploy() {
 		const secretsFile = join(secretsDir, 'secrets.json');
 		writeFileSync(secretsFile, JSON.stringify(bindings), { mode: 0o600 });
 		args.push('--secrets-file', secretsFile);
-		const result = JSON.parse(wrangler(['preview'], args));
+		const result = parseWranglerJson(wrangler(['preview'], args));
 		const fallback = workersDevUrl(result);
 		if (fallback && GITHUB_OUTPUT) appendFileSync(GITHUB_OUTPUT, `workers_dev_url=${fallback}\n`);
 		console.log(`Published Preview ${PREVIEW_NAME}.`);

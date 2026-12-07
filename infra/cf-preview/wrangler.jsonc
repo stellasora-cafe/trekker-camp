@@ -26,7 +26,7 @@
       "class_name": "CampPreviewContainer",
       "image": "./Dockerfile.preview",
       "instance_type": "standard-2",
-      "max_instances": 1
+      "max_instances": 2
     }
   ],
   "previews": {
@@ -44,7 +44,7 @@
         "class_name": "CampPreviewContainer",
         "image": "./Dockerfile.preview",
         "instance_type": "standard-2",
-        "max_instances": 1
+        "max_instances": 2
       }
     ]
   }

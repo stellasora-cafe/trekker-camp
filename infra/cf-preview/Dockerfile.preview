@@ -28,7 +28,7 @@ const prelude = readFileSync('/usr/local/lib/camp-preview/preview-vault-browser.
 writeFileSync(entry, prelude + '\n' + readFileSync(entry, 'utf8'));
 JS
 WORKDIR /misskey
-EXPOSE 3000
+EXPOSE 3000 3001
 HEALTHCHECK --interval=5s --retries=20 CMD ["curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:3001/ready"]
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["/usr/local/bin/preview-entrypoint.sh"]

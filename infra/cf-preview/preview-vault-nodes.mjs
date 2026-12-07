@@ -101,7 +101,7 @@ const readiness = createServer((req, res) => {
 	const ready = existsSync(marker);
 	res.writeHead(ready ? 200 : 503, { 'Cache-Control': 'no-store' }).end(ready ? 'ready' : 'starting');
 });
-readiness.listen(3001, host);
+readiness.listen(3001, '0.0.0.0');
 servers.push(readiness);
 
 for (const signal of ['SIGTERM', 'SIGINT']) {
