@@ -162,6 +162,7 @@ jobs:
           PREVIEW_ACCESS_TOKEN: ${{ secrets.PREVIEW_ACCESS_TOKEN }}
           PREVIEW_NAME: ${{ steps.target.outputs.preview_name }}
           PREVIEW_URL: ${{ steps.target.outputs.preview_url }}
+          WORKERS_DEV_URL: ${{ steps.publish.outputs.workers_dev_url }}
         run: node ci/cloudflare-preview.mjs smoke
       - name: Publish deployment result
         if: always() && steps.announce.outputs.deployment_id != ''

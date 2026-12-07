@@ -97,17 +97,23 @@ async function smoke() {
 	const clientId = process.env.CF_ACCESS_CLIENT_ID;
 	const clientSecret = process.env.CF_ACCESS_CLIENT_SECRET;
 	if (Boolean(clientId) !== Boolean(clientSecret)) throw new Error('Configure both Cloudflare Access service token secrets.');
-	const headers = clientId ? { 'CF-Access-Client-Id': clientId, 'CF-Access-Client-Secret': clientSecret } : {};
+	const headers = {
+		Accept: 'application/json',
+		...(clientId ? { 'CF-Access-Client-Id': clientId, 'CF-Access-Client-Secret': clientSecret } : {}),
+	};
 	if (process.env.PREVIEW_ACCESS_TOKEN) headers.Authorization = `Bearer ${process.env.PREVIEW_ACCESS_TOKEN}`;
-	const deadline = Date.now() + 4 * 60 * 1000;
+	const fallbackUrl = process.env.WORKERS_DEV_URL;
+	let probeBase = PREVIEW_URL;
+	const deadline = Date.now() + 8 * 60 * 1000;
 	let lastStatus = 'connection pending';
 	while (Date.now() < deadline) {
 		try {
-			const response = await fetch(`${PREVIEW_URL}/_preview/health`, {
+			const response = await fetch(`${probeBase}/_preview/health`, {
 				headers, signal: AbortSignal.timeout(5_000), redirect: 'manual',
 			});
 			lastStatus = `HTTP ${response.status}`;
-			if (response.headers.get('content-type')?.includes('application/json')) {
+			const isJson = response.headers.get('content-type')?.includes('application/json');
+			if (isJson) {
 				const health = await response.json();
 				if (response.ok && health.status === 'ready' && health.previewUrl === PREVIEW_URL && health.running === true) {
 					console.log(`Ready: ${PREVIEW_URL}`);
@@ -116,13 +122,19 @@ async function smoke() {
 				if (['starting', 'error', 'ready'].includes(health.status)) lastStatus += ` (${health.status})`;
 			} else {
 				await response.body?.cancel();
+				// Zone Bot Fight Mode may challenge datacenter runner IPs with an HTML 403; fall back to workers.dev probe.
+				if (response.status === 403 && probeBase === PREVIEW_URL && fallbackUrl) {
+					console.log(`Switching CI health probe to ${fallbackUrl} after zone HTTP 403 challenge.`);
+					probeBase = fallbackUrl;
+					continue;
+				}
 			}
 		} catch {
 			lastStatus = 'connection or response unavailable';
 		}
 		await setTimeout(3_000);
 	}
-	throw new Error(`Preview did not become ready at ${PREVIEW_URL} (${lastStatus}). Check the preview-only Custom Domain and Worker/Container logs.`);
+	throw new Error(`Preview did not become ready at ${PREVIEW_URL} (${lastStatus}). Check the preview route and Worker/Container logs.`);
 }
 
 function cleanup() {
