@@ -304,7 +304,7 @@ async function githubLogin(clientId: string, clientSecret: string, code: string,
 		method: 'POST',
 		headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': 'trekker-camp-preview' },
 		body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, code, redirect_uri: callback }),
-		redirect: 'error',
+		redirect: 'manual',
 		signal: AbortSignal.timeout(10_000),
 	});
 	if (!tokenResponse.ok) throw new Error('GitHub OAuth token exchange failed.');
@@ -318,7 +318,7 @@ async function githubLogin(clientId: string, clientSecret: string, code: string,
 		'X-GitHub-Api-Version': '2022-11-28',
 	};
 	const api = (path: string) => fetch(`https://api.github.com${path}`, {
-		headers, redirect: 'error', signal: AbortSignal.timeout(10_000),
+		headers, redirect: 'manual', signal: AbortSignal.timeout(10_000),
 	});
 	const user = await api('/user');
 	if (!user.ok) return null;
