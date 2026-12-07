@@ -4,7 +4,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
@@ -12,6 +12,27 @@ const output = new URL('./built/heartlink_crypto_wasm.wasm', import.meta.url);
 const crate = new URL('../../services/heartlink-crypto-wasm/Cargo.toml', import.meta.url);
 const target = 'wasm32-unknown-unknown';
 const optional = process.argv.includes('--optional');
+
+function hasWasmTarget() {
+	const probe = spawnSync('rustc', ['--print', 'target-libdir', '--target', target], {
+		encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+	});
+	if (probe.status !== 0) return false;
+	const libdir = (probe.stdout ?? '').trim();
+	if (!libdir || !existsSync(libdir)) return false;
+	try {
+		return readdirSync(libdir).some(file => file.startsWith('libcore-') && file.endsWith('.rlib'));
+	} catch {
+		return false;
+	}
+}
+
+if (optional && !hasWasmTarget()) {
+	rmSync(output, { force: true });
+	console.warn(`Heartlink uses JavaScript because Cargo or the ${target} Rust target is unavailable.`);
+	process.exit(0);
+}
+
 const result = spawnSync('cargo', ['build', '--locked', '--release', '--target', target,
 	'--manifest-path', fileURLToPath(crate), '--message-format=json-render-diagnostics'], {
 	encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 16 * 1024 * 1024,
