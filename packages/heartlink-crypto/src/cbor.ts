@@ -14,9 +14,11 @@ export function bytes(value: unknown, length?: number): asserts value is Uint8Ar
 	requireValid(value instanceof Uint8Array && (length === undefined || value.length === length));
 }
 
-export function uint(value: unknown, max = 0xffffffffffffffffn): asserts value is Uint {
+const maxUint = 0xffffffffffffffffn;
+
+export function uint(value: unknown, max = maxUint): asserts value is Uint {
 	requireValid(typeof value === 'bigint' || (typeof value === 'number' && Number.isSafeInteger(value)));
-	requireValid(value >= 0 && BigInt(value) <= max);
+	requireValid(value >= 0 && ((typeof value === 'number' && max === maxUint) || value <= max));
 }
 
 export function concat(...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
@@ -39,18 +41,21 @@ export function compareBytes(a: Uint8Array, b: Uint8Array): number {
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+const loneSurrogate = /[\uD800-\uDFFF]/u;
+const minimumArgument = [24, 256, 65536, 0x100000000];
 
 function prefix(type: number, argument: Uint): Uint8Array {
-	uint(argument);
-	let value = BigInt(argument);
-	if (value < 24n) return Uint8Array.of(type * 32 + Number(value));
-	const index = value <= 255n ? 0 : value <= 65535n ? 1 : value <= 0xffffffffn ? 2 : 3;
-	const out = new Uint8Array(1 + (2 ** index));
-	out[0] = type * 32 + 24 + index;
-	for (let i = out.length - 1; i > 0; i--) {
-		out[i] = Number(value & 255n);
-		value >>= 8n;
+	const major = type << 5;
+	if (argument <= 0xffffffff) {
+		const value = Number(argument);
+		if (value < 24) return Uint8Array.of(major | value);
+		if (value < 256) return Uint8Array.of(major | 24, value);
+		if (value < 65536) return Uint8Array.of(major | 25, value >>> 8, value);
+		return Uint8Array.of(major | 26, value >>> 24, value >>> 16, value >>> 8, value);
 	}
+	const out = new Uint8Array(9);
+	out[0] = major | 27;
+	new DataView(out.buffer).setBigUint64(1, BigInt(argument));
 	return out;
 }
 
@@ -62,10 +67,11 @@ export function encodeCbor(input: Cbor): Uint8Array<ArrayBuffer> {
 		if (value === null || typeof value === 'boolean') {
 			parts.push(Uint8Array.of(value === null ? 246 : value ? 245 : 244));
 		} else if (typeof value === 'number' || typeof value === 'bigint') {
+			uint(value);
 			parts.push(prefix(0, value));
 		} else if (typeof value === 'string') {
+			requireValid(!loneSurrogate.test(value), 'Invalid Unicode string');
 			const data = encoder.encode(value);
-			requireValid(decoder.decode(data) === value, 'Invalid Unicode string');
 			parts.push(prefix(3, data.length), data);
 		} else if (value instanceof Uint8Array) {
 			parts.push(prefix(2, value.length), value);
@@ -112,6 +118,7 @@ export function decodeCbor(data: Uint8Array, { maxDepth = 128, maxItems = 16384,
 	let remaining = maxItems;
 	bytes(data);
 	let pos = 0;
+	let view: DataView | undefined;
 
 	function read(depth: number): Cbor {
 		requireValid(depth <= maxDepth && pos < data.length && remaining-- > 0);
@@ -120,14 +127,21 @@ export function decodeCbor(data: Uint8Array, { maxDepth = 128, maxItems = 16384,
 		const arg = initial & 31;
 		if (initial === 244 || initial === 245) return initial === 245;
 		if (initial === 246) return null;
-		requireValid([0, 2, 3, 4, 5].includes(type) && arg < 28);
-		let value = BigInt(arg);
+		requireValid((type === 0 || (type >= 2 && type <= 5)) && arg < 28);
+		let value: Uint = arg;
 		if (arg >= 24) {
-			const count = 2 ** (arg - 24);
+			const width = arg - 24;
+			const count = 1 << width;
 			requireValid(pos + count <= data.length);
-			value = 0n;
-			for (let i = 0; i < count; i++) value = (value << 8n) | BigInt(data[pos++]);
-			requireValid(value >= [24n, 256n, 65536n, 0x100000000n][arg - 24]);
+			if (width === 3) {
+				view ??= new DataView(data.buffer, data.byteOffset, data.byteLength);
+				value = view.getBigUint64(pos);
+			} else {
+				value = 0;
+				for (let i = 0; i < count; i++) value = value * 256 + data[pos + i];
+			}
+			pos += count;
+			requireValid(value >= minimumArgument[width]);
 		}
 		if (type === 0) return value <= Number.MAX_SAFE_INTEGER ? Number(value) : value;
 		requireValid(value <= data.length - pos);
@@ -135,7 +149,7 @@ export function decodeCbor(data: Uint8Array, { maxDepth = 128, maxItems = 16384,
 		if (type === 2 || type === 3) {
 			pos += length;
 			const span = data.subarray(pos - length, pos);
-			return type === 2 ? Uint8Array.from(span) : decoder.decode(span);
+			return type === 2 ? new Uint8Array(span) : decoder.decode(span);
 		}
 		requireValid(length <= maxContainerLength && length * (type === 4 ? 1 : 2) <= remaining);
 		if (type === 4) {
@@ -162,15 +176,26 @@ export function decodeCbor(data: Uint8Array, { maxDepth = 128, maxItems = 16384,
 }
 
 export function toBase64Url(input: Uint8Array): string {
+	const native = (Uint8Array.prototype as Uint8Array & {
+		toBase64?: (options: { alphabet: 'base64url'; omitPadding: true }) => string;
+	}).toBase64;
+	if (native) return native.call(input, { alphabet: 'base64url', omitPadding: true });
 	let binary = '';
 	for (const byte of input) binary += String.fromCharCode(byte);
 	return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 }
 
 export function fromBase64Url(input: string): Uint8Array {
-	requireValid(/^[A-Za-z0-9_-]*$/.test(input));
+	requireValid(typeof input === 'string' && !/[^A-Za-z0-9_-]/.test(input));
+	const native = (Uint8Array as typeof Uint8Array & {
+		fromBase64?: (input: string, options: { alphabet: 'base64url'; lastChunkHandling: 'strict' }) => Uint8Array;
+	}).fromBase64;
+	const remainder = input.length % 4;
+	requireValid(remainder !== 1);
+	if (native) return native(input + (remainder === 0 ? '' : '='.repeat(4 - remainder)), { alphabet: 'base64url', lastChunkHandling: 'strict' });
 	const binary = atob(input.replaceAll('-', '+').replaceAll('_', '/'));
-	const out = Uint8Array.from(binary, c => c.charCodeAt(0));
+	const out = new Uint8Array(binary.length);
+	for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
 	requireValid(toBase64Url(out) === input);
 	return out;
 }

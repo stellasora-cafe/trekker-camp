@@ -16,31 +16,36 @@ const label = Uint8Array.of(0x5c, 0x2e, 0x2f, 0x2f, 0x5e, 0x5c);
 function expand(secretKey: Uint8Array) {
 	bytes(secretKey, 32);
 	const seed = shake256(secretKey, { dkLen: 96 });
-	const kem = ml_kem768.keygen(seed.subarray(0, 64));
-	const scalar = seed.slice(64);
-	seed.fill(0);
-	return { kem, scalar };
+	try {
+		const kem = ml_kem768.keygen(seed.subarray(0, 64));
+		return { kem, scalar: seed.slice(64) };
+	} finally {
+		seed.fill(0);
+	}
 }
 
 export function xwingKeyGenFromSeed(seed: Uint8Array) {
 	const { kem, scalar } = expand(seed);
-	const publicKey = concat(kem.publicKey, x25519.getPublicKey(scalar));
-	kem.secretKey.fill(0);
-	scalar.fill(0);
-	return { publicKey, secretKey: Uint8Array.from(seed) };
+	try {
+		const publicKey = concat(kem.publicKey, x25519.getPublicKey(scalar));
+		return { publicKey, secretKey: new Uint8Array(seed) };
+	} finally {
+		kem.secretKey.fill(0);
+		scalar.fill(0);
+	}
 }
 
 export function xwingKeyGen() {
-	return xwingKeyGenFromSeed(randomBytes(32));
+	const seed = randomBytes(32);
+	try {
+		return xwingKeyGenFromSeed(seed);
+	} finally {
+		seed.fill(0);
+	}
 }
 
 function combine(pq: Uint8Array, dh: Uint8Array, ctX: Uint8Array, pkX: Uint8Array) {
-	try {
-		return sha3_256.create().update(pq).update(dh).update(ctX).update(pkX).update(label).digest();
-	} finally {
-		pq.fill(0);
-		dh.fill(0);
-	}
+	return sha3_256.create().update(pq).update(dh).update(ctX).update(pkX).update(label).digest();
 }
 
 export function xwingEncapsulateDerand(publicKey: Uint8Array, seed: Uint8Array) {
@@ -50,12 +55,24 @@ export function xwingEncapsulateDerand(publicKey: Uint8Array, seed: Uint8Array) 
 	const scalar = seed.subarray(32);
 	const ctX = x25519.getPublicKey(scalar);
 	const dh = x25519.getSharedSecret(scalar, pkX);
-	const pq = ml_kem768.encapsulate(publicKey.subarray(0, 1184), seed.subarray(0, 32));
-	return { ciphertext: concat(pq.cipherText, ctX), sharedSecret: combine(pq.sharedSecret, dh, ctX, pkX) };
+	let kemShared: Uint8Array | undefined;
+	try {
+		const pq = ml_kem768.encapsulate(publicKey.subarray(0, 1184), seed.subarray(0, 32));
+		kemShared = pq.sharedSecret;
+		return { ciphertext: concat(pq.cipherText, ctX), sharedSecret: combine(kemShared, dh, ctX, pkX) };
+	} finally {
+		kemShared?.fill(0);
+		dh.fill(0);
+	}
 }
 
 export function xwingEncapsulate(publicKey: Uint8Array) {
-	return xwingEncapsulateDerand(publicKey, randomBytes(64));
+	const seed = randomBytes(64);
+	try {
+		return xwingEncapsulateDerand(publicKey, seed);
+	} finally {
+		seed.fill(0);
+	}
 }
 
 export function xwingDecapsulate(secretKey: Uint8Array, ciphertext: Uint8Array) {
@@ -69,11 +86,12 @@ export function xwingDecapsulate(secretKey: Uint8Array, ciphertext: Uint8Array) 
 		} catch {
 			dh = new Uint8Array(32);
 		}
-		const kemShared = ml_kem768.decapsulate(ciphertext.subarray(0, 1088), kem.secretKey);
+		let kemShared: Uint8Array | undefined;
 		try {
+			kemShared = ml_kem768.decapsulate(ciphertext.subarray(0, 1088), kem.secretKey);
 			return combine(kemShared, dh, ctX, x25519.getPublicKey(scalar));
 		} finally {
-			kemShared.fill(0);
+			kemShared?.fill(0);
 			dh.fill(0);
 		}
 	} finally {
@@ -88,7 +106,7 @@ export function generateHybridSignKeyPair(edSeed: Uint8Array = randomBytes(32), 
 	bytes(edSeed, 32);
 	bytes(dsaSeed, 32);
 	const dsa = ml_dsa65.keygen(dsaSeed);
-	return { publicKey: [ed25519.getPublicKey(edSeed), dsa.publicKey], secretKey: [Uint8Array.from(edSeed), dsa.secretKey] };
+	return { publicKey: [ed25519.getPublicKey(edSeed), dsa.publicKey], secretKey: [new Uint8Array(edSeed), dsa.secretKey] };
 }
 
 export function hybridSign(origin: string, role: string, fields: Cbor, secretKey: HybridPair): HybridPair {
