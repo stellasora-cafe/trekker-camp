@@ -4,10 +4,19 @@
  */
 
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import test from 'node:test';
-import { isCheckableDeclarationFile } from './check-dts.mjs';
+import { getWorkspacePackageDirs, isCheckableDeclarationFile } from './check-dts.mjs';
 
 const rootDir = '/repo';
+
+test('discovers TypeScript packages from the pnpm workspace', () => {
+	const root = path.resolve(import.meta.dirname, '..');
+	const packages = getWorkspacePackageDirs(root);
+	assert.ok(packages.includes(path.join(root, 'packages/backend')));
+	assert.ok(packages.includes(path.join(root, 'packages/misskey-js/generator')));
+	assert.ok(!packages.includes(path.join(root, 'infra/cf-preview')));
+});
 
 test('detects repository-owned declaration files that should be checked', () => {
 	assert.equal(isCheckableDeclarationFile(`${rootDir}/packages/frontend/@types/theme.d.ts`, rootDir), true);
