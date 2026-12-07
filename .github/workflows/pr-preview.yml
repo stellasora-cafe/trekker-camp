@@ -23,6 +23,7 @@ permissions:
 
 env:
   PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+  CLOUDFLARE_WORKERS_SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN || 'hepudding' }}
 
 concurrency:
   group: ${{ (github.event.action == 'closed' || inputs.action == 'delete') && format('camp-preview-cleanup-{0}', github.run_id) || format('camp-preview-build-pr-{0}', github.event.pull_request.number || inputs.pr_number) }}
@@ -46,10 +47,16 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GITHUB_OAUTH_COOKIE_SECRET: ${{ secrets.GITHUB_OAUTH_COOKIE_SECRET }}
+          PREVIEW_ACCESS_TOKEN: ${{ secrets.PREVIEW_ACCESS_TOKEN }}
         run: |
           if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
             echo '::notice::Preview skipped. Configure CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.'
             exit 0
+          fi
+          if [[ -z "$GITHUB_OAUTH_COOKIE_SECRET" || -z "$PREVIEW_ACCESS_TOKEN" ]]; then
+            echo '::error::Configure GITHUB_OAUTH_COOKIE_SECRET and PREVIEW_ACCESS_TOKEN to publish and verify a protected preview.'
+            exit 1
           fi
           echo 'ready=true' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7.0.1
@@ -133,7 +140,6 @@ jobs:
             await require('./preview-workflow/infra/cf-preview/ci/github-preview.cjs')({ github, context, core }).resolve('deploy');
       - name: Publish Cloudflare Worker Preview
         if: steps.current.outputs.run == 'true'
-        id: publish
         working-directory: preview-workflow/infra/cf-preview
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -144,6 +150,7 @@ jobs:
           PREVIEW_ALLOW_REGISTRATION: ${{ vars.PREVIEW_ALLOW_REGISTRATION }}
           PREVIEW_SEED_TEST_USERS: ${{ vars.PREVIEW_SEED_TEST_USERS }}
           PREVIEW_ACCESS_TOKEN: ${{ secrets.PREVIEW_ACCESS_TOKEN }}
+          GITHUB_OAUTH_COOKIE_SECRET: ${{ secrets.PREVIEW_OAUTH_COOKIE_SECRET }}
           PREVIEW_NAME: ${{ steps.target.outputs.preview_name }}
           PREVIEW_URL: ${{ steps.target.outputs.preview_url }}
           BUILDX_BUILDER: default
@@ -152,17 +159,14 @@ jobs:
           CAMP_PREVIEW_HEARTLINK_SEED="$(< "$RUNNER_TEMP/camp-preview-heartlink-seed")"
           rm -f "$RUNNER_TEMP/camp-preview-heartlink-seed"
           node ci/cloudflare-preview.mjs deploy
-      - name: Wait for the public preview
+      - name: Wait for the preview
         if: steps.current.outputs.run == 'true'
         id: smoke
         working-directory: preview-workflow/infra/cf-preview
         env:
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           PREVIEW_ACCESS_TOKEN: ${{ secrets.PREVIEW_ACCESS_TOKEN }}
           PREVIEW_NAME: ${{ steps.target.outputs.preview_name }}
           PREVIEW_URL: ${{ steps.target.outputs.preview_url }}
-          WORKERS_DEV_URL: ${{ steps.publish.outputs.workers_dev_url }}
         run: node ci/cloudflare-preview.mjs smoke
       - name: Publish deployment result
         if: always() && steps.announce.outputs.deployment_id != ''
@@ -170,7 +174,6 @@ jobs:
         env:
           HEAD_SHA: ${{ steps.target.outputs.head_sha }}
           DEPLOYMENT_ID: ${{ steps.announce.outputs.deployment_id }}
-          WORKERS_DEV_URL: ${{ steps.publish.outputs.workers_dev_url }}
           RESULT: ${{ steps.smoke.outcome == 'success' && 'success' || (job.status == 'cancelled' || (steps.current.outcome == 'success' && steps.current.outputs.run != 'true')) && 'cancelled' || 'failure' }}
         with:
           script: |

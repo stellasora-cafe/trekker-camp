@@ -4,15 +4,16 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { previewOrigin } from './github-preview.cjs';
 
 const WRANGLER = fileURLToPath(new URL('../node_modules/wrangler/bin/wrangler.js', import.meta.url));
 const WORKER_NAME = 'trekker-camp-preview';
-const { PREVIEW_NAME, PREVIEW_URL, GITHUB_OUTPUT } = process.env;
+const { PREVIEW_NAME, PREVIEW_URL, CLOUDFLARE_WORKERS_SUBDOMAIN } = process.env;
 const PREVIEW_BINDINGS = [
 	'CAMP_PREVIEW_HEARTLINK_SEED',
 	'CAMP_PREVIEW_SETUP_PASSWORD',
@@ -21,16 +22,8 @@ const PREVIEW_BINDINGS = [
 	'PREVIEW_ALLOW_REGISTRATION',
 	'PREVIEW_SEED_TEST_USERS',
 	'PREVIEW_ACCESS_TOKEN',
+	'GITHUB_OAUTH_COOKIE_SECRET',
 ];
-
-export function workersDevUrl(result) {
-	for (const value of [...(result.preview?.urls ?? []), ...(result.deployment?.urls ?? [])]) {
-		const url = URL.parse(value);
-		if (url?.protocol === 'https:' && url.hostname.endsWith('.workers.dev')
-			&& url.href === `${url.origin}/`) return url.origin;
-	}
-	return undefined;
-}
 
 export function previewApps(apps, name) {
 	const prefix = `${WORKER_NAME}_${name}_`;
@@ -60,21 +53,6 @@ function wrangler(command, args, missingCodes = []) {
 	}
 }
 
-export function parseWranglerJson(output) {
-	const trimmed = String(output ?? '').trim();
-	try {
-		return JSON.parse(trimmed);
-	} catch {
-		// Wrangler with containers may print Docker build/push progress lines before the final JSON payload.
-		const start = trimmed.lastIndexOf('\n{');
-		if (start >= 0) return JSON.parse(trimmed.slice(start + 1));
-		const firstBrace = trimmed.indexOf('{');
-		const lastBrace = trimmed.lastIndexOf('}');
-		if (firstBrace >= 0 && lastBrace > firstBrace) return JSON.parse(trimmed.slice(firstBrace, lastBrace + 1));
-		throw new SyntaxError('Wrangler did not return valid JSON.');
-	}
-}
-
 function deploy() {
 	const bindings = Object.fromEntries(PREVIEW_BINDINGS.map(name => [name, process.env[name]]).filter(([, value]) => value));
 	if (!bindings.CAMP_PREVIEW_HEARTLINK_SEED) throw new Error('CAMP_PREVIEW_HEARTLINK_SEED is required to publish a Preview.');
@@ -84,9 +62,7 @@ function deploy() {
 		const secretsFile = join(secretsDir, 'secrets.json');
 		writeFileSync(secretsFile, JSON.stringify(bindings), { mode: 0o600 });
 		args.push('--secrets-file', secretsFile);
-		const result = parseWranglerJson(wrangler(['preview'], args));
-		const fallback = workersDevUrl(result);
-		if (fallback && GITHUB_OUTPUT) appendFileSync(GITHUB_OUTPUT, `workers_dev_url=${fallback}\n`);
+		wrangler(['preview'], args);
 		console.log(`Published Preview ${PREVIEW_NAME}.`);
 	} finally {
 		rmSync(secretsDir, { recursive: true, force: true });
@@ -94,21 +70,13 @@ function deploy() {
 }
 
 async function smoke() {
-	const clientId = process.env.CF_ACCESS_CLIENT_ID;
-	const clientSecret = process.env.CF_ACCESS_CLIENT_SECRET;
-	if (Boolean(clientId) !== Boolean(clientSecret)) throw new Error('Configure both Cloudflare Access service token secrets.');
-	const headers = {
-		Accept: 'application/json',
-		...(clientId ? { 'CF-Access-Client-Id': clientId, 'CF-Access-Client-Secret': clientSecret } : {}),
-	};
+	const headers = { Accept: 'application/json' };
 	if (process.env.PREVIEW_ACCESS_TOKEN) headers.Authorization = `Bearer ${process.env.PREVIEW_ACCESS_TOKEN}`;
-	const fallbackUrl = process.env.WORKERS_DEV_URL;
-	let probeBase = PREVIEW_URL;
 	const deadline = Date.now() + 8 * 60 * 1000;
 	let lastStatus = 'connection pending';
 	while (Date.now() < deadline) {
 		try {
-			const response = await fetch(`${probeBase}/_preview/health`, {
+			const response = await fetch(`${PREVIEW_URL}/_preview/health`, {
 				headers, signal: AbortSignal.timeout(5_000), redirect: 'manual',
 			});
 			lastStatus = `HTTP ${response.status}`;
@@ -122,12 +90,6 @@ async function smoke() {
 				if (['starting', 'error', 'ready'].includes(health.status)) lastStatus += ` (${health.status})`;
 			} else {
 				await response.body?.cancel();
-				// Zone Bot Fight Mode may challenge datacenter runner IPs with an HTML 403; fall back to workers.dev probe.
-				if (response.status === 403 && probeBase === PREVIEW_URL && fallbackUrl) {
-					console.log(`Switching CI health probe to ${fallbackUrl} after zone HTTP 403 challenge.`);
-					probeBase = fallbackUrl;
-					continue;
-				}
 			}
 		} catch {
 			lastStatus = 'connection or response unavailable';
@@ -149,8 +111,8 @@ function cleanup() {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
 	try {
-		if (!/^pr[1-9]\d*-tcweb-sscafe$/.test(PREVIEW_NAME) || PREVIEW_URL !== `https://${PREVIEW_NAME}.pudcraft.app`) {
-			throw new Error('Invalid preview name or URL.');
+		if (PREVIEW_URL !== previewOrigin(PREVIEW_NAME, CLOUDFLARE_WORKERS_SUBDOMAIN)) {
+			throw new Error('PREVIEW_URL must match the canonical workers.dev Preview URL.');
 		}
 		switch (process.argv[2]) {
 			case 'deploy': deploy(); break;

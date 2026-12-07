@@ -5,24 +5,32 @@
 
 const MARKER = '<!-- trekker-camp-cf-preview -->';
 
-function previewTarget(value) {
+function previewOrigin(name, subdomain) {
+	subdomain ||= 'hepudding';
+	if (!/^pr[1-9]\d*$/.test(name) || !/^[a-z0-9-]+$/.test(subdomain)) {
+		throw new Error('Invalid Preview name or CLOUDFLARE_WORKERS_SUBDOMAIN.');
+	}
+	return `https://${name}-trekker-camp-preview.${subdomain}.workers.dev`;
+}
+
+function previewTarget(value, subdomain = process.env.CLOUDFLARE_WORKERS_SUBDOMAIN) {
 	const number = Number(value);
 	if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(number)) {
 		throw new Error('pr_number must be a positive integer.');
 	}
-	const name = `pr${number}-tcweb-sscafe`;
-	return { number, name, url: `https://${name}.pudcraft.app`, environment: `preview/pr-${number}` };
+	const name = `pr${number}`;
+	return { number, name, url: previewOrigin(name, subdomain), environment: `preview/pr-${number}` };
 }
 
 module.exports = function previewGitHub({ github, context, core, env = process.env }) {
-	const target = previewTarget(env.PR_NUMBER);
+	const target = previewTarget(env.PR_NUMBER, env.CLOUDFLARE_WORKERS_SUBDOMAIN);
 	const source = context.payload.pull_request;
 	const repo = context.repo;
 	const { issues, pulls, repos } = github.rest;
 	const runUrl = `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`;
 	const commit = env.HEAD_SHA;
 
-	async function comment(status, fallback) {
+	async function comment(status) {
 		const body = [
 			MARKER,
 			'### 旅人营地 PR 预览',
@@ -31,7 +39,7 @@ module.exports = function previewGitHub({ github, context, core, env = process.e
 			'| --- | --- |',
 			`| 状态 | **${status}** · [工作流](${runUrl}) |`,
 			`| 预览 | ${target.url} |`,
-			...(fallback ? [`| workers.dev | ${fallback} |`] : []),
+			'| 登录 | GitHub OAuth · `stellasora-cafe` 有效组织成员或 `stellasora-cafe/trekker-camp` 仓库维护者 |',
 			`| 提交 | \`${commit}\` |`,
 			'| 运行环境 | CF Containers standard-2 · 临时 PostgreSQL / Redis · 空闲 15 分钟后休眠 |',
 			`| 更新 | ${new Date().toISOString()} |`,
@@ -117,17 +125,16 @@ module.exports = function previewGitHub({ github, context, core, env = process.e
 
 		async finish() {
 			const deploymentId = Number(env.DEPLOYMENT_ID);
-			const fallback = env.WORKERS_DEV_URL;
 			switch (env.RESULT) {
 				case 'success':
 					await status(deploymentId, 'success', 'Preview is ready', target.url);
-					await Promise.all([deactivate(deploymentId), comment('Ready', fallback)]);
+					await Promise.all([deactivate(deploymentId), comment('Ready')]);
 					break;
 				case 'cancelled':
 					await Promise.all([status(deploymentId, 'inactive', 'Preview build cancelled'), comment('Cancelled')]);
 					break;
 				default:
-					await Promise.all([status(deploymentId, 'failure', 'Preview deployment failed'), comment('Failed', fallback)]);
+					await Promise.all([status(deploymentId, 'failure', 'Preview deployment failed'), comment('Failed')]);
 			}
 		},
 
@@ -143,3 +150,4 @@ module.exports = function previewGitHub({ github, context, core, env = process.e
 };
 
 module.exports.previewTarget = previewTarget;
+module.exports.previewOrigin = previewOrigin;

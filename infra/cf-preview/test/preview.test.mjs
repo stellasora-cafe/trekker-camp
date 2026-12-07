@@ -5,22 +5,28 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import previewGitHub, { previewTarget } from '../ci/github-preview.cjs';
-import { previewApps, workersDevUrl } from '../ci/cloudflare-preview.mjs';
+import previewGitHub, { previewOrigin, previewTarget } from '../ci/github-preview.cjs';
+import { previewApps } from '../ci/cloudflare-preview.mjs';
 import {
 	containerRequest, healthResponse, isHtmlNavigation, robotsResponse, unavailableResponse,
 } from '../src/preview-utils.ts';
 
-const previewUrl = 'https://pr51-tcweb-sscafe.pudcraft.app';
+const previewUrl = 'https://pr52-trekker-camp-preview.hepudding.workers.dev';
 const health = { status: 'starting', previewUrl, running: true, lastError: null };
 
 test('PR numbers map to stable preview names, URLs and environments', () => {
-	assert.deepEqual(previewTarget('51'), {
-		number: 51, name: 'pr51-tcweb-sscafe', url: previewUrl, environment: 'preview/pr-51',
+	assert.deepEqual(previewTarget('52', ''), {
+		number: 52, name: 'pr52', url: previewUrl, environment: 'preview/pr-52',
 	});
+	assert.equal(previewOrigin('pr52'), previewUrl);
+	assert.equal(previewTarget('52', 'my-camp').url, 'https://pr52-trekker-camp-preview.my-camp.workers.dev');
 	for (const invalid of ['0', '051', '1/2', ' 51', '9007199254740992', '']) {
 		assert.throws(() => previewTarget(invalid));
 	}
+	for (const invalid of ['example.com', 'example/path', 'Example', ' example']) {
+		assert.throws(() => previewTarget('52', invalid));
+	}
+	assert.throws(() => previewOrigin('pr052'));
 });
 
 test('navigation excludes APIs, upgrades and non-idempotent requests', () => {
@@ -75,7 +81,7 @@ test('container forwarding preserves requests and normalizes the public host and
 	assert.equal(forwarded.method, 'POST');
 	assert.equal(forwarded.redirect, 'manual');
 	assert.equal(forwarded.headers.get('X-Forwarded-Proto'), 'https');
-	assert.equal(forwarded.headers.get('X-Forwarded-Host'), 'pr51-tcweb-sscafe.pudcraft.app');
+	assert.equal(forwarded.headers.get('X-Forwarded-Host'), new URL(previewUrl).host);
 	assert.equal(forwarded.headers.get('X-Forwarded-For'), '192.0.2.2');
 	assert.equal(forwarded.headers.get('CF-Access-Client-Secret'), null);
 	assert.equal(forwarded.headers.get('Cookie'), 'session=example');
@@ -98,22 +104,14 @@ test('WebSocket 101 remains the original response and HTTP preserves cookies', a
 	assert.equal(await response.text(), 'body');
 });
 
-test('uses the stable workers.dev alias when available and accepts only URL origins', () => {
-	const fallback = 'https://pr51-tcweb-sscafe-trekker-camp-preview.example.workers.dev';
-	const deployment = { urls: ['https://snapshot-trekker-camp-preview.example.workers.dev'] };
-	assert.equal(workersDevUrl({ preview: { urls: [previewUrl, fallback] }, deployment }), fallback);
-	assert.equal(workersDevUrl({ preview: { urls: [previewUrl] }, deployment }), deployment.urls[0]);
-	assert.equal(workersDevUrl({ preview: { urls: [`${fallback}/token`, 'https://workers.dev.bad.example'] } }), undefined);
-});
-
 test('cleanup selects only the named Preview’s applications', () => {
 	const apps = [
 		{ id: 'production', name: 'trekker-camp-preview-camppreviewcontainer' },
-		{ id: 'other-pr', name: 'trekker-camp-preview_pr510-tcweb-sscafe_CampPreviewContainer' },
-		{ id: 'other-worker', name: 'other_pr51-tcweb-sscafe_CampPreviewContainer' },
-		{ id: 'this-pr', name: 'trekker-camp-preview_pr51-tcweb-sscafe_CampPreviewContainer' },
+		{ id: 'other-pr', name: 'trekker-camp-preview_pr520_CampPreviewContainer' },
+		{ id: 'other-worker', name: 'other_pr52_CampPreviewContainer' },
+		{ id: 'this-pr', name: 'trekker-camp-preview_pr52_CampPreviewContainer' },
 	];
-	assert.deepEqual(previewApps(apps, 'pr51-tcweb-sscafe').map(app => app.id), ['this-pr']);
+	assert.deepEqual(previewApps(apps, 'pr52').map(app => app.id), ['this-pr']);
 });
 
 test('a superseded build and a reopened cleanup do not request a remote mutation', async () => {
@@ -152,12 +150,12 @@ test('deployment uses the PR head and publishes a native environment URL on succ
 	};
 	const outputs = new Map();
 	const core = { setOutput: (name, value) => outputs.set(name, value) };
-	const env = { PR_NUMBER: '51', HEAD_SHA: 'commit', DEPLOYMENT_ID: '7', RESULT: 'success' };
+	const env = { PR_NUMBER: '52', CLOUDFLARE_WORKERS_SUBDOMAIN: 'hepudding', HEAD_SHA: 'commit', DEPLOYMENT_ID: '7', RESULT: 'success' };
 	const workflow = previewGitHub({ github, context, core, env });
 	await workflow.begin();
 	await workflow.finish();
 	assert.equal(deployment.ref, 'commit');
-	assert.equal(deployment.environment, 'preview/pr-51');
+	assert.equal(deployment.environment, 'preview/pr-52');
 	assert.equal(deployment.transient_environment, true);
 	assert.equal(deployment.auto_merge, false);
 	assert.deepEqual(deployment.required_contexts, []);
@@ -166,6 +164,8 @@ test('deployment uses the PR head and publishes a native environment URL on succ
 	assert.equal(statuses[1].environment_url, previewUrl);
 	assert.match(comments[0].body, /\*\*Building\.\.\.\*\*/);
 	assert.match(comments[1].body, /\*\*Ready\*\*/);
+	assert.deepEqual(comments[1].body.match(/https:\/\/[^\s|]+\.workers\.dev/g), [previewUrl]);
+	assert.match(comments[1].body, /GitHub OAuth.*stellasora-cafe.*stellasora-cafe\/trekker-camp/);
 });
 
 test('cleanup inactivates deployments and updates the existing bot comment', async () => {

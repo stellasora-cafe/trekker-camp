@@ -42,7 +42,7 @@ install -d -m 0755 /run/camp-preview
 install -d -m 0700 /var/lib/camp-preview/bootstrap
 rm -f "$ready"
 
-export CAMP_PREVIEW_URL="${CAMP_PREVIEW_URL:-https://pr0-tcweb-sscafe.pudcraft.app}"
+export CAMP_PREVIEW_URL="${CAMP_PREVIEW_URL:-https://pr0-trekker-camp-preview.hepudding.workers.dev}"
 export HEARTLINK_VAULT_VPS_URL="${HEARTLINK_VAULT_VPS_URL:-http://127.0.0.1:8788}"
 export HEARTLINK_VAULT_CF_URL="${HEARTLINK_VAULT_CF_URL:-http://127.0.0.1:8789}"
 export HEARTLINK_VAULT_VERCEL_URL="${HEARTLINK_VAULT_VERCEL_URL:-http://127.0.0.1:8790}"

@@ -3,7 +3,7 @@
   "name": "trekker-camp-preview",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-07",
-  "workers_dev": false,
+  "workers_dev": true,
   "preview_urls": true,
   "observability": {
     "enabled": true,

@@ -76,7 +76,7 @@ async function bootstrap() {
 	}
 	if (typeof token !== 'string' || !token.startsWith('cs_')) throw new Error('Preview admin session was not issued.');
 
-	const pr = /^pr(\d+)-tcweb-sscafe\./.exec(new URL(env.CAMP_PREVIEW_URL).hostname)?.[1];
+	const pr = /^pr([1-9]\d*)-trekker-camp-preview\.[a-z0-9-]+\.workers\.dev$/.exec(new URL(env.CAMP_PREVIEW_URL).hostname)?.[1];
 	const name = pr ? `旅人营地 Preview (PR #${pr})` : '旅人营地 Preview';
 	const disableRegistration = env.PREVIEW_ALLOW_REGISTRATION !== 'true';
 	await requireApi('admin/update-meta', { i: token, name, disableRegistration });

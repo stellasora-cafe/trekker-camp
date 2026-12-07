@@ -8,9 +8,10 @@ import {
 	containerRequest,
 	healthResponse,
 	isHtmlNavigation,
-	withPreviewAccess,
 	robotsResponse,
 	unavailableResponse,
+	withPreviewAccess,
+	type PreviewAccessEnv,
 	type PreviewHealth,
 } from './preview-utils.ts';
 
@@ -21,14 +22,13 @@ const BOOT_TIMEOUT = 150_000;
 const API_GRACE = 5_000;
 const RETRY_DELAY = 3_000;
 
-type PreviewEnv = Env & {
+type PreviewEnv = Env & PreviewAccessEnv & {
 	CAMP_PREVIEW_HEARTLINK_SEED?: string;
 	CAMP_PREVIEW_SETUP_PASSWORD?: string;
 	PREVIEW_ADMIN_USERNAME?: string;
 	PREVIEW_ADMIN_PASSWORD?: string;
 	PREVIEW_ALLOW_REGISTRATION?: string;
 	PREVIEW_SEED_TEST_USERS?: string;
-	PREVIEW_ACCESS_TOKEN?: string;
 };
 
 const CONTAINER_ENV = [
@@ -147,7 +147,7 @@ export class CampPreviewContainer extends DurableObject<PreviewEnv> {
 
 export default {
 	fetch(request, env, ctx) {
-		return withPreviewAccess(request, env.PREVIEW_ACCESS_TOKEN, authorized => {
+		return withPreviewAccess(request, env, authorized => {
 			const namespace = ctx.exports.CampPreviewContainer;
 			return namespace.getByName('camp-preview').fetch(authorized);
 		});
