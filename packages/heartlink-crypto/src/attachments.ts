@@ -6,6 +6,7 @@
 import { open, seal } from './aead.js';
 import { bytes, constantTimeEqual, decodeCbor, encodeCbor, requireValid } from './cbor.js';
 import { domainEncode, hkdfSha256, randomBytes, sha384 } from './domain.js';
+import { wasmSha384 } from './wasm.js';
 import type { Sealed } from './aead.js';
 import type { Cbor } from './cbor.js';
 
@@ -46,6 +47,15 @@ export function validateManifest(m: Manifest) {
 
 function attachmentDigest(capacity: number, native: boolean, initial?: Uint8Array) {
 	if (!native) {
+		const accelerated = wasmSha384();
+		if (accelerated) {
+			try {
+				if (initial) accelerated.update(initial);
+				return accelerated;
+			} catch {
+				accelerated.destroy();
+			}
+		}
 		const hash = sha384.create();
 		if (initial) hash.update(initial);
 		return {
@@ -84,10 +94,16 @@ function streamState(origin: string, cap: FileCapability, kind: StreamKind, tota
 	const [id, fk, salt] = cap;
 	const count = partCount(total);
 	const native = total <= NATIVE_DIGEST_LIMIT;
-	const plain = attachmentDigest(total, native, domainEncode(origin, 'file-hash', [id, kind, salt, total]));
 	const prefix = new Uint8Array(4);
 	const prefixView = new DataView(prefix.buffer);
-	const cipher = attachmentDigest(total + count * (FRAME_OVERHEAD_LIMIT + prefix.length), native);
+	const plain = attachmentDigest(total, native, domainEncode(origin, 'file-hash', [id, kind, salt, total]));
+	let cipher: ReturnType<typeof attachmentDigest>;
+	try {
+		cipher = attachmentDigest(total + count * (FRAME_OVERHEAD_LIMIT + prefix.length), native);
+	} catch (error) {
+		plain.destroy();
+		throw error;
+	}
 	return {
 		plain, cipher, count,
 		destroy() {

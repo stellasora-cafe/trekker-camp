@@ -8,6 +8,7 @@ import { argon2idAsync } from '@noble/hashes/argon2.js';
 import { sha512 } from '@noble/hashes/sha2.js';
 import { bytes, constantTimeEqual, requireValid, uint } from './cbor.js';
 import { domainEncode, hkdfSha256, hmacSha256, randomBytes, sha384 } from './domain.js';
+import { isHeartlinkWasmReady, wasmCall } from './wasm.js';
 import type { Cbor, Uint } from './cbor.js';
 
 export * from './vault-channel.js';
@@ -72,7 +73,7 @@ let workerSodium: Sodium | undefined;
 let workerSodiumLoading: Promise<void> | undefined;
 
 function warmPinWorker(): void {
-	if (workerSodiumLoading || typeof DedicatedWorkerGlobalScope === 'undefined' || !(globalThis instanceof DedicatedWorkerGlobalScope) || canUseNativePin()) return;
+	if (workerSodiumLoading || isHeartlinkWasmReady() || typeof DedicatedWorkerGlobalScope === 'undefined' || !(globalThis instanceof DedicatedWorkerGlobalScope) || canUseNativePin()) return;
 	workerSodiumLoading = import('libsodium-wrappers-sumo').then(async ({ default: api }) => {
 		await api.ready;
 		workerSodium = api;
@@ -188,6 +189,8 @@ async function stretchPinOutput(y: Uint8Array, origin: string, userId: string, r
 			}
 		}
 
+		const accelerated = wasmCall('argon2id_pin', [y, salt], [64], y.length, salt.length);
+		if (accelerated) return accelerated[0];
 		if (workerSodium) return workerSodium.crypto_pwhash(64, y, salt, 3, 65536 * 1024, workerSodium.crypto_pwhash_ALG_ARGON2ID13);
 		warmPinWorker();
 		return await argon2idAsync(y, salt, { version: 0x13, m: 65536, t: 3, p: 1, dkLen: 64 });

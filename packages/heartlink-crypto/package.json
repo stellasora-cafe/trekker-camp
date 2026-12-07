@@ -14,11 +14,13 @@
 		"built"
 	],
 	"scripts": {
-		"build": "tsc -p tsconfig.json",
+		"build": "tsc -p tsconfig.json && node build-wasm.mjs --optional",
+		"build:wasm": "node build-wasm.mjs",
 		"typecheck": "tsc --noEmit",
 		"eslint": "eslint --quiet src test eslint.config.js",
 		"lint": "pnpm typecheck && pnpm eslint",
-		"test": "pnpm build && node --test test/*.test.mjs"
+		"test": "pnpm build && node --test test/*.test.mjs",
+		"test:wasm": "pnpm build && node --import ./test/enable-wasm.mjs --test test/core.test.mjs test/interop.test.mjs test/messaging.test.mjs test/vault-attachments.test.mjs"
 	},
 	"devDependencies": {
 		"cbor2": "2.4.1"

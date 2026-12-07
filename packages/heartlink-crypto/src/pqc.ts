@@ -9,12 +9,12 @@ import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { bytes, concat } from './cbor.js';
 import { domainEncode, randomBytes } from './domain.js';
+import { wasmCall, wasmVerify } from './wasm.js';
 import type { Cbor } from './cbor.js';
 
 const label = Uint8Array.of(0x5c, 0x2e, 0x2f, 0x2f, 0x5e, 0x5c);
 
 function expand(secretKey: Uint8Array) {
-	bytes(secretKey, 32);
 	const seed = shake256(secretKey, { dkLen: 96 });
 	try {
 		const kem = ml_kem768.keygen(seed.subarray(0, 64));
@@ -25,6 +25,9 @@ function expand(secretKey: Uint8Array) {
 }
 
 export function xwingKeyGenFromSeed(seed: Uint8Array) {
+	bytes(seed, 32);
+	const accelerated = wasmCall('xwing_keygen_from_seed', [seed], [1216]);
+	if (accelerated) return { publicKey: accelerated[0], secretKey: new Uint8Array(seed) };
 	const { kem, scalar } = expand(seed);
 	try {
 		const publicKey = concat(kem.publicKey, x25519.getPublicKey(scalar));
@@ -51,6 +54,8 @@ function combine(pq: Uint8Array, dh: Uint8Array, ctX: Uint8Array, pkX: Uint8Arra
 export function xwingEncapsulateDerand(publicKey: Uint8Array, seed: Uint8Array) {
 	bytes(publicKey, 1216);
 	bytes(seed, 64);
+	const accelerated = wasmCall('xwing_encaps_derand', [publicKey, seed], [1120, 32]);
+	if (accelerated) return { ciphertext: accelerated[0], sharedSecret: accelerated[1] };
 	const pkX = publicKey.subarray(1184);
 	const scalar = seed.subarray(32);
 	const ctX = x25519.getPublicKey(scalar);
@@ -77,6 +82,9 @@ export function xwingEncapsulate(publicKey: Uint8Array) {
 
 export function xwingDecapsulate(secretKey: Uint8Array, ciphertext: Uint8Array) {
 	bytes(ciphertext, 1120);
+	bytes(secretKey, 32);
+	const accelerated = wasmCall('xwing_decaps', [secretKey, ciphertext], [32]);
+	if (accelerated) return accelerated[0];
 	const { kem, scalar } = expand(secretKey);
 	try {
 		const ctX = ciphertext.subarray(1088);
@@ -105,21 +113,33 @@ export type HybridPair = readonly [Uint8Array, Uint8Array];
 export function generateHybridSignKeyPair(edSeed: Uint8Array = randomBytes(32), dsaSeed: Uint8Array = randomBytes(32)): { publicKey: HybridPair; secretKey: HybridPair } {
 	bytes(edSeed, 32);
 	bytes(dsaSeed, 32);
+	const ed = wasmCall('ed25519_keygen', [edSeed], [32])?.[0] ?? ed25519.getPublicKey(edSeed);
+	const accelerated = wasmCall('mldsa65_keygen', [dsaSeed], [1952, 4032]);
+	if (accelerated) return { publicKey: [ed, accelerated[0]], secretKey: [new Uint8Array(edSeed), accelerated[1]] };
 	const dsa = ml_dsa65.keygen(dsaSeed);
-	return { publicKey: [ed25519.getPublicKey(edSeed), dsa.publicKey], secretKey: [new Uint8Array(edSeed), dsa.secretKey] };
+	return { publicKey: [ed, dsa.publicKey], secretKey: [new Uint8Array(edSeed), dsa.secretKey] };
 }
 
 export function hybridSign(origin: string, role: string, fields: Cbor, secretKey: HybridPair): HybridPair {
 	const input = domainEncode(origin, role, fields);
-	return [ed25519.sign(input, secretKey[0]), ml_dsa65.sign(input, secretKey[1], { extraEntropy: false })];
+	const edKey = secretKey[0];
+	const ed = (edKey instanceof Uint8Array && edKey.length === 32
+		? wasmCall('ed25519_sign', [edKey, input], [64], input.length)?.[0] : undefined) ?? ed25519.sign(input, edKey);
+	const dsaKey = secretKey[1];
+	const dsa = (dsaKey instanceof Uint8Array && dsaKey.length === 4032
+		? wasmCall('mldsa65_sign', [dsaKey, input], [3309], input.length)?.[0] : undefined) ?? ml_dsa65.sign(input, dsaKey, { extraEntropy: false });
+	return [ed, dsa];
 }
 
 export function hybridVerify(origin: string, role: string, fields: Cbor, sig: HybridPair, publicKey: HybridPair): boolean {
 	try {
 		if (sig.length !== 2 || publicKey.length !== 2) return false;
 		const input = domainEncode(origin, role, fields);
+		// Noble's non-ZIP215 mode checks the cofactored verification equation.
 		const edOk = ed25519.verify(sig[0], input, publicKey[0], { zip215: false });
-		const pqOk = ml_dsa65.verify(sig[1], input, publicKey[1]);
+		bytes(sig[1], 3309);
+		bytes(publicKey[1], 1952);
+		const pqOk = wasmVerify(publicKey[1], input, sig[1]) ?? ml_dsa65.verify(sig[1], input, publicKey[1]);
 		return edOk && pqOk;
 	} catch {
 		return false;

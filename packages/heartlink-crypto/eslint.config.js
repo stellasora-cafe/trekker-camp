@@ -10,5 +10,5 @@ import globals from 'globals';
 export default [
 	...shared,
 	{ ignores: ['built/**', 'node_modules/**'] },
-	{ files: ['test/**/*.mjs'], languageOptions: { globals: globals.node } },
+	{ files: ['build-wasm.mjs', 'test/**/*.mjs'], languageOptions: { globals: globals.node } },
 ];
