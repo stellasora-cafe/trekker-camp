@@ -166,6 +166,7 @@ jobs:
         working-directory: preview-workflow/infra/cf-preview
         env:
           PREVIEW_ACCESS_TOKEN: ${{ secrets.PREVIEW_ACCESS_TOKEN }}
+          PREVIEW_EXPECT_CAMP_ASSETS: ${{ secrets.CAMP_ASSETS_TOKEN != '' }}
           PREVIEW_NAME: ${{ steps.target.outputs.preview_name }}
           PREVIEW_URL: ${{ steps.target.outputs.preview_url }}
         run: node ci/cloudflare-preview.mjs smoke

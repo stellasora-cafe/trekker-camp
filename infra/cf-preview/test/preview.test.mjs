@@ -6,13 +6,37 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import previewGitHub, { previewOrigin, previewTarget } from '../ci/github-preview.cjs';
-import { previewApps } from '../ci/cloudflare-preview.mjs';
+import { previewApps, smokeArtwork } from '../ci/cloudflare-preview.mjs';
 import {
 	containerRequest, healthResponse, isHtmlNavigation, robotsResponse, unavailableResponse,
 } from '../src/preview-utils.ts';
 
 const previewUrl = 'https://pr52-trekker-camp-preview.hepudding.workers.dev';
 const health = { status: 'starting', previewUrl, running: true, lastError: null };
+
+test('artwork smoke checks preview-hosted emoji and rejects a missing image', async () => {
+	const png = '/client-assets/camp/emojis/stella-sora/stella_sora_1.png';
+	const gif = '/client-assets/camp/emojis/stella-sora/stella_sora_2.gif';
+	const seen = [];
+	let missing = false;
+	const request = async (url) => {
+		assert.equal(url.origin, previewUrl);
+		seen.push(url.pathname);
+		if (url.pathname === '/api/emojis') return Response.json({
+			emojis: [
+				{ name: 'stella_sora_1', url: `${previewUrl}${png}` },
+				{ name: 'stella_sora_2', url: `${previewUrl}${gif}` },
+			],
+		});
+		if (url.pathname === gif && missing) return new Response(null, { status: 404 });
+		const type = url.pathname.endsWith('.svg') ? 'image/svg+xml' : url.pathname.endsWith('.gif') ? 'image/gif' : 'image/png';
+		return new Response('fixture', { headers: { 'content-type': type } });
+	};
+	assert.equal(await smokeArtwork(previewUrl, request, true), 2);
+	assert.ok(seen.includes(png) && seen.includes(gif));
+	missing = true;
+	await assert.rejects(smokeArtwork(previewUrl, request, true), /HTTP 404/);
+});
 
 test('PR numbers map to stable preview names, URLs and environments', () => {
 	assert.deepEqual(previewTarget('52', ''), {

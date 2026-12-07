@@ -70,11 +70,43 @@ function deploy() {
 	}
 }
 
+export async function smokeArtwork(origin, request, expectCampAssets = false) {
+	const verifyImage = async (path, type) => {
+		const response = await request(new URL(path, origin));
+		const valid = response.ok && response.headers.get('content-type')?.split(';')[0] === type;
+		await response.body?.cancel();
+		if (!valid) throw new Error(`Preview artwork check failed for ${path} (HTTP ${response.status}, expected ${type}).`);
+	};
+	await verifyImage('/client-assets/trekker-camp/branding/icon-v1.svg', 'image/svg+xml');
+	await verifyImage('/client-assets/trekker-camp/characters/maou/tutorial-avatar-v3.png', 'image/png');
+	const response = await request(new URL('/api/emojis', origin));
+	if (!response.ok) {
+		await response.body?.cancel();
+		throw new Error(`Preview emoji list failed (HTTP ${response.status}).`);
+	}
+	const { emojis } = await response.json();
+	const campEmojis = emojis.filter(({ name }) => /^stella_sora_\d+$/.test(name));
+	if (expectCampAssets && campEmojis.length === 0) throw new Error('Configured preview artwork did not yield any Stella Sora emoji.');
+	const types = new Set();
+	for (const { name, url } of campEmojis) {
+		const image = new URL(url, origin);
+		const path = `/client-assets/camp/emojis/stella-sora/${name}`;
+		if (image.origin !== origin || (image.pathname !== `${path}.png` && image.pathname !== `${path}.gif`)) continue;
+		const type = image.pathname.endsWith('.gif') ? 'image/gif' : 'image/png';
+		if (types.has(type)) continue;
+		await verifyImage(image.pathname, type);
+		types.add(type);
+	}
+	if (campEmojis.length > 0 && types.size === 0) throw new Error('Preview Stella Sora emoji did not reference local artwork.');
+	return types.size;
+}
+
 async function smoke() {
 	const headers = { Accept: 'application/json' };
 	if (process.env.PREVIEW_ACCESS_TOKEN) headers.Authorization = `Bearer ${process.env.PREVIEW_ACCESS_TOKEN}`;
 	const deadline = Date.now() + 8 * 60 * 1000;
 	let lastStatus = 'connection pending';
+	let ready = false;
 	while (Date.now() < deadline) {
 		try {
 			const response = await fetch(`${PREVIEW_URL}/_preview/health`, {
@@ -85,8 +117,8 @@ async function smoke() {
 			if (isJson) {
 				const health = await response.json();
 				if (response.ok && health.status === 'ready' && health.previewUrl === PREVIEW_URL && health.running === true) {
-					console.log(`Ready: ${PREVIEW_URL}`);
-					return;
+					ready = true;
+					break;
 				}
 				if (['starting', 'error', 'ready'].includes(health.status)) lastStatus += ` (${health.status})`;
 			} else {
@@ -97,7 +129,11 @@ async function smoke() {
 		}
 		await setTimeout(3_000);
 	}
-	throw new Error(`Preview did not become ready at ${PREVIEW_URL} (${lastStatus}). Check the preview route and Worker/Container logs.`);
+	if (!ready) throw new Error(`Preview did not become ready at ${PREVIEW_URL} (${lastStatus}). Check the preview route and Worker/Container logs.`);
+	const count = await smokeArtwork(PREVIEW_URL, url => fetch(url, {
+		headers, signal: AbortSignal.timeout(10_000), redirect: 'manual',
+	}), process.env.PREVIEW_EXPECT_CAMP_ASSETS === 'true');
+	console.log(`Ready: ${PREVIEW_URL} (public artwork and ${count} Stella Sora emoji image format(s) checked).`);
 }
 
 function cleanup() {
