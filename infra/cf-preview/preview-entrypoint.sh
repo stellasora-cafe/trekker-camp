@@ -9,16 +9,23 @@ redis_data=/var/lib/camp-preview/redis
 pg_bin=$(printf '%s\n' /usr/lib/postgresql/*/bin | sort -V | tail -n 1)
 app_pid=
 vault_pid=
+assets_pid=
 pg_started=0
 redis_started=0
 preview_lib=/usr/local/lib/camp-preview
 ready=/run/camp-preview/ready
+assets_dir=/var/lib/camp-preview/assets-public
+assets_marker=/var/lib/camp-preview/assets-synced
 
 # Invoked by the EXIT trap on startup failures and signals.
 # shellcheck disable=SC2329
 cleanup() {
     trap '' TERM INT
     rm -f "$ready"
+    if [ -n "$assets_pid" ]; then
+        kill -TERM "$assets_pid" 2>/dev/null || true
+        wait "$assets_pid" 2>/dev/null || true
+    fi
     if [ -n "$app_pid" ]; then
         kill -TERM "$app_pid" 2>/dev/null || true
         wait "$app_pid" 2>/dev/null || true
@@ -41,6 +48,51 @@ trap 'exit 130' INT
 install -d -m 0755 /run/camp-preview
 install -d -m 0700 /var/lib/camp-preview/bootstrap
 rm -f "$ready"
+
+sync_private_assets() {
+    local token="${CAMP_ASSETS_TOKEN:-}"
+    local stage=""
+    unset CAMP_ASSETS_TOKEN
+    if [ -z "$token" ] || [ -f "$assets_marker" ]; then
+        return 0
+    fi
+    case "$token" in
+        *[$'\r\n"\\']*)
+            echo 'Warning: invalid CAMP_ASSETS_TOKEN format; continuing with public fallback assets.' >&2
+            return 0
+            ;;
+    esac
+    stage=$(mktemp -d /var/lib/camp-preview/assets-stage.XXXXXX)
+    if (
+        set -o pipefail
+        printf 'header = "Authorization: Bearer %s"\n' "$token" \
+            | curl --fail --silent --show-error --location --max-time 60 \
+                -H 'Accept: application/vnd.github+json' \
+                -H 'X-GitHub-Api-Version: 2022-11-28' \
+                -H 'User-Agent: trekker-camp-preview' \
+                -K - 'https://api.github.com/repos/stellasora-cafe/trekker-camp-assets/tarball/master' \
+            | tar -xz -C "$stage" --strip-components=2 --no-same-owner --no-same-permissions --wildcards '*/public/*'
+    ); then
+        chmod -R a+rX "$stage"
+        chown -R misskey:misskey "$stage"
+        rm -rf "${assets_dir}.old"
+        if [ -d "$assets_dir" ]; then
+            mv "$assets_dir" "${assets_dir}.old"
+        fi
+        mv "$stage" "$assets_dir"
+        rm -rf "${assets_dir}.old"
+        touch "$assets_marker"
+    else
+        rm -rf "$stage"
+        echo 'Warning: private assets sync failed; continuing with public fallback assets.' >&2
+    fi
+}
+
+if [ -n "${CAMP_ASSETS_TOKEN:-}" ] && [ ! -f "$assets_marker" ]; then
+    sync_private_assets &
+    assets_pid=$!
+fi
+unset CAMP_ASSETS_TOKEN
 
 export CAMP_PREVIEW_URL="${CAMP_PREVIEW_URL:-https://pr0-trekker-camp-preview.hepudding.workers.dev}"
 export HEARTLINK_VAULT_VPS_URL="${HEARTLINK_VAULT_VPS_URL:-http://127.0.0.1:8788}"
@@ -132,6 +184,11 @@ UPDATE meta SET "proxyRemoteFiles" = false WHERE "proxyRemoteFiles";
 UPDATE meta SET "disableRegistration" = true WHERE NOT "disableRegistration";
 SQL
 existing_root=$(pg_sql -At -d misskey -c 'SELECT "rootUserId" FROM meta LIMIT 1')
+
+if [ -n "$assets_pid" ]; then
+    wait "$assets_pid" || true
+    assets_pid=
+fi
 
 setpriv --reuid=misskey --regid=misskey --init-groups \
     env -u PREVIEW_ADMIN_PASSWORD -u CAMP_PREVIEW_SETUP_PASSWORD -u CAMP_PREVIEW_HEARTLINK_SEED \

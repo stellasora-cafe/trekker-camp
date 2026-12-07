@@ -23,6 +23,7 @@ const API_GRACE = 5_000;
 const RETRY_DELAY = 3_000;
 
 type PreviewEnv = Env & PreviewAccessEnv & {
+	CAMP_ASSETS_TOKEN?: string;
 	CAMP_PREVIEW_HEARTLINK_SEED?: string;
 	CAMP_PREVIEW_SETUP_PASSWORD?: string;
 	PREVIEW_ADMIN_USERNAME?: string;
@@ -32,6 +33,7 @@ type PreviewEnv = Env & PreviewAccessEnv & {
 };
 
 const CONTAINER_ENV = [
+	'CAMP_ASSETS_TOKEN',
 	'CAMP_PREVIEW_HEARTLINK_SEED',
 	'CAMP_PREVIEW_SETUP_PASSWORD',
 	'PREVIEW_ADMIN_USERNAME',

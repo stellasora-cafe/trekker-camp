@@ -9,23 +9,41 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -m 0700 -o postgres -g postgres /var/lib/camp-preview/pgdata \
     && install -d -m 0700 -o redis -g redis /var/lib/camp-preview/redis \
-    && install -d -m 0755 -o misskey -g misskey /var/lib/camp-preview/files /misskey/.config \
+    && install -d -m 0755 -o misskey -g misskey /var/lib/camp-preview/files /var/lib/camp-preview/assets-public /misskey/.config \
     && install -d -m 0700 -o misskey -g misskey /var/lib/camp-preview/vault /var/lib/camp-preview/heartlink-files \
+    && rm -rf /misskey/packages/frontend/assets/camp \
+    && ln -s /var/lib/camp-preview/assets-public /misskey/packages/frontend/assets/camp \
     && ln -s /var/lib/camp-preview/files /misskey/files
 
 COPY --chmod=755 preview-entrypoint.sh /usr/local/bin/preview-entrypoint.sh
 COPY preview-heartlink-keys.mjs preview-vault-nodes.mjs preview-admin.mjs /usr/local/lib/camp-preview/
 COPY preview-vault-browser.js /usr/local/lib/camp-preview/
 RUN node --input-type=module <<'JS'
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const assets = '/misskey/built/_frontend_vite_';
 const entries = readdirSync(assets).filter(file => /^heartlink\.worker-[\w-]+\.js$/.test(file));
 if (entries.length !== 1) throw new Error('Expected one built Heartlink web worker.');
-const entry = join(assets, entries[0]);
 const prelude = readFileSync('/usr/local/lib/camp-preview/preview-vault-browser.js', 'utf8');
-writeFileSync(entry, prelude + '\n' + readFileSync(entry, 'utf8'));
+const requiredTargets = [
+	'/misskey/built/_frontend_vite_/loader/boot.js',
+	'/misskey/built/_frontend_embed_vite_/loader/boot.js',
+	join(assets, entries[0]),
+];
+const optionalTargets = [
+	'/misskey/built/_sw_dist_/sw.js',
+	'/misskey/packages/backend/assets/misc/bios.js',
+	'/misskey/packages/backend/assets/misc/cli.js',
+];
+for (const target of requiredTargets) {
+	writeFileSync(target, prelude + '\n' + readFileSync(target, 'utf8'));
+}
+for (const target of optionalTargets) {
+	if (existsSync(target)) {
+		writeFileSync(target, prelude + '\n' + readFileSync(target, 'utf8'));
+	}
+}
 JS
 WORKDIR /misskey
 EXPOSE 3000 3001

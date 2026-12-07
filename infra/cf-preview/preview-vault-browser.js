@@ -3,17 +3,35 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-// The preview's own Access cookie must accompany same-origin vault RPCs.
-// Misskey's vault proxy forwards only the protocol headers to the vault nodes.
+// The preview's own access cookie must accompany same-origin fetch() calls even
+// when Misskey or Heartlink explicitly requests credentials: 'omit'. The Worker
+// strips the preview cookie before forwarding to Misskey.
 {
-	const fetchVault = globalThis.fetch.bind(globalThis);
+	const originalFetch = globalThis.fetch.bind(globalThis);
 	globalThis.fetch = (input, options) => {
-		if (input instanceof Request && options?.credentials === 'omit') {
-			const url = new URL(input.url);
-			if (url.origin === globalThis.location.origin && url.pathname.startsWith('/heartlink-vault/v1/nodes/')) {
-				return fetchVault(input, { ...options, credentials: 'same-origin' });
+		const origin = globalThis.location?.origin;
+		if (origin) {
+			const rawUrl = input instanceof Request
+				? input.url
+				: input instanceof URL
+					? input.href
+					: typeof input === 'string'
+						? input
+						: null;
+			if (rawUrl !== null) {
+				try {
+					const url = new URL(rawUrl, globalThis.location.href || origin);
+					if (url.origin === origin && (url.protocol === 'https:' || url.protocol === 'http:')) {
+						const requested = options?.credentials ?? (input instanceof Request ? input.credentials : undefined);
+						if (requested === 'omit') {
+							return originalFetch(input, { ...options, credentials: 'same-origin' });
+						}
+					}
+				} catch {
+					// Preserve native fetch error handling for invalid URLs.
+				}
 			}
 		}
-		return fetchVault(input, options);
+		return originalFetch(input, options);
 	};
 }

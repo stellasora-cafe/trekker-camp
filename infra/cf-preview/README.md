@@ -20,7 +20,7 @@ PR #52 的 Preview 名称是 `pr52`，入口是 `https://pr52-trekker-camp-previ
    | `PREVIEW_OAUTH_COOKIE_SECRET` | 与父 Worker 相同的签名密钥 |
    | `PREVIEW_ACCESS_TOKEN` | CI 健康检查使用的独立随机令牌 |
 
-可选的预览管理员和测试账号配置包括 `PREVIEW_ADMIN_USERNAME`、`PREVIEW_ADMIN_PASSWORD` 两个 Secrets，以及 `PREVIEW_ALLOW_REGISTRATION`、`PREVIEW_SEED_TEST_USERS` 两个仓库变量。管理员默认用户名是 `camp_preview_admin`。未配置密码时，容器会生成随机密码并保存在容器内部。令牌模式支持密码表单和 Bearer 请求，仅需配置 `PREVIEW_ACCESS_TOKEN`。未配置凭据时，回环地址可用于本地开发。
+可选的预览管理员、私有素材和测试账号配置包括 `PREVIEW_ADMIN_USERNAME`、`PREVIEW_ADMIN_PASSWORD`、`CAMP_ASSETS_TOKEN` 三个 Secrets，以及 `PREVIEW_ALLOW_REGISTRATION`、`PREVIEW_SEED_TEST_USERS` 两个仓库变量。`CAMP_ASSETS_TOKEN` 是仅对私有素材库 `stellasora-cafe/trekker-camp-assets` 具有 `Contents: Read` 权限的细粒度 PAT；配置后容器仅在运行时同步该仓库 `public/` 到 `/client-assets/camp/`（含字体与星塔旅人表情，不进入公开镜像，未配置时自动回退到公开默认素材）。管理员默认用户名是 `camp_preview_admin`。未配置密码时，容器会生成随机密码并保存在容器内部。令牌模式支持密码表单和 Bearer 请求，仅需配置 `PREVIEW_ACCESS_TOKEN`。未配置凭据时，回环地址可用于本地开发。
 
 在 GitHub **Actions → Pull request preview → Run workflow** 选择默认分支，再填写同仓库 PR 号及 `deploy` 或 `delete`，即可手动发布或回收预览。
 

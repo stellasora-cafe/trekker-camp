@@ -15,6 +15,7 @@ const WRANGLER = fileURLToPath(new URL('../node_modules/wrangler/bin/wrangler.js
 const WORKER_NAME = 'trekker-camp-preview';
 const { PREVIEW_NAME, PREVIEW_URL, CLOUDFLARE_WORKERS_SUBDOMAIN } = process.env;
 const PREVIEW_BINDINGS = [
+	'CAMP_ASSETS_TOKEN',
 	'CAMP_PREVIEW_HEARTLINK_SEED',
 	'CAMP_PREVIEW_SETUP_PASSWORD',
 	'PREVIEW_ADMIN_USERNAME',
