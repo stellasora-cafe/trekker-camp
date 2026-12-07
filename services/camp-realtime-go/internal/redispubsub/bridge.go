@@ -20,6 +20,7 @@ import (
 type Bridge struct {
 	Addr, Password, Channel string
 	Broadcast               func(string, string, json.RawMessage)
+	State                   func(bool)
 	Connected               atomic.Bool
 }
 
@@ -66,8 +67,14 @@ func readArray(r *bufio.Reader) ([]string, error) {
 			continue
 		}
 		n, err := strconv.Atoi(s[1:])
-		if s[0] != '$' || err != nil || n < 0 || n > 128<<10 {
+		if s[0] != '$' || err != nil || n < 0 {
 			return nil, errors.New("invalid bulk size")
+		}
+		if n > 2<<20 {
+			if _, err = io.CopyN(io.Discard, r, int64(n)); err != nil {
+				return nil, err
+			}
+			n = 0
 		}
 		data := make([]byte, n+2)
 		if _, err = io.ReadFull(r, data); err != nil {
@@ -110,8 +117,7 @@ func (b *Bridge) session(ctx context.Context, heartbeat time.Duration) (subscrib
 		return false
 	}
 	_ = conn.SetDeadline(time.Time{})
-	b.Connected.Store(true)
-	defer b.Connected.Store(false)
+	b.setConnected(true)
 	done := make(chan struct{})
 	exited := make(chan struct{})
 	go func() {
@@ -132,6 +138,7 @@ func (b *Bridge) session(ctx context.Context, heartbeat time.Duration) (subscrib
 		}
 	}()
 	defer func() {
+		b.setConnected(false)
 		close(done)
 		conn.Close()
 		<-exited
@@ -147,15 +154,31 @@ func (b *Bridge) session(ctx context.Context, heartbeat time.Duration) (subscrib
 		}
 		var e struct {
 			Channel string
-			Message struct {
-				Type string
-				Body json.RawMessage
-			}
+			Message json.RawMessage
 		}
-		if json.Unmarshal([]byte(fields[2]), &e) == nil && e.Channel != "" && e.Message.Type != "" {
-			b.Broadcast(e.Channel, e.Message.Type, e.Message.Body)
+		if json.Unmarshal([]byte(fields[2]), &e) != nil || e.Channel == "" {
+			continue
+		}
+		var msg struct {
+			Type string
+			Body json.RawMessage
+		}
+		if json.Unmarshal(e.Message, &msg) != nil {
+			continue
+		}
+		if msg.Type != "" {
+			b.Broadcast(e.Channel, msg.Type, msg.Body)
+		} else if e.Channel == "notesStream" {
+			b.Broadcast(e.Channel, "note", e.Message)
 		}
 	}
+}
+
+func (b *Bridge) setConnected(connected bool) {
+	if b.State != nil {
+		b.State(connected)
+	}
+	b.Connected.Store(connected)
 }
 
 func (b *Bridge) Run(ctx context.Context) {
