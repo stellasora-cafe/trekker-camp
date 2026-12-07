@@ -46,3 +46,16 @@ export function isLocalCustomEmojiReaction(reaction: string): boolean {
 export function getCustomEmojiImagePath(name: string, host: string | null | undefined): string {
 	return host ? `/emoji/${name}@${host}.webp` : `/emoji/${name}.webp`;
 }
+
+export function getCampEmojiAssetPath(imageUrl: string, name: string, origin: string): string | null {
+	if (!/^stella_sora_\d+$/.test(name)) return null;
+	let image: URL;
+	try {
+		image = new URL(imageUrl, origin);
+	} catch {
+		return null;
+	}
+	const path = `/client-assets/camp/emojis/stella-sora/${name}`;
+	if (image.origin !== origin || (image.pathname !== `${path}.png` && image.pathname !== `${path}.gif`)) return null;
+	return image.pathname;
+}
