@@ -20,6 +20,7 @@ import type { EmojisRepository, MiMeta, UserProfilesRepository, UsersRepository 
 import { DI } from '@/di-symbols.js';
 import type Logger from '@/logger.js';
 import * as Acct from '@/misc/acct.js';
+import { MemoryKVCache } from '@/misc/cache.js';
 import { genIdenticon } from '@/misc/gen-identicon.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { LoggerService } from '@/core/LoggerService.js';
@@ -254,6 +255,8 @@ export class ServerService implements OnApplicationShutdown {
 			}
 		});
 
+		const identicons = new MemoryKVCache<Buffer>(86_400_000, 256);
+		fastify.addHook('onClose', async () => identicons.dispose());
 		fastify.get<{ Params: { x: string } }>('/identicon/:x', async (request, reply) => {
 			// Recheck the runtime mount so assets can be deployed independently.
 			reply.header('Cache-Control', 'no-cache');
@@ -264,7 +267,7 @@ export class ServerService implements OnApplicationShutdown {
 			reply.header('Content-Type', 'image/png');
 
 			if (this.meta.enableIdenticonGeneration) {
-				return genIdenticon(request.params.x);
+				return identicons.fetch(request.params.x, async () => genIdenticon(request.params.x));
 			} else {
 				return reply.redirect('/static-assets/avatar.png');
 			}

@@ -5,6 +5,7 @@
 
 import { Inject, Injectable } from '@nestjs/common';
 import type { InstancesRepository, NoteReactionsRepository } from '@/models/_.js';
+import { MemorySingleCache } from '@/misc/cache.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { DI } from '@/di-symbols.js';
 import NotesChart from '@/core/chart/charts/notes.js';
@@ -69,44 +70,35 @@ export const paramDef = {
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
 	constructor(
 		@Inject(DI.instancesRepository)
-		private instancesRepository: InstancesRepository,
+		instancesRepository: InstancesRepository,
 
 		@Inject(DI.noteReactionsRepository)
-		private noteReactionsRepository: NoteReactionsRepository,
+		noteReactionsRepository: NoteReactionsRepository,
 
-		private notesChart: NotesChart,
-		private usersChart: UsersChart,
+		notesChart: NotesChart,
+		usersChart: UsersChart,
 	) {
-		super(meta, paramDef, async () => {
-			const notesChart = await this.notesChart.getChart('hour', 1, null);
-			const notesCount = notesChart.local.total[0] + notesChart.remote.total[0];
-			const originalNotesCount = notesChart.local.total[0];
-
-			const usersChart = await this.usersChart.getChart('hour', 1, null);
-			const usersCount = usersChart.local.total[0] + usersChart.remote.total[0];
-			const originalUsersCount = usersChart.local.total[0];
-
-			const [
-				reactionsCount,
-				//originalReactionsCount,
-				instances,
-			] = await Promise.all([
-				this.noteReactionsRepository.count({ cache: 3600000 }), // 1 hour
-				//this.noteReactionsRepository.count({ where: { userHost: IsNull() }, cache: 3600000 }),
-				this.instancesRepository.count({ cache: 3600000 }),
+		const loadStats = async () => {
+			const [notes, users, reactionsCount, instances] = await Promise.all([
+				notesChart.getChart('hour', 1, null),
+				usersChart.getChart('hour', 1, null),
+				noteReactionsRepository.count({ cache: 3600000 }),
+				instancesRepository.count({ cache: 3600000 }),
 			]);
 
 			return {
-				notesCount,
-				originalNotesCount,
-				usersCount,
-				originalUsersCount,
+				notesCount: notes.local.total[0] + notes.remote.total[0],
+				originalNotesCount: notes.local.total[0],
+				usersCount: users.local.total[0] + users.remote.total[0],
+				originalUsersCount: users.local.total[0],
 				reactionsCount,
 				//originalReactionsCount,
 				instances,
 				driveUsageLocal: 0,
 				driveUsageRemote: 0,
 			};
-		});
+		};
+		const cache = new MemorySingleCache<Awaited<ReturnType<typeof loadStats>>>(1000);
+		super(meta, paramDef, () => cache.fetch(loadStats));
 	}
 }

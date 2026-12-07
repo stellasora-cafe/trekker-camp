@@ -11,6 +11,13 @@ import { encoded, fixed, hex, origin, unhex, users } from './fixtures.mjs';
 import { heartlinkVectors } from './vector-cases.mjs';
 
 const frozen = JSON.parse(readFileSync(new URL('./vectors/v1-vectors.json', import.meta.url)));
+test('a partially supported native Argon2id implementation can still unlock existing PIN slots', async t => {
+	const { origin, toprf } = frozen.heartlink;
+	t.mock.method(crypto.subtle, 'importKey', async () => { throw new DOMException('Unsupported key format', 'NotSupportedError'); });
+	const key = await hl.derivePinWrappingKey(unhex(toprf.output), origin, 'alice', 'slot', 1, 'vault');
+	assert.equal(hex(key), toprf.wrappingKey);
+});
+
 for (const [index, v] of frozen.xwing.entries()) {
 	test('draft-11 Appendix C X-Wing vector ' + (index + 1), () => {
 		const pair = hl.xwingKeyGenFromSeed(unhex(v.seed));

@@ -688,6 +688,7 @@ export class UserEntityService implements OnModuleInit {
 
 		const schema = (options?.schema ?? 'UserLite') as S;
 		if (schema !== 'UserLite') {
+			if (_userIds.length === 0) return [];
 			profilesMap = await this.userProfilesRepository.findBy({ userId: In(_userIds) })
 				.then(profiles => new Map(profiles.map(p => [p.userId, p])));
 

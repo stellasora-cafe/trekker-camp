@@ -21,12 +21,12 @@
 		"test": "pnpm build && node --test test/*.test.mjs"
 	},
 	"devDependencies": {
-		"cbor2": "2.4.1",
-		"libsodium-wrappers-sumo": "0.8.4"
+		"cbor2": "2.4.1"
 	},
 	"dependencies": {
 		"@noble/curves": "2.4.0",
 		"@noble/hashes": "2.4.0",
-		"@noble/post-quantum": "0.7.1"
+		"@noble/post-quantum": "0.7.1",
+		"libsodium-wrappers-sumo": "0.8.4"
 	}
 }
