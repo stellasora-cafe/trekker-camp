@@ -10,6 +10,14 @@
     "traces": { "enabled": true }
   },
   "vars": { "CAMP_PREVIEW_URL": "" },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "CAMP_PREVIEW",
+        "class_name": "CampPreviewContainer"
+      }
+    ]
+  },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["CampPreviewContainer"] }
   ],
@@ -23,6 +31,14 @@
   ],
   "previews": {
     "vars": { "CAMP_PREVIEW_URL": "" },
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "CAMP_PREVIEW",
+          "class_name": "CampPreviewContainer"
+        }
+      ]
+    },
     "containers": [
       {
         "class_name": "CampPreviewContainer",
