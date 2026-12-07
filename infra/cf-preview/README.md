@@ -17,16 +17,20 @@ flowchart LR
 
 ## 预览地址
 
-PR #51 使用 Preview 名称 `pr51-tcweb-sscafe`，固定入口为 `https://pr51-tcweb-sscafe.pudcraft.app`。Cloudflare 在启用 Preview 的 Custom Domain 前添加 `<preview-name>.`。[Workers Previews 自定义域名](https://developers.cloudflare.com/workers/previews/custom-domains/)
+PR #51 使用 Preview 名称 `pr51-tcweb-sscafe`，固定入口为 `https://pr51-tcweb-sscafe.pudcraft.app`。
 
-`wrangler.jsonc` 为 `pudcraft.app` 声明 `custom_domain: true`、`previews_enabled: true` 和 `enabled: false`。该关联只接收 Preview 流量，`pudcraft.app` 的生产流量继续走现有入口。在 Cloudflare 完整托管 DNS 且 Universal SSL 已启用的情况下，免费的 `*.pudcraft.app` 证书覆盖这些一级子域名。首次配置后为 DNS 和证书签发预留时间，并在绑定前核对现有通配 DNS 记录。[Universal SSL 覆盖范围](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/)
+由于 `pudcraft.app` 与 `*.pudcraft.app` 保留给公开站点（如 Vercel / Artifact 平台）使用，仓库采用 **Workers Route 隔离路由** 而不是接管整个 `*.pudcraft.app`：
 
-启用 `workers.dev` Preview URLs 后，Wrangler 返回的备用地址也会出现在 PR 评论中。Misskey 的站点标识与页面生成的绝对链接使用自定义域名。
+- 独立轻量路由 Worker `trekker-camp-preview-router`（源码见 `infra/cf-preview/router/worker.js`）仅挂载在 `*-tcweb-sscafe.pudcraft.app/*` 路由上；
+- 所有 `https://pr<PR号>-tcweb-sscafe.pudcraft.app` 的 HTTP 与 WebSocket 请求透明转发至对应隔离预览 `https://pr<PR号>-tcweb-sscafe-trekker-camp-preview.<subdomain>.workers.dev`；
+- 既享有 `*.pudcraft.app` 免费 Universal SSL，又零侵入现有 `*.pudcraft.app` DNS 记录与其他公开子域。
+
+启用 `workers.dev` Preview URLs 后，Wrangler 返回的备用地址也会出现在 PR 评论中。Misskey 的站点标识、Cookie 与页面生成的绝对链接统一使用 `https://pr<PR号>-tcweb-sscafe.pudcraft.app`。
 
 ## 一次性配置
 
-1. 在 Cloudflare 账户启用 **Workers Paid** 和 Containers。确认同一账户中的 `pudcraft.app` zone 已激活。[Containers 定价](https://developers.cloudflare.com/containers/pricing/)
-2. 在 Workers & Pages 创建专用父 Worker `trekker-camp-preview`，到 **Domains → Custom Domains and Routes → Add Domain** 添加 `pudcraft.app`，将 **Enable for** 设为 **Preview**。需要备用地址时，注册账户的 `workers.dev` 子域名并启用该 Worker 的 **Preview URLs**。也可从审核后的检出运行一次 `npx wrangler deploy` 来应用相同域名和 URL 开关，该命令会同时部署父 Worker 的代码。PR 工作流使用 `wrangler preview` 发布命名预览。[Cloudflare 域名配置步骤](https://developers.cloudflare.com/workers/previews/custom-domains/)
+1. 在 Cloudflare 账户启用 **Workers Paid** 和 Containers。确认同一账户中的 `pudcraft.app` zone 已激活且 `*.pudcraft.app` 开启了橙云代理。[Containers 定价](https://developers.cloudflare.com/containers/pricing/)
+2. 在 Workers & Pages 创建父 Worker `trekker-camp-preview`（开启 **Preview URLs**，关闭生产 `workers.dev`），并部署路由 Worker `trekker-camp-preview-router`（源码 `infra/cf-preview/router/worker.js`）绑定 `*-tcweb-sscafe.pudcraft.app/*` Workers Route。PR 工作流使用 `wrangler preview` 发布命名预览。
 3. 在 GitHub 仓库 **Settings → Secrets and variables → Actions** 添加以下 secrets。两项缺一时工作流会输出一条 notice 并跳过。
 
    | Secret | 内容 |

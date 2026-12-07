@@ -25,8 +25,8 @@ export function isHtmlNavigation(request: Request): boolean {
 		&& (request.headers.get('Accept') ?? '').toLowerCase().includes('text/html');
 }
 
-export function containerRequest(request: Request): Request {
-	const publicUrl = new URL(request.url);
+export function containerRequest(request: Request, previewUrl?: string): Request {
+	const publicUrl = new URL(previewUrl || request.url);
 	const internalUrl = new URL(request.url);
 	internalUrl.protocol = 'http:';
 	internalUrl.host = 'container';

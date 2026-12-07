@@ -78,7 +78,7 @@ export class CampPreviewContainer extends DurableObject<PreviewEnv> {
 		}
 
 		try {
-			const response = await container.getTcpPort(PORT).fetch(containerRequest(request));
+			const response = await container.getTcpPort(PORT).fetch(containerRequest(request, previewUrl));
 			return robotsResponse(response);
 		} catch (error) {
 			this.recordError('容器连接暂时不可用。', error);
