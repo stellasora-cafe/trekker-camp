@@ -4,6 +4,7 @@
  */
 
 import * as fs from 'node:fs';
+import { resolve } from 'node:path';
 import sharp from 'sharp';
 import { sharpBmp } from '@misskey-dev/sharp-read-bmp';
 import type { Config } from '@/config.js';
@@ -265,6 +266,23 @@ export class FileServerProxyHandler {
 			if (!key) throw new StatusError('Invalid File Key', 400, 'Invalid File Key');
 
 			return await this.fileResolver.resolveFileByAccessKey(key);
+		}
+
+		if (url.startsWith(`${this.config.url}/client-assets/`)) {
+			let parsed: URL;
+			try {
+				parsed = new URL(url);
+			} catch {
+				throw new StatusError('Invalid URL', 400, 'Invalid URL');
+			}
+			const configOrigin = new URL(this.config.url).origin;
+			if (parsed.origin === configOrigin && parsed.pathname.startsWith('/client-assets/')) {
+				const clientAssetsRoot = resolve(this.config.rootDir, 'packages/frontend/assets');
+				return await this.fileResolver.resolveClientAsset(
+					clientAssetsRoot,
+					parsed.pathname.slice('/client-assets/'.length),
+				);
+			}
 		}
 
 		return await this.fileResolver.downloadAndDetectTypeFromUrl(url);

@@ -4,6 +4,7 @@
  */
 
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import type { DriveFilesRepository, MiDriveFile } from '@/models/_.js';
 import { createTemp } from '@/misc/create-temp.js';
 import type { DownloadService } from '@/core/DownloadService.js';
@@ -22,6 +23,13 @@ export type DownloadedFileResult = {
 export type FileResolveResult =
 	| { kind: 'not-found' }
 	| { kind: 'unavailable' }
+	| {
+		kind: 'asset';
+		filename: string;
+		mime: string;
+		ext: string | null;
+		path: string;
+	}
 	| {
 		kind: 'stored';
 		fileRole: 'thumbnail' | 'webpublic' | 'original';
@@ -68,6 +76,70 @@ export class FileServerFileResolver {
 			cleanup();
 			throw e;
 		}
+	}
+
+	public async resolveClientAsset(clientAssetsRoot: string, encodedRelativePath: string): Promise<FileResolveResult> {
+		let decoded: string;
+		try {
+			decoded = decodeURIComponent(encodedRelativePath);
+		} catch {
+			return { kind: 'not-found' };
+		}
+
+		if (decoded.includes('\0') || decoded.includes('\\')) {
+			return { kind: 'not-found' };
+		}
+
+		const segments = decoded.split('/');
+		if (segments.length === 0 || segments.some(segment => segment === '' || segment === '.' || segment === '..')) {
+			return { kind: 'not-found' };
+		}
+
+		const candidate = path.resolve(clientAssetsRoot, ...segments);
+		const relativeCandidate = path.relative(clientAssetsRoot, candidate);
+		if (!relativeCandidate || relativeCandidate.startsWith('..') || path.isAbsolute(relativeCandidate)) {
+			return { kind: 'not-found' };
+		}
+
+		const allowedBase = segments[0] === 'camp'
+			? path.join(clientAssetsRoot, 'camp')
+			: clientAssetsRoot;
+
+		let allowedRealRoot: string;
+		let realTarget: string;
+		try {
+			[allowedRealRoot, realTarget] = await Promise.all([
+				fs.promises.realpath(allowedBase),
+				fs.promises.realpath(candidate),
+			]);
+		} catch {
+			return { kind: 'not-found' };
+		}
+
+		const relativeReal = path.relative(allowedRealRoot, realTarget);
+		if (!relativeReal || relativeReal.startsWith('..') || path.isAbsolute(relativeReal)) {
+			return { kind: 'not-found' };
+		}
+
+		let stat: fs.Stats;
+		try {
+			stat = await fs.promises.stat(realTarget);
+		} catch {
+			return { kind: 'not-found' };
+		}
+		if (!stat.isFile()) {
+			return { kind: 'not-found' };
+		}
+
+		const { mime, ext } = await this.fileInfoService.detectType(realTarget);
+
+		return {
+			kind: 'asset',
+			filename: path.basename(realTarget),
+			mime,
+			ext,
+			path: realTarget,
+		};
 	}
 
 	public async resolveFileByAccessKey(key: string): Promise<FileResolveResult> {
