@@ -1,0 +1,51 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "trekker-camp-preview",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-07",
+  "workers_dev": true,
+  "preview_urls": true,
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true }
+  },
+  "vars": { "CAMP_PREVIEW_URL": "" },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "CAMP_PREVIEW",
+        "class_name": "CampPreviewContainer"
+      }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["CampPreviewContainer"] }
+  ],
+  "containers": [
+    {
+      "class_name": "CampPreviewContainer",
+      "image": "./Dockerfile.preview",
+      "instance_type": "standard-2",
+      "max_instances": 2
+    }
+  ],
+  "previews": {
+    "vars": { "CAMP_PREVIEW_URL": "" },
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "CAMP_PREVIEW",
+          "class_name": "CampPreviewContainer"
+        }
+      ]
+    },
+    "containers": [
+      {
+        "class_name": "CampPreviewContainer",
+        "image": "./Dockerfile.preview",
+        "instance_type": "standard-2",
+        "max_instances": 2
+      }
+    ]
+  }
+}

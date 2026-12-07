@@ -1,0 +1,247 @@
+name: Pull request preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number
+        required: true
+        type: string
+      action:
+        description: Preview action
+        required: true
+        type: choice
+        options: [deploy, delete]
+        default: deploy
+
+permissions:
+  contents: read
+  pull-requests: write
+  deployments: write
+
+env:
+  PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+  CLOUDFLARE_WORKERS_SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN || 'hepudding' }}
+
+concurrency:
+  group: ${{ (github.event.action == 'closed' || inputs.action == 'delete') && format('camp-preview-cleanup-{0}', github.run_id) || format('camp-preview-build-pr-{0}', github.event.pull_request.number || inputs.pr_number) }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: >-
+      (github.event_name == 'pull_request' && github.event.action != 'closed' &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && inputs.action == 'deploy' &&
+        github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: camp-preview-lifecycle-pr-${{ github.event.pull_request.number || inputs.pr_number }}
+      queue: max
+    steps:
+      - name: Check Cloudflare credentials
+        id: credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GITHUB_OAUTH_COOKIE_SECRET: ${{ secrets.PREVIEW_OAUTH_COOKIE_SECRET }}
+          PREVIEW_ACCESS_TOKEN: ${{ secrets.PREVIEW_ACCESS_TOKEN }}
+        run: |
+          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo '::notice::Preview skipped. Configure CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.'
+            exit 0
+          fi
+          if [[ -z "$GITHUB_OAUTH_COOKIE_SECRET" || -z "$PREVIEW_ACCESS_TOKEN" ]]; then
+            echo '::error::Configure PREVIEW_OAUTH_COOKIE_SECRET and PREVIEW_ACCESS_TOKEN to publish and verify a protected preview.'
+            exit 1
+          fi
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7.0.1
+        if: steps.credentials.outputs.ready == 'true'
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: preview-workflow
+          persist-credentials: false
+      - name: Resolve preview target
+        if: steps.credentials.outputs.ready == 'true'
+        id: target
+        uses: actions/github-script@v9
+        with:
+          script: |
+            await require('./preview-workflow/infra/cf-preview/ci/github-preview.cjs')({ github, context, core }).resolve('deploy');
+      - uses: actions/checkout@v7.0.1
+        if: steps.target.outputs.run == 'true'
+        with:
+          ref: ${{ steps.target.outputs.head_sha }}
+          path: app
+          persist-credentials: false
+      - name: Announce preview build
+        if: steps.target.outputs.run == 'true'
+        id: announce
+        uses: actions/github-script@v9
+        env:
+          HEAD_SHA: ${{ steps.target.outputs.head_sha }}
+        with:
+          script: |
+            await require('./preview-workflow/infra/cf-preview/ci/github-preview.cjs')({ github, context, core }).begin();
+      - uses: docker/setup-buildx-action@v4
+        if: steps.target.outputs.run == 'true'
+      - uses: actions/setup-node@v7.1.0
+        if: steps.target.outputs.run == 'true'
+        with:
+          node-version-file: preview-workflow/.node-version
+          cache: npm
+          cache-dependency-path: preview-workflow/infra/cf-preview/package-lock.json
+      - name: Build Heartlink crypto for preview pins
+        if: steps.target.outputs.run == 'true'
+        working-directory: app
+        run: |
+          npm install --global "$(node -p 'require("./package.json").packageManager')"
+          pnpm --filter . --filter @trekker-camp/heartlink-crypto install --frozen-lockfile --ignore-scripts
+          pnpm --filter @trekker-camp/heartlink-crypto build
+      - name: Derive preview-only Heartlink pins
+        if: steps.target.outputs.run == 'true'
+        id: heartlink
+        run: |
+          umask 077
+          seed="$(openssl rand -hex 32)"
+          echo "::add-mask::$seed"
+          printf '%s' "$seed" > "$RUNNER_TEMP/camp-preview-heartlink-seed"
+          pins="$(CAMP_PREVIEW_HEARTLINK_SEED="$seed" CAMP_PREVIEW_APP_DIR="$GITHUB_WORKSPACE/app" \
+            node preview-workflow/infra/cf-preview/preview-heartlink-keys.mjs)"
+          printf 'pins=%s\n' "$pins" >> "$GITHUB_OUTPUT"
+      - name: Build Trekker Camp image
+        if: steps.target.outputs.run == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: ./app
+          platforms: linux/amd64
+          load: true
+          tags: trekker-camp-base:preview
+          cache-from: type=gha,scope=cf-pr-preview-base
+          cache-to: type=gha,mode=max,scope=cf-pr-preview-base
+          build-args: |
+            VITE_HEARTLINK_PINS=${{ steps.heartlink.outputs.pins }}
+      - name: Install preview dependencies
+        if: steps.target.outputs.run == 'true'
+        working-directory: preview-workflow/infra/cf-preview
+        run: npm ci
+      - name: Check that the commit is still current
+        if: steps.target.outputs.run == 'true'
+        id: current
+        uses: actions/github-script@v9
+        env:
+          HEAD_SHA: ${{ steps.target.outputs.head_sha }}
+        with:
+          script: |
+            await require('./preview-workflow/infra/cf-preview/ci/github-preview.cjs')({ github, context, core }).resolve('deploy');
+      - name: Publish Cloudflare Worker Preview
+        if: steps.current.outputs.run == 'true'
+        working-directory: preview-workflow/infra/cf-preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CAMP_ASSETS_TOKEN: ${{ secrets.CAMP_ASSETS_TOKEN }}
+          CAMP_PREVIEW_SETUP_PASSWORD: ${{ secrets.CAMP_PREVIEW_SETUP_PASSWORD }}
+          PREVIEW_ADMIN_USERNAME: ${{ secrets.PREVIEW_ADMIN_USERNAME }}
+          PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
+          PREVIEW_ALLOW_REGISTRATION: ${{ vars.PREVIEW_ALLOW_REGISTRATION }}
+          PREVIEW_SEED_TEST_USERS: ${{ vars.PREVIEW_SEED_TEST_USERS }}
+          PREVIEW_ACCESS_TOKEN: ${{ secrets.PREVIEW_ACCESS_TOKEN }}
+          GITHUB_OAUTH_COOKIE_SECRET: ${{ secrets.PREVIEW_OAUTH_COOKIE_SECRET }}
+          PREVIEW_NAME: ${{ steps.target.outputs.preview_name }}
+          PREVIEW_URL: ${{ steps.target.outputs.preview_url }}
+          BUILDX_BUILDER: default
+        run: |
+          export CAMP_PREVIEW_HEARTLINK_SEED
+          CAMP_PREVIEW_HEARTLINK_SEED="$(< "$RUNNER_TEMP/camp-preview-heartlink-seed")"
+          rm -f "$RUNNER_TEMP/camp-preview-heartlink-seed"
+          node ci/cloudflare-preview.mjs deploy
+      - name: Wait for the preview
+        if: steps.current.outputs.run == 'true'
+        id: smoke
+        working-directory: preview-workflow/infra/cf-preview
+        env:
+          PREVIEW_ACCESS_TOKEN: ${{ secrets.PREVIEW_ACCESS_TOKEN }}
+          PREVIEW_EXPECT_CAMP_ASSETS: ${{ secrets.CAMP_ASSETS_TOKEN != '' }}
+          PREVIEW_NAME: ${{ steps.target.outputs.preview_name }}
+          PREVIEW_URL: ${{ steps.target.outputs.preview_url }}
+        run: node ci/cloudflare-preview.mjs smoke
+      - name: Publish deployment result
+        if: always() && steps.announce.outputs.deployment_id != ''
+        uses: actions/github-script@v9
+        env:
+          HEAD_SHA: ${{ steps.target.outputs.head_sha }}
+          DEPLOYMENT_ID: ${{ steps.announce.outputs.deployment_id }}
+          RESULT: ${{ steps.smoke.outcome == 'success' && 'success' || (job.status == 'cancelled' || (steps.current.outcome == 'success' && steps.current.outputs.run != 'true')) && 'cancelled' || 'failure' }}
+        with:
+          script: |
+            await require('./preview-workflow/infra/cf-preview/ci/github-preview.cjs')({ github, context, core }).finish();
+
+  cleanup:
+    if: >-
+      (github.event_name == 'pull_request' && github.event.action == 'closed' &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && inputs.action == 'delete' &&
+        github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: camp-preview-lifecycle-pr-${{ github.event.pull_request.number || inputs.pr_number }}
+      queue: max
+    steps:
+      - name: Check Cloudflare credentials
+        id: credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo '::notice::Preview cleanup skipped. Configure CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.'
+            exit 0
+          fi
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7.0.1
+        if: steps.credentials.outputs.ready == 'true'
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Resolve cleanup target
+        if: steps.credentials.outputs.ready == 'true'
+        id: target
+        uses: actions/github-script@v9
+        with:
+          script: |
+            await require('./infra/cf-preview/ci/github-preview.cjs')({ github, context, core }).resolve('delete');
+      - uses: actions/setup-node@v7.1.0
+        if: steps.target.outputs.run == 'true'
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: infra/cf-preview/package-lock.json
+      - name: Install preview dependencies
+        if: steps.target.outputs.run == 'true'
+        working-directory: infra/cf-preview
+        run: npm ci
+      - name: Delete Cloudflare Preview
+        if: steps.target.outputs.run == 'true'
+        id: delete
+        working-directory: infra/cf-preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW_NAME: ${{ steps.target.outputs.preview_name }}
+          PREVIEW_URL: ${{ steps.target.outputs.preview_url }}
+        run: node ci/cloudflare-preview.mjs delete
+      - name: Publish cleanup result
+        if: always() && steps.target.outputs.run == 'true'
+        uses: actions/github-script@v9
+        env:
+          HEAD_SHA: ${{ steps.target.outputs.head_sha }}
+          RESULT: ${{ steps.delete.outcome }}
+        with:
+          script: |
+            await require('./infra/cf-preview/ci/github-preview.cjs')({ github, context, core }).cleanup();
