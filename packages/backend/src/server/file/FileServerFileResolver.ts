@@ -20,16 +20,19 @@ export type DownloadedFileResult = {
 	filename: string;
 };
 
-export type FileResolveResult =
+export type ClientAssetResolveResult =
 	| { kind: 'not-found' }
-	| { kind: 'unavailable' }
 	| {
 		kind: 'asset';
 		filename: string;
 		mime: string;
 		ext: string | null;
 		path: string;
-	}
+	};
+
+export type FileResolveResult =
+	| { kind: 'not-found' }
+	| { kind: 'unavailable' }
 	| {
 		kind: 'stored';
 		fileRole: 'thumbnail' | 'webpublic' | 'original';
@@ -78,7 +81,7 @@ export class FileServerFileResolver {
 		}
 	}
 
-	public async resolveClientAsset(clientAssetsRoot: string, encodedRelativePath: string): Promise<FileResolveResult> {
+	public async resolveClientAsset(clientAssetsRoot: string, encodedRelativePath: string): Promise<ClientAssetResolveResult> {
 		let decoded: string;
 		try {
 			decoded = decodeURIComponent(encodedRelativePath);

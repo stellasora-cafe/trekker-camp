@@ -6,8 +6,8 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import type { Config } from '@/config.js';
 import type { DownloadService } from '@/core/DownloadService.js';
@@ -27,7 +27,7 @@ describe('FileServerProxyHandler client-assets', () => {
 	let externalCampDir = '';
 	let outsideFile = '';
 	let downloadUrl: ReturnType<typeof vi.fn>;
-	let fastify: ReturnType<typeof Fastify>;
+	let fastify: FastifyInstance;
 
 	beforeAll(async () => {
 		tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'camp-client-assets-'));
