@@ -31,6 +31,7 @@ const PREFETCH_TTL_MS = 10_000;
 const PREFETCH_MAX = 60;
 
 const noteSeeds = new Map<string, CacheEntry<Misskey.entities.Note>>();
+const userLiteSeeds = new Map<string, CacheEntry<Misskey.entities.UserLite>>();
 const notePrefetches = new Map<string, PrefetchEntry<Misskey.entities.Note>>();
 const userPrefetches = new Map<string, PrefetchEntry<Misskey.entities.UserDetailed>>();
 
@@ -88,6 +89,29 @@ export function getSeededNote(noteId: string): Misskey.entities.Note | null {
 	if (!entry) return null;
 	if (Date.now() - entry.savedAt > NOTE_SEED_TTL_MS) {
 		noteSeeds.delete(key);
+		return null;
+	}
+	return entry.value;
+}
+
+export function seedUserLite(user: Misskey.entities.UserLite): void {
+	const key = normalizeUserKey(user.username, user.host);
+	// A structurally compatible UserDetailed must not bring its private fields into the seed.
+	const { id, username, host, name, avatarUrl, avatarBlurhash, avatarDecorations, isCat, emojis, onlineStatus } = user;
+	userLiteSeeds.delete(key);
+	userLiteSeeds.set(key, {
+		value: { id, username, host, name, avatarUrl, avatarBlurhash, avatarDecorations, isCat, emojis, onlineStatus },
+		savedAt: Date.now(),
+	});
+	pruneMap(userLiteSeeds, NOTE_SEED_MAX);
+}
+
+export function getSeededUserLite(username: string, host: string | null): Misskey.entities.UserLite | null {
+	const key = normalizeUserKey(username, host);
+	const entry = userLiteSeeds.get(key);
+	if (!entry) return null;
+	if (Date.now() - entry.savedAt > NOTE_SEED_TTL_MS) {
+		userLiteSeeds.delete(key);
 		return null;
 	}
 	return entry.value;
@@ -171,6 +195,10 @@ export function consumePrefetchedUser(username: string, host: string | null): Pr
 	return misskeyApi('users/show', { username, host });
 }
 
+export function loadUserHome() {
+	return import('@/pages/user/home.vue');
+}
+
 function resolveWithSingleRedirect(router: RouteResolver, fullPath: string): PathResolvedResult | null {
 	const resolved = router.resolve(fullPath);
 	if (resolved == null) return null;
@@ -217,35 +245,44 @@ export function prefetchPath(router: RouteResolver, fullPath: string): void {
 		if (typeof acct === 'string' && acct.length > 0) {
 			prefetchUserByAcct(acct);
 		}
+		const page = resolved.props.get('page');
+		if (page == null || page === 'home') void loadUserHome().catch(() => {});
 	}
 }
 
-export function scheduleIdleRoutePrefetch(router: RouteResolver, paths: readonly string[]): void {
-	const uniquePaths = Array.from(new Set(paths.filter((p) => p.startsWith('/'))));
-	if (uniquePaths.length === 0) return;
-
-	let index = 0;
-	const scheduleNext = () => {
-		if (index >= uniquePaths.length || shouldSkipSpeculativePrefetch()) return;
-		const run = () => {
-			if (index >= uniquePaths.length || shouldSkipSpeculativePrefetch()) return;
-			const nextPath = uniquePaths[index++]!;
-			void prefetchRouteChunk(router, nextPath).finally(() => {
-				scheduleNext();
-			});
-		};
+export function scheduleIdleRoutePrefetch(router: RouteResolver, getPaths: () => Promise<readonly string[]>): void {
+	const runWhenIdle = (run: () => void) => {
 		if (typeof window.requestIdleCallback === 'function') {
-			window.requestIdleCallback(run, { timeout: 3000 });
+			window.requestIdleCallback(run);
 		} else {
 			window.setTimeout(run, 250);
 		}
 	};
 
-	window.setTimeout(scheduleNext, 1200);
+	const startAfterLoad = () => {
+		window.setTimeout(() => runWhenIdle(() => {
+			if (shouldSkipSpeculativePrefetch()) return;
+			void getPaths().then(paths => {
+				const remaining = [...new Set(paths.filter(path => path.startsWith('/')))];
+				let index = 0;
+				const runNext = () => {
+					if (shouldSkipSpeculativePrefetch()) return;
+					void prefetchRouteChunk(router, remaining[index++]!).finally(() => {
+						if (index < remaining.length) runWhenIdle(runNext);
+					});
+				};
+				if (remaining.length > 0) runWhenIdle(runNext);
+			}).catch(() => {});
+		}), 3000);
+	};
+
+	if (window.document.readyState === 'complete') startAfterLoad();
+	else window.addEventListener('load', startAfterLoad, { once: true });
 }
 
 export function clearNavigationPrefetchCache(): void {
 	noteSeeds.clear();
+	userLiteSeeds.clear();
 	notePrefetches.clear();
 	userPrefetches.clear();
 }

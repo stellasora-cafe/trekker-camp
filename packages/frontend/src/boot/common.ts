@@ -34,7 +34,7 @@ import { initTelemetry } from '@/telemetry.js';
 import { isDesktopClient, offline, startOfflineRecovery } from '@/utility/offline.js';
 import MkOfflineGate from '@/components/MkOfflineGate.vue';
 
-export async function common(createRoot: () => Promise<Component>) {
+export async function common(createRoot: () => Promise<Component>, stylesReady: Promise<unknown>) {
 	console.info(`Misskey v${version}`);
 	// ルートコンポーネントのチャンク取得をストア初期化と並行して即座に開始する
 	const rootComponentPromise = createRoot();
@@ -127,7 +127,7 @@ export async function common(createRoot: () => Promise<Component>) {
 	html.setAttribute('lang', lang);
 	//#endregion
 
-	await Promise.all([store.ready, deckStore.ready]);
+	await Promise.all([store.ready, deckStore?.ready]);
 	if (discardedSessionAccountId != null) {
 		const tokens = { ...store.s.accountTokens };
 		delete tokens[host + '/' + discardedSessionAccountId];
@@ -277,7 +277,7 @@ export async function common(createRoot: () => Promise<Component>) {
 		});
 	});
 
-	const rootComponent = await rootComponentPromise;
+	const [rootComponent] = await Promise.all([rootComponentPromise, stylesReady]);
 	const app = isDesktopClient() ? createApp(MkOfflineGate, { component: markRaw(rootComponent) }) : createApp(rootComponent);
 
 	if (_DEV_) {
@@ -358,12 +358,17 @@ export async function common(createRoot: () => Promise<Component>) {
 function removeSplash() {
 	const splash = window.document.getElementById('splash');
 	if (splash) {
+		if (/^\/notes\/[^/]/.test(window.location.pathname)) {
+			splash.remove();
+			return;
+		}
+		splash.addEventListener('transitionend', () => splash.remove(), { once: true });
 		splash.style.opacity = '0';
 		splash.style.pointerEvents = 'none';
 
 		// transitionendイベントが発火しない場合があるため
 		window.setTimeout(() => {
 			splash.remove();
-		}, 150);
+		}, 90);
 	}
 }

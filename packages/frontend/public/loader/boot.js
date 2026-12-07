@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+/* global CLIENT_ENTRY, CLIENT_MODULE_PRELOADS, LANGS, URL, URLSearchParams, console, document, localStorage, navigator, window */
+
 'use strict';
 
 // ブロックの中に入れないと、定義した変数がブラウザのグローバルスコープに登録されてしまい邪魔なので
@@ -51,42 +53,54 @@
 	const modulePreloads = typeof CLIENT_MODULE_PRELOADS !== 'undefined' && Array.isArray(CLIENT_MODULE_PRELOADS)
 		? CLIENT_MODULE_PRELOADS
 		: [];
+	const noteEntry = null;
+	const appStylesheets = [];
+	const appStylesReady = Promise.all(appStylesheets.map(file => new Promise(resolve => {
+		const link = document.createElement('link');
+		link.rel = 'stylesheet';
+		link.href = `/vite/${file}`;
+		link.onload = resolve;
+		link.onerror = resolve;
+		document.head.appendChild(link);
+	})));
 
 	function toLocaleViteUrl(file) {
 		return `/vite/${file.replace(/^scripts\//, `${lang}/`)}`;
 	}
 
-	function injectModulePreload(href) {
+	function injectModulePreload(href, fetchPriority = 'auto') {
 		if (!document.head || typeof document.createElement !== 'function') return;
 		const link = document.createElement('link');
 		link.rel = 'modulepreload';
+		link.fetchPriority = fetchPriority;
 		link.href = href;
 		document.head.appendChild(link);
 	}
 
 	if (clientEntry) {
-		injectModulePreload(toLocaleViteUrl(clientEntry));
-		for (const chunk of modulePreloads) {
-			injectModulePreload(toLocaleViteUrl(chunk));
-		}
+		injectModulePreload(toLocaleViteUrl(clientEntry), 'low');
+	}
+	if (noteEntry && /^\/notes\/[^/]/.test(window.location.pathname)) {
+		const { campDesktop, campDesktopWindow } = document.documentElement.dataset;
+		const compactGuest = campDesktop === 'true' && campDesktopWindow !== 'tool' && !localStorage.getItem('account');
+		if (!compactGuest) injectModulePreload(toLocaleViteUrl(noteEntry), 'low');
 	}
 
 	async function importAppScript() {
-		await import(clientEntry ? toLocaleViteUrl(clientEntry) : '/vite/src/_boot_.ts')
-			.catch(async e => {
-				console.error(e);
-				renderError('APP_IMPORT', e);
-			});
+		for (const chunk of modulePreloads) {
+			injectModulePreload(toLocaleViteUrl(chunk));
+		}
+		try {
+			const entry = await import(clientEntry ? toLocaleViteUrl(clientEntry) : '/vite/src/_boot_.ts');
+			entry.boot(appStylesReady);
+		} catch (e) {
+			console.error(e);
+			renderError('APP_IMPORT', e);
+		}
 	}
 
-	// HTMLの<head>内にはすでに#misskey_metaと#misskey_clientCtxが存在するため、通常ブラウザではDOMContentLoadedを待たずに即座に読み込みを開始する
-	if (typeof CLIENT_ENTRY !== 'undefined' || document.readyState !== 'loading') {
-		importAppScript();
-	} else {
-		window.addEventListener('DOMContentLoaded', () => {
-			importAppScript();
-		});
-	}
+	if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', importAppScript, { once: true });
+	else importAppScript();
 	//#endregion
 
 	let isSafeMode = (localStorage.getItem('isSafeMode') === 'true');

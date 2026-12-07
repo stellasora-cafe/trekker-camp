@@ -16,8 +16,10 @@ import { mainBoot } from '@/boot/main-boot.js';
 import { subBoot } from '@/boot/sub-boot.js';
 import { usesMinimumShell } from '@/utility/page-back.js';
 
-if (usesMinimumShell(window.location.pathname)) {
-	subBoot();
-} else {
-	mainBoot();
+export function boot(stylesReady: Promise<unknown>) {
+	if (usesMinimumShell(window.location.pathname)) {
+		void subBoot(stylesReady);
+	} else {
+		void mainBoot(stylesReady);
+	}
 }
