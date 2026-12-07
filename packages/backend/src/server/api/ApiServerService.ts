@@ -66,26 +66,26 @@ export class ApiServerService {
 			},
 		});
 
-		fastify.addHook('onRequest', async (request, reply) => {
-			if (request.method === 'OPTIONS') return;
-			const path = request.url.split('?')[0];
-			const protocol = request.headers['x-camp-client'];
-			const native = path.startsWith('/api/client/');
-			const signIn = /^\/api\/(?:client\/)?(?:signin-flow|signup|signup-pending)$/.test(path);
-			const authorization = /^\/api\/(?:app\/create|auth\/session\/|miauth\/)/.test(path);
-			if ((native && protocol !== 'desktop-v1') || (!native && protocol === 'desktop-v1') ||
-				(signIn && protocol !== (native ? 'desktop-v1' : 'web-v1')) ||
-				(authorization && protocol !== 'web-v1' && protocol !== 'third-party-v1')) {
-				return reply.code(403).send({ error: clientSessionErrors.clientProtocolRequired });
-			}
-			if (native) {
-				const incompatible = desktopUpdateRequired(request.headers, this.config.version);
-				if (incompatible) return reply.header('Cache-Control', 'no-store').code(426).send(incompatible);
-			}
-		});
-
-		// Prevent cache
 		fastify.addHook('onRequest', (request, reply, done) => {
+			if (request.method !== 'OPTIONS') {
+				const queryStart = request.url.indexOf('?');
+				const path = queryStart < 0 ? request.url : request.url.slice(0, queryStart);
+				const protocol = request.headers['x-camp-client'];
+				const native = path.startsWith('/api/client/');
+				if ((native && protocol !== 'desktop-v1') || (!native && protocol === 'desktop-v1') ||
+					(!native && protocol !== 'web-v1' && /^\/api\/(?:signin-flow|signup|signup-pending)$/.test(path)) ||
+					(protocol !== 'web-v1' && protocol !== 'third-party-v1' && /^\/api\/(?:app\/create|auth\/session\/|miauth\/)/.test(path))) {
+					reply.code(403).send({ error: clientSessionErrors.clientProtocolRequired });
+					return;
+				}
+				if (native) {
+					const incompatible = desktopUpdateRequired(request.headers, this.config.version);
+					if (incompatible) {
+						reply.header('Cache-Control', 'no-store').code(426).send(incompatible);
+						return;
+					}
+				}
+			}
 			reply.header('Cache-Control', 'private, max-age=0, must-revalidate');
 			done();
 		});

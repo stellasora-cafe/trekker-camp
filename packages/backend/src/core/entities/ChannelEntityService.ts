@@ -141,13 +141,9 @@ export class ChannelEntityService {
 	): Promise<Packed<'Channel'>[]> {
 		// IDのみの要素がある場合、DBからオブジェクトを取得して補う
 		const channels = src.filter(it => typeof it === 'object') as MiChannel[];
-		channels.push(
-			...(await this.channelsRepository.find({
-				where: {
-					id: In(src.filter(it => typeof it !== 'object') as MiChannel['id'][]),
-				},
-			})),
-		);
+		const ids = src.filter(it => typeof it === 'string') as MiChannel['id'][];
+		if (ids.length > 0) channels.push(...await this.channelsRepository.findBy({ id: In(ids) }));
+		if (channels.length === 0) return [];
 		channels.sort((a, b) => a.id.localeCompare(b.id));
 
 		const bannerFiles = await this.driveFilesRepository

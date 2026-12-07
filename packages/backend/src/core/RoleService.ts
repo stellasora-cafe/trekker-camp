@@ -400,9 +400,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 
 	@bindThis
 	public async getUserPolicies(userId: MiUser['id'] | null): Promise<RolePolicies> {
-		const basePolicies = { ...DEFAULT_POLICIES, ...this.meta.policies, gtlAvailable: false };
-
-		if (userId == null) return basePolicies;
+		if (userId == null) return { ...DEFAULT_POLICIES, ...this.meta.policies, gtlAvailable: false };
 
 		const now = Date.now();
 		const cached = this.userPoliciesCache.get(userId);
@@ -410,6 +408,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 			return cached.policies;
 		}
 
+		const basePolicies = { ...DEFAULT_POLICIES, ...this.meta.policies, gtlAvailable: false };
 		const [allRoles, assigns] = await Promise.all([
 			this.rolesCache.fetch(() => this.rolesRepository.findBy({})),
 			this.getUserAssigns(userId),

@@ -6,6 +6,7 @@
 import { In, IsNull } from 'typeorm';
 import { Inject, Injectable } from '@nestjs/common';
 import type { MiMeta, UsersRepository } from '@/models/_.js';
+import { MiUserProfile } from '@/models/UserProfile.js';
 import type { MiUser } from '@/models/User.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
@@ -122,6 +123,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			//}
 
 			let user;
+			let userProfile: MiUserProfile | undefined;
 
 			const isModerator = await this.roleService.isModerator(me);
 			if ('username' in ps) {
@@ -169,7 +171,12 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 						? { id: ps.userId }
 						: { usernameLower: ps.username!.toLowerCase(), host: IsNull() };
 
-					user = await this.usersRepository.findOneBy(q);
+					const local = await this.usersRepository.createQueryBuilder('user')
+						.leftJoinAndMapOne('user.packingProfile', MiUserProfile, 'profile', 'profile.userId = user.id')
+						.where(q)
+						.getOne() as (MiUser & { packingProfile: MiUserProfile | null }) | null;
+					user = local;
+					userProfile = local?.packingProfile ?? undefined;
 				}
 
 				if (user == null || user.host != null || (!isModerator && user.isSuspended)) {
@@ -190,6 +197,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 
 				return await this.userEntityService.pack(user, me, {
 					schema: 'UserDetailed',
+					userProfile,
 				});
 			}
 		});

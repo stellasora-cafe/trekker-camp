@@ -44,6 +44,8 @@ import type { ChannelConstructor } from './channel.js';
 import type Channel from './channel.js';
 import type { EventEmitter } from 'events';
 
+// Each Redis broadcast is parsed once and delivered to every connection.
+const broadcastFrames = new WeakMap<GlobalEvents['broadcast']['payload'], Buffer>();
 const MAX_CHANNELS_PER_CONNECTION = 32;
 const MAX_SUBSCRIBING_NOTES_PER_CONNECTION = 1536;
 const MAX_BUFFERED_AMOUNT_PER_CONNECTION = 1024 * 1024 * 8; // 8MiB
@@ -180,7 +182,13 @@ export default class Connection {
 
 	@bindThis
 	private onBroadcastMessage(data: GlobalEvents['broadcast']['payload']) {
-		this.sendMessageToWs(data.type, data.body);
+		if (this.wsConnection.readyState !== WebSocket.WebSocket.OPEN) return;
+		let frame = broadcastFrames.get(data);
+		if (!frame) {
+			frame = Buffer.from(JSON.stringify({ type: data.type, body: data.body }));
+			broadcastFrames.set(data, frame);
+		}
+		this.sendTextFrame(frame, frame.byteLength);
 	}
 
 	@bindThis
@@ -299,13 +307,17 @@ export default class Connection {
 			body: payload,
 		});
 
+		this.sendTextFrame(message, Buffer.byteLength(message));
+	}
+
+	private sendTextFrame(message: Buffer | string, bytes: number): void {
 		// 受信が追いつかないクライアントのために送信バッファを溜め続けないよう、閾値を超えたら切断して再接続させる
-		if (this.wsConnection.bufferedAmount + Buffer.byteLength(message) > MAX_BUFFERED_AMOUNT_PER_CONNECTION) {
+		if (this.wsConnection.bufferedAmount + bytes > MAX_BUFFERED_AMOUNT_PER_CONNECTION) {
 			this.wsConnection.terminate();
 			return;
 		}
 
-		this.wsConnection.send(message);
+		this.wsConnection.send(message, { binary: false });
 	}
 
 	/**

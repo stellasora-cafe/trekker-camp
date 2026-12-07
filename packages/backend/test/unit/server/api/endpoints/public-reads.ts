@@ -4,6 +4,7 @@
  */
 
 import { afterEach, expect, test, vi } from 'vitest';
+import { AvatarDecorationService } from '@/core/AvatarDecorationService.js';
 import HashtagsEndpoint from '@/server/api/endpoints/hashtags/list.js';
 import StatsEndpoint from '@/server/api/endpoints/stats.js';
 
@@ -52,4 +53,22 @@ test('hashtag rankings isolate query variants and expire', async () => {
 	} finally {
 		endpoint.onApplicationShutdown();
 	}
+});
+
+test('an old decoration lookup finishing after deletion cannot restore its snapshot', async () => {
+	const old = { id: 'old' };
+	let finish!: (value: typeof old[]) => void;
+	const repository = {
+		find: vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue([]),
+		findOneByOrFail: vi.fn().mockResolvedValue(old),
+		delete: vi.fn().mockResolvedValue({}),
+	};
+	const service = new AvatarDecorationService(...[{ on: vi.fn() }, repository, {}, {}, { publishInternalEvent: vi.fn() }] as unknown as ConstructorParameters<typeof AvatarDecorationService>);
+	const pending = service.getAll();
+	await service.delete(old.id);
+	expect(await service.getAll()).toEqual([]);
+	finish([old]);
+	await pending;
+	expect(await service.getAll()).toEqual([]);
+	expect(repository.find).toHaveBeenCalledTimes(2);
 });

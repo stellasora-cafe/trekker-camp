@@ -463,15 +463,23 @@ export class ClientServerService implements OnApplicationShutdown {
 
 		//#endregion
 
-		const renderBase = async (reply: FastifyReply, data: Partial<Parameters<typeof BasePage>[0]> = {}) => {
+		let cachedBase: { html: string; expires: number; metaJson: string | undefined } | undefined;
+		const renderBase = async (reply: FastifyReply, data?: Partial<Parameters<typeof BasePage>[0]>) => {
 			reply.header('Cache-Control', 'public, max-age=30');
-			return await HtmlTemplateService.replyHtml(reply, BasePage({
+			const common = await this.htmlTemplateService.getCommonData();
+			const cacheable = data == null && process.env.NODE_ENV === 'production';
+			if (cacheable && cachedBase && cachedBase.expires > Date.now() && cachedBase.metaJson === common.metaJson) {
+				return HtmlTemplateService.replyHtml(reply, cachedBase.html);
+			}
+			const html = await BasePage({
 				img: this.meta.bannerUrl ?? undefined,
 				title: this.meta.name ?? 'Misskey',
 				desc: this.meta.description == null ? undefined : htmlToPlainText(this.meta.description),
-				...(await this.htmlTemplateService.getCommonData()),
+				...common,
 				...data,
-			}));
+			});
+			if (cacheable) cachedBase = { html, metaJson: common.metaJson, expires: Date.now() + 1000 };
+			return HtmlTemplateService.replyHtml(reply, html);
 		};
 
 		// URL preview endpoint

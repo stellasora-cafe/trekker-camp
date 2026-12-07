@@ -576,12 +576,14 @@ export class NoteEntityService implements OnModuleInit {
 		// TODO: 本当は renote とか reply がないのに renoteId とか replyId があったらここで解決しておく
 		const fileIds = notes.map(n => [n.fileIds, n.renote?.fileIds, n.reply?.fileIds]).flat(2).filter(x => x != null);
 		const packedFiles = fileIds.length > 0 ? await this.driveFileEntityService.packManyByIdsMap(fileIds) : new Map();
-		const users = [
-			...notes.map(({ user, userId }) => user ?? userId),
-			...notes.map(({ replyUserId }) => replyUserId).filter(x => x != null),
-			...notes.map(({ renoteUserId }) => renoteUserId).filter(x => x != null),
-		];
-		const packedUsers = await this.userEntityService.packMany(users, me)
+		const users = new Map<string, MiUser | string>();
+		for (const note of notes) {
+			if (note.user) users.set(note.userId, note.user);
+			for (const id of [note.userId, note.replyUserId, note.renoteUserId]) {
+				if (id != null && !users.has(id)) users.set(id, id);
+			}
+		}
+		const packedUsers = await this.userEntityService.packMany(Array.from(users.values()), me)
 			.then(users => new Map(users.map(u => [u.id, u])));
 
 		return await Promise.all(notes.map(n => this.pack(n, me, {

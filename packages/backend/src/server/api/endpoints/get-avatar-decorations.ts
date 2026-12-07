@@ -71,7 +71,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private roleService: RoleService,
 	) {
 		super(meta, paramDef, async (ps, me) => {
-			const decorations = await this.avatarDecorationService.getAll(true);
+			const decorations = await this.avatarDecorationService.getAll();
+			if (decorations.length === 0) return [];
 			const allRoles = await this.roleService.getRoles();
 			const visibleRoles = me == null ? allRoles.filter(role => role.isPublic) : allRoles;
 

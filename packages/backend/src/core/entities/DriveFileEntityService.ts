@@ -6,7 +6,6 @@
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import { In } from 'typeorm';
 import { DI } from '@/di-symbols.js';
-import { HeartlinkBlob } from '@/models/HeartlinkBlob.js';
 import type { DriveFilesRepository, MiMeta } from '@/models/_.js';
 import type { Config } from '@/config.js';
 import type { Packed } from '@/misc/json-schema.js';
@@ -142,16 +141,11 @@ export class DriveFileEntityService {
 	public async calcDriveUsageOf(user: MiUser['id'] | { id: MiUser['id'] }): Promise<number> {
 		const id = typeof user === 'object' ? user.id : user;
 
-		const { sum } = await this.driveFilesRepository
-			.createQueryBuilder('file')
-			.where('file.userId = :id', { id: id })
-			.andWhere('file.isLink = FALSE')
-			.select('SUM(file.size)', 'sum')
-			.getRawOne();
-
-		const blobs = await this.driveFilesRepository.manager.createQueryBuilder(HeartlinkBlob, 'blob')
-			.select('COALESCE(SUM(blob.cipherBytes), 0)', 'bytes').where('blob.uploaderId = :id', { id }).getRawOne<{ bytes: string }>();
-		return (parseInt(sum, 10) || 0) + Number(blobs!.bytes);
+		const [usage] = await this.driveFilesRepository.query(`
+			SELECT COALESCE((SELECT SUM(size) FROM drive_file WHERE "userId" = $1 AND "isLink" = FALSE), 0)
+				+ COALESCE((SELECT SUM("cipherBytes") FROM heartlink_blob WHERE "uploaderId" = $1), 0) AS bytes
+		`, [id]);
+		return Number(usage.bytes);
 	}
 
 	@bindThis
@@ -268,6 +262,8 @@ export class DriveFileEntityService {
 		files: MiDriveFile[],
 		options?: PackOptions,
 	): Promise<Packed<'DriveFile'>[]> {
+		if (files.length === 0) return [];
+
 		// -- ユーザ情報の事前取得 --
 
 		let userMap: Map<string, Packed<'UserLite'>> | null = null;

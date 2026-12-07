@@ -153,7 +153,7 @@ describe('Federation disabled', () => {
 		const findNote = vi.fn().mockResolvedValue({ id: 'remote-note', userHost: 'remote.example' });
 		const getter = service(GetterService.prototype, {
 			usersRepository: { findOneBy: findUser },
-			notesRepository: { findOneBy: findNote, findOne: findNote },
+			notesRepository: { findOneBy: findNote, createQueryBuilder: () => ({ setFindOptions: () => ({ getOne: findNote }) }) },
 		});
 
 		await expect(getter.getUser('remote')).rejects.toThrow('No such user.');
@@ -163,6 +163,7 @@ describe('Federation disabled', () => {
 		findNote.mockResolvedValue({ id: 'local-note', userHost: null });
 		expect((await getter.getUser('local')).id).toBe('local');
 		expect((await getter.getNote('local-note')).id).toBe('local-note');
+		expect((await getter.getNoteWithRelations('local-note')).id).toBe('local-note');
 	});
 
 	test('rejects remote replies and renotes in scheduled and direct posting', async () => {
