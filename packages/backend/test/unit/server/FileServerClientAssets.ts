@@ -132,4 +132,23 @@ describe('FileServerProxyHandler client-assets', () => {
 		expect(res.statusCode).toBe(404);
 		expect(downloadUrl).not.toHaveBeenCalled();
 	});
+
+	test('rejects symlink inside camp/ that escapes the runtime public directory', async () => {
+		const escapeLink = path.join(externalCampDir, 'escape.png');
+		try {
+			fs.symlinkSync(outsideFile, escapeLink, 'file');
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === 'EPERM') return;
+			throw error;
+		}
+		const target = 'https://pr52-trekker-camp-preview.hepudding.workers.dev/client-assets/camp/escape.png';
+		const res = await fastify.inject({
+			method: 'GET',
+			url: `/proxy/emoji.webp?url=${encodeURIComponent(target)}&emoji=1`,
+			headers: { 'user-agent': 'Mozilla/5.0' },
+		});
+
+		expect(res.statusCode).toBe(404);
+		expect(downloadUrl).not.toHaveBeenCalled();
+	});
 });
