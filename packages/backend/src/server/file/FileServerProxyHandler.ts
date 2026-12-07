@@ -268,21 +268,12 @@ export class FileServerProxyHandler {
 			return await this.fileResolver.resolveFileByAccessKey(key);
 		}
 
-		if (url.startsWith(`${this.config.url}/client-assets/`)) {
-			let parsed: URL;
-			try {
-				parsed = new URL(url);
-			} catch {
-				throw new StatusError('Invalid URL', 400, 'Invalid URL');
-			}
-			const configOrigin = new URL(this.config.url).origin;
-			if (parsed.origin === configOrigin && parsed.pathname.startsWith('/client-assets/')) {
-				const clientAssetsRoot = resolve(this.config.rootDir, 'packages/frontend/assets');
-				return await this.fileResolver.resolveClientAsset(
-					clientAssetsRoot,
-					parsed.pathname.slice('/client-assets/'.length),
-				);
-			}
+		const clientAssetsPrefix = `${this.config.url}/client-assets/`;
+		if (url.startsWith(clientAssetsPrefix)) {
+			// Validate the original path before URL parsing can normalize dot segments.
+			const [relativePath] = url.slice(clientAssetsPrefix.length).split(/[?#]/, 1);
+			const clientAssetsRoot = resolve(this.config.rootDir, 'packages/frontend/assets');
+			return await this.fileResolver.resolveClientAsset(clientAssetsRoot, relativePath);
 		}
 
 		return await this.fileResolver.downloadAndDetectTypeFromUrl(url);
