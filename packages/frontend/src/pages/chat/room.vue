@@ -61,7 +61,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 
 	<div v-else-if="tab === 'search'" class="_spacer" style="--MI_SPACER-w: 700px;">
-		<XSearch :userId="userId" :roomId="roomId"/>
+		<XSearch :userId="userId" :roomId="roomId" :roomProtocolVersion="(room as (Misskey.entities.ChatRoom & { protocolVersion?: number }) | null)?.protocolVersion ?? 0"/>
 	</div>
 
 	<div v-else-if="tab === 'members'" class="_spacer" style="--MI_SPACER-w: 700px;">

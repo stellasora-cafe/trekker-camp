@@ -18815,6 +18815,12 @@ export interface operations {
                     };
                 };
             };
+            /** @description OK (without any results) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+            };
             /** @description Client error */
             400: {
                 headers: {
@@ -19120,6 +19126,12 @@ export interface operations {
                         stampBody: string;
                         serverStamp: string;
                     };
+                };
+            };
+            /** @description OK (without any results) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
                 };
             };
             /** @description Client error */

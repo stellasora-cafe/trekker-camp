@@ -113,28 +113,9 @@ async function createRoom() {
 	});
 	if (canceled) return;
 
-	await heartlinkRuntime.unlock($i.id).catch(() => {});
-	if (heartlinkRuntime.state.status !== 'unlocked') {
-		const hasCloud = await misskeyApi('heartlink/directory/get', { userId: $i.id }).then(() => true).catch(() => false);
-		const unlocked = await new Promise<boolean>((resolve) => {
-			void os.popupAsyncWithDialog(import('@/components/HeartlinkPinModal.vue').then(x => x.default), {
-				mode: hasCloud && !heartlinkRuntime.state.hasPendingOnboarding ? 'unlock' : 'setup',
-			}, {
-				done: () => resolve(true),
-				canceled: () => resolve(false),
-				closed: () => resolve(heartlinkRuntime.state.status === 'unlocked'),
-			}).then(({ dispose }) => {
-				// dispose handled by modal close
-				void dispose;
-			});
-		});
-		if (!unlocked) return;
-	}
-
-	const room = await heartlinkRuntime.createEncryptedRoom({
+	const room = await misskeyApi('chat/rooms/create', {
 		name: result,
 		description: '',
-		historyVisibleToNewMembers: true,
 	});
 
 	router.push('/chat/room/:roomId', {

@@ -54,6 +54,7 @@ const $i = ensureSignin();
 const props = defineProps<{
 	userId?: string;
 	roomId?: string;
+	roomProtocolVersion?: number;
 }>();
 
 const searchQuery = ref('');
@@ -69,6 +70,17 @@ async function search() {
 
 	const gen = ++searchGeneration;
 	needUnlock.value = false;
+	if (props.roomId && (props.roomProtocolVersion ?? 0) === 0) {
+		const found = await misskeyApi('chat/messages/search', {
+			query,
+			roomId: props.roomId,
+			limit: 30,
+		}).catch(() => []);
+		if (gen !== searchGeneration) return;
+		searchResults.value = found;
+		searched.value = true;
+		return;
+	}
 	const localIds = new Set<string>();
 	let usedLocalIndex = false;
 	try {
