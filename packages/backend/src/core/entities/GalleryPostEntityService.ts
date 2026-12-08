@@ -4,6 +4,7 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
+import { In } from 'typeorm';
 import { DI } from '@/di-symbols.js';
 import type { GalleryLikesRepository, GalleryPostsRepository } from '@/models/_.js';
 import { awaitAll } from '@/misc/prelude/await-all.js';
@@ -36,7 +37,9 @@ export class GalleryPostEntityService {
 		src: MiGalleryPost['id'] | MiGalleryPost,
 		me?: { id: MiUser['id'] } | null | undefined,
 		hint?: {
-			packedUser?: Packed<'UserLite'>
+			packedUser?: Packed<'UserLite'>;
+			files?: Packed<'DriveFile'>[];
+			isLiked?: boolean;
 		},
 	): Promise<Packed<'GalleryPost'>> {
 		const meId = me ? me.id : null;
@@ -51,12 +54,11 @@ export class GalleryPostEntityService {
 			title: post.title,
 			description: post.description,
 			fileIds: post.fileIds,
-			// TODO: packMany causes N+1 queries
-			files: this.driveFileEntityService.packManyByIds(post.fileIds),
+			files: hint?.files ?? this.driveFileEntityService.packManyByIds(post.fileIds),
 			tags: post.tags.length > 0 ? post.tags : undefined,
 			isSensitive: post.isSensitive,
 			likedCount: post.likedCount,
-			isLiked: meId ? await this.galleryLikesRepository.exists({ where: { postId: post.id, userId: meId } }) : undefined,
+			isLiked: meId ? hint?.isLiked ?? await this.galleryLikesRepository.exists({ where: { postId: post.id, userId: meId } }) : undefined,
 		});
 	}
 
@@ -65,10 +67,23 @@ export class GalleryPostEntityService {
 		posts: MiGalleryPost[],
 		me?: { id: MiUser['id'] } | null | undefined,
 	) {
-		const _users = posts.map(({ user, userId }) => user ?? userId);
-		const _userMap = await this.userEntityService.packMany(_users, me)
-			.then(users => new Map(users.map(u => [u.id, u])));
-		return Promise.all(posts.map(post => this.pack(post, me, { packedUser: _userMap.get(post.userId) })));
+		if (posts.length === 0) return [];
+		const authors = new Map(posts.map(post => [post.userId, post.user ?? post.userId]));
+		const fileIds = new Set(posts.flatMap(post => post.fileIds));
+		const [users, files, likes] = await Promise.all([
+			this.userEntityService.packMany([...authors.values()], me),
+			this.driveFileEntityService.packManyByIdsMap([...fileIds]),
+			me ? this.galleryLikesRepository.find({
+				select: { postId: true },
+				where: { userId: me.id, postId: In(posts.map(post => post.id)) },
+			}) : [],
+		]);
+		const userMap = new Map(users.map(user => [user.id, user]));
+		const likedIds = new Set(likes.map(like => like.postId));
+		return Promise.all(posts.map(post => this.pack(post, me, {
+			packedUser: userMap.get(post.userId),
+			files: post.fileIds.map(id => files.get(id)).filter(file => file != null),
+			isLiked: likedIds.has(post.id),
+		})));
 	}
 }
-

@@ -22,7 +22,7 @@ import { HeartlinkRetentionService } from '@/core/heartlink/HeartlinkRetentionSe
 import { HeartlinkDmService } from '@/core/heartlink/HeartlinkDmService.js';
 import { HeartlinkRoomService } from '@/core/heartlink/HeartlinkRoomService.js';
 import { HeartlinkFileService } from '@/core/heartlink/HeartlinkFileService.js';
-import { ApiCallService } from '@/server/api/ApiCallService.js';
+import { ApiCallService, resolveApiEndpoint } from '@/server/api/ApiCallService.js';
 import RoomTimeline from '@/server/api/endpoints/chat/messages/room-timeline.js';
 import Download, { meta as downloadMeta, paramDef as downloadParams } from '@/server/api/endpoints/heartlink/files/download.js';
 import type { ChatEntityService } from '@/core/entities/ChatEntityService.js';
@@ -142,10 +142,10 @@ async function download(actor: string, params: { convId: string; blobId: string;
 	const telemetry = { startSpan: async (_name: string, run: () => Promise<unknown>) => run() };
 	const api = new ApiCallService({} as never, { enableIpLogging: false } as never, config, {} as never, authenticate as never, {} as never, roles,
 		{ logger: {} } as never, telemetry as never, {} as never);
-	const endpoint = { name: 'heartlink/files/download', meta: downloadMeta, params: downloadParams, exec: new Download(files).exec };
+	const endpoint = resolveApiEndpoint({ name: 'heartlink/files/download', meta: downloadMeta, params: downloadParams, exec: new Download(files).exec });
 	try {
 		server.post<{ Body: Record<string, unknown>; Querystring: Record<string, unknown> }>('/api/heartlink/files/download', (req, reply) => api.handleRequest(endpoint, req, reply));
-		return await server.inject({ method: 'POST', url: '/api/heartlink/files/download', payload: params });
+		return await server.inject({ method: 'POST', url: '/api/heartlink/files/download', payload: params, headers: { authorization: 'Bearer test-token' } });
 	} finally {
 		await server.close();
 		api.onApplicationShutdown();

@@ -5,6 +5,7 @@
 
 import { Injectable } from '@nestjs/common';
 import { Endpoint } from '@/server/api/endpoint-base.js';
+import { ChatService } from '@/core/ChatService.js';
 import { HeartlinkDmService } from '@/core/heartlink/HeartlinkDmService.js';
 import { controlReceipt, encryptedParams } from '@/core/heartlink/api-schemas.js';
 import { errors, check, encrypted } from '@/core/heartlink/protocol.js';
@@ -12,7 +13,7 @@ import { errors, check, encrypted } from '@/core/heartlink/protocol.js';
 export const meta = {
 	tags: ['chat'], requireCredential: true, kind: 'write:chat',
 	limit: { duration: 60000, max: 240 },
-	res: controlReceipt,
+	res: { ...controlReceipt, optional: true },
 	errors,
 } as const;
 
@@ -27,8 +28,15 @@ export const paramDef = {
 
 @Injectable()
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
-	constructor(dm: HeartlinkDmService) {
+	constructor(dm: HeartlinkDmService, chat: ChatService) {
 		super(meta, paramDef, async (ps, me, token) => {
+			if (ps.encryptionVersion !== 1 && !ps.wire && ps.reaction) {
+				const target = await chat.findMessageById(ps.messageId);
+				if (target != null && target.toRoomId != null && target.encryptionVersion === 0) {
+					await chat.unreactToRoomMessage(me, target, ps.reaction);
+					return;
+				}
+			}
 			encrypted(ps);
 			check(!token, 'denied');
 			check(ps.wire && ps.expectedEpochHash);

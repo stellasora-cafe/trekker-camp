@@ -8,6 +8,8 @@ import * as Redis from 'ioredis';
 import _Ajv from 'ajv';
 import { ModuleRef } from '@nestjs/core';
 import { In } from 'typeorm';
+import { MiNote } from '@/models/Note.js';
+import type { MiUserNotePining } from '@/models/UserNotePining.js';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import type { Packed } from '@/misc/json-schema.js';
@@ -29,7 +31,6 @@ import type {
 	FollowRequestsRepository,
 	MiFollowing,
 	MiMeta,
-	MiUserNotePining,
 	MiUserProfile,
 	MutingsRepository,
 	RenoteMutingsRepository,
@@ -241,6 +242,7 @@ export class UserEntityService implements OnModuleInit {
 
 	@bindThis
 	public async getRelations(me: MiUser['id'], targets: MiUser['id'][]): Promise<Map<MiUser['id'], UserRelation>> {
+		if (targets.length === 0) return new Map();
 		const [
 			followers,
 			followees,
@@ -251,43 +253,50 @@ export class UserEntityService implements OnModuleInit {
 			muters,
 			renoteMuters,
 		] = await Promise.all([
-			this.followingsRepository.findBy({ followerId: me })
+			this.followingsRepository.findBy({ followerId: me, followeeId: In(targets) })
 				.then(f => new Map(f.map(it => [it.followeeId, it]))),
 			this.followingsRepository.createQueryBuilder('f')
 				.select('f.followerId')
 				.where('f.followeeId = :me', { me })
+				.andWhere('f.followerId IN (:...targets)', { targets })
 				.getRawMany<{ f_followerId: string }>()
-				.then(it => it.map(it => it.f_followerId)),
+				.then(rows => new Set(rows.map(row => row.f_followerId))),
 			this.followRequestsRepository.createQueryBuilder('f')
 				.select('f.followeeId')
 				.where('f.followerId = :me', { me })
+				.andWhere('f.followeeId IN (:...targets)', { targets })
 				.getRawMany<{ f_followeeId: string }>()
-				.then(it => it.map(it => it.f_followeeId)),
+				.then(rows => new Set(rows.map(row => row.f_followeeId))),
 			this.followRequestsRepository.createQueryBuilder('f')
 				.select('f.followerId')
 				.where('f.followeeId = :me', { me })
+				.andWhere('f.followerId IN (:...targets)', { targets })
 				.getRawMany<{ f_followerId: string }>()
-				.then(it => it.map(it => it.f_followerId)),
+				.then(rows => new Set(rows.map(row => row.f_followerId))),
 			this.blockingsRepository.createQueryBuilder('b')
 				.select('b.blockeeId')
 				.where('b.blockerId = :me', { me })
+				.andWhere('b.blockeeId IN (:...targets)', { targets })
 				.getRawMany<{ b_blockeeId: string }>()
-				.then(it => it.map(it => it.b_blockeeId)),
+				.then(rows => new Set(rows.map(row => row.b_blockeeId))),
 			this.blockingsRepository.createQueryBuilder('b')
 				.select('b.blockerId')
 				.where('b.blockeeId = :me', { me })
+				.andWhere('b.blockerId IN (:...targets)', { targets })
 				.getRawMany<{ b_blockerId: string }>()
-				.then(it => it.map(it => it.b_blockerId)),
+				.then(rows => new Set(rows.map(row => row.b_blockerId))),
 			this.mutingsRepository.createQueryBuilder('m')
 				.select('m.muteeId')
 				.where('m.muterId = :me', { me })
+				.andWhere('m.muteeId IN (:...targets)', { targets })
 				.getRawMany<{ m_muteeId: string }>()
-				.then(it => it.map(it => it.m_muteeId)),
+				.then(rows => new Set(rows.map(row => row.m_muteeId))),
 			this.renoteMutingsRepository.createQueryBuilder('m')
 				.select('m.muteeId')
 				.where('m.muterId = :me', { me })
+				.andWhere('m.muteeId IN (:...targets)', { targets })
 				.getRawMany<{ m_muteeId: string }>()
-				.then(it => it.map(it => it.m_muteeId)),
+				.then(rows => new Set(rows.map(row => row.m_muteeId))),
 		]);
 
 		return new Map(
@@ -300,13 +309,13 @@ export class UserEntityService implements OnModuleInit {
 						id: target,
 						following: following,
 						isFollowing: following != null,
-						isFollowed: followees.includes(target),
-						hasPendingFollowRequestFromYou: followersRequests.includes(target),
-						hasPendingFollowRequestToYou: followeesRequests.includes(target),
-						isBlocking: blockers.includes(target),
-						isBlocked: blockees.includes(target),
-						isMuted: muters.includes(target),
-						isRenoteMuted: renoteMuters.includes(target),
+						isFollowed: followees.has(target),
+						hasPendingFollowRequestFromYou: followersRequests.has(target),
+						hasPendingFollowRequestToYou: followeesRequests.has(target),
+						isBlocking: blockers.has(target),
+						isBlocked: blockees.has(target),
+						isMuted: muters.has(target),
+						isRenoteMuted: renoteMuters.has(target),
 					},
 				];
 			}),
@@ -411,7 +420,7 @@ export class UserEntityService implements OnModuleInit {
 			userProfile?: MiUserProfile,
 			userRelations?: Map<MiUser['id'], UserRelation>,
 			userMemos?: Map<MiUser['id'], string | null>,
-			pinNotes?: Map<MiUser['id'], MiUserNotePining[]>,
+			pinNotes?: Map<MiUser['id'], Pick<MiUserNotePining, 'noteId' | 'note'>[]>,
 		},
 	): Promise<Packed<S>> {
 		const opts = Object.assign({
@@ -424,43 +433,26 @@ export class UserEntityService implements OnModuleInit {
 		const isDetailed = opts.schema !== 'UserLite';
 		const meId = me ? me.id : null;
 		const isMe = meId === user.id;
-		const iAmModerator = me ? await this.roleService.isModerator(me as MiUser) : false;
-
-		const profile = isDetailed
-			? (opts.userProfile ?? await this.userProfilesRepository.findOneByOrFail({ userId: user.id }))
-			: null;
-
-		let relation: UserRelation | null = null;
-		if (meId && !isMe && isDetailed) {
-			if (opts.userRelations) {
-				relation = opts.userRelations.get(user.id) ?? null;
-			} else {
-				relation = await this.getRelation(meId, user.id);
-			}
-		}
-
-		let memo: string | null = null;
-		if (isDetailed && meId) {
-			if (opts.userMemos) {
-				memo = opts.userMemos.get(user.id) ?? null;
-			} else {
-				memo = await this.userMemosRepository.findOneBy({ userId: meId, targetUserId: user.id })
-					.then(row => row?.memo ?? null);
-			}
-		}
-
-		let pins: MiUserNotePining[] = [];
-		if (isDetailed) {
-			if (opts.pinNotes) {
-				pins = opts.pinNotes.get(user.id) ?? [];
-			} else {
-				pins = await this.userNotePiningsRepository.createQueryBuilder('pin')
-					.where('pin.userId = :userId', { userId: user.id })
-					.innerJoinAndSelect('pin.note', 'note')
-					.orderBy('pin.id', 'DESC')
-					.getMany();
-			}
-		}
+		// UserLite has no viewer-specific profile or relation data.
+		const moderator = me && (isDetailed || this.meta.showRoleBadgesOfRemoteUsers || user.host == null)
+			? this.roleService.isModerator(me as MiUser)
+			: false;
+		const [iAmModerator, profile, relation, memo, pins, unread, notificationsInfo] = isDetailed ? await Promise.all([
+			moderator,
+			opts.userProfile ?? this.userProfilesRepository.findOneByOrFail({ userId: user.id }),
+			meId && !isMe ? (opts.userRelations ? opts.userRelations.get(user.id) ?? null : this.getRelation(meId, user.id)) : null,
+			meId ? (opts.userMemos ? opts.userMemos.get(user.id) ?? null : this.userMemosRepository.findOneBy({
+				userId: meId,
+				targetUserId: user.id,
+			}).then(row => row?.memo ?? null)) : null,
+			opts.pinNotes ? opts.pinNotes.get(user.id) ?? [] : this.userNotePiningsRepository.createQueryBuilder('pin')
+				.where('pin.userId = :userId', { userId: user.id })
+				.innerJoinAndSelect('pin.note', 'note')
+				.orderBy('pin.id', 'DESC')
+				.getMany(),
+			isMe ? this.announcementService.getUnreadAnnouncements(user) : null,
+			isMe ? this.getNotificationsInfo(user.id) : null,
+		]) : [moderator && await moderator, null, null, null, [], null, null] as const;
 
 		const followingCount = profile == null ? null :
 			(profile.followingVisibility === 'public') || isMe || iAmModerator ? user.followingCount :
@@ -472,15 +464,13 @@ export class UserEntityService implements OnModuleInit {
 			(profile.followersVisibility === 'followers') && (relation && relation.isFollowing) ? user.followersCount :
 			null;
 
-		const isModerator = isMe && isDetailed ? this.roleService.isModerator(user) : undefined;
+		const isModerator = isMe && isDetailed ? iAmModerator : undefined;
 		const isAdmin = isMe && isDetailed ? this.roleService.isAdministrator(user) : undefined;
-		const unreadAnnouncements = isMe && isDetailed ?
-			(await this.announcementService.getUnreadAnnouncements(user)).map((announcement) => ({
-				createdAt: this.idService.parse(announcement.id).date.toISOString(),
-				...announcement,
-			})) : null;
-
-		const notificationsInfo = isMe && isDetailed ? await this.getNotificationsInfo(user.id) : null;
+		const unreadAnnouncements = unread?.map(announcement => ({
+			createdAt: this.idService.parse(announcement.id).date.toISOString(),
+			...announcement,
+		}));
+		const policies = isDetailed ? this.roleService.getUserPolicies(user.id) : null;
 
 		// TODO: 例えば avatarUrl: true など間違った型を設定しても型エラーにならないのをどうにかする(ジェネリクス使わない方法で実装するしかなさそう？)
 		const packed = {
@@ -511,7 +501,7 @@ export class UserEntityService implements OnModuleInit {
 				faviconUrl: instance.faviconUrl,
 				themeColor: instance.themeColor,
 			} : undefined) : undefined,
-			emojis: this.customEmojiService.populateEmojis(user.emojis, user.host),
+			emojis: user.emojis.length === 0 ? {} : this.customEmojiService.populateEmojis(user.emojis, user.host),
 			onlineStatus: this.getOnlineStatus(user),
 			// パフォーマンス上の理由で、明示的に設定しない場合はローカルユーザーのみ取得
 			badgeRoles: (this.meta.showRoleBadgesOfRemoteUsers || user.host == null) ? this.roleService.getUserBadgeRoles(user.id).then((rs) => rs
@@ -538,7 +528,7 @@ export class UserEntityService implements OnModuleInit {
 				bannerUrl: user.bannerId == null ? null : user.bannerUrl,
 				bannerBlurhash: user.bannerId == null ? null : user.bannerBlurhash,
 				isLocked: user.isLocked,
-				isSilenced: this.roleService.getUserPolicies(user.id).then(r => !r.canPublicNote),
+				isSilenced: policies!.then(r => !r.canPublicNote),
 				isSuspended: user.isSuspended,
 				description: profile!.description,
 				location: profile!.location,
@@ -550,7 +540,7 @@ export class UserEntityService implements OnModuleInit {
 				followingCount: followingCount ?? 0,
 				notesCount: user.notesCount,
 				pinnedNoteIds: pins.map(pin => pin.noteId),
-				pinnedNotes: this.noteEntityService.packMany(pins.map(pin => pin.note!), me, {
+				pinnedNotes: pins.length === 0 ? [] : this.noteEntityService.packMany(pins.map(pin => pin.note!), me, {
 					detail: true,
 				}),
 				pinnedPageId: profile!.pinnedPageId,
@@ -559,7 +549,7 @@ export class UserEntityService implements OnModuleInit {
 				followersVisibility: profile!.followersVisibility,
 				followingVisibility: profile!.followingVisibility,
 				chatScope: user.chatScope,
-				canChat: this.roleService.getUserPolicies(user.id).then(r => r.chatAvailability === 'available'),
+				canChat: policies!.then(r => r.chatAvailability === 'available'),
 				roles: this.roleService.getUserRoles(user.id).then(roles => roles.filter(role => role.isPublic).sort((a, b) => b.displayOrder - a.displayOrder).map(role => ({
 					id: role.id,
 					name: role.name,
@@ -620,7 +610,7 @@ export class UserEntityService implements OnModuleInit {
 				emailNotificationTypes: profile!.emailNotificationTypes,
 				achievements: profile!.achievements,
 				loggedInDays: profile!.loggedInDates.length,
-				policies: this.roleService.getUserPolicies(user.id),
+				policies: policies!,
 			} : {}),
 
 			...(opts.includeSecrets ? {
@@ -656,7 +646,7 @@ export class UserEntityService implements OnModuleInit {
 			} : {}),
 		} as Promiseable<Packed<S>>;
 
-		return await awaitAll(packed);
+		return await awaitAll(packed, true);
 	}
 
 	public async packMany<S extends 'MeDetailed' | 'UserDetailedNotMe' | 'UserDetailed' | 'UserLite' = 'UserLite'>(
@@ -677,47 +667,32 @@ export class UserEntityService implements OnModuleInit {
 				}),
 			);
 		}
-		const _userIds = _users.map(u => u.id);
-
-		// -- 実行者の有無や指定スキーマの種別によって要否が異なる値群を取得
-
-		let profilesMap: Map<MiUser['id'], MiUserProfile> = new Map();
-		let userRelations: Map<MiUser['id'], UserRelation> = new Map();
-		let userMemos: Map<MiUser['id'], string | null> = new Map();
-		let pinNotes: Map<MiUser['id'], MiUserNotePining[]> = new Map();
-
+		if (_users.length === 0) return [];
 		const schema = (options?.schema ?? 'UserLite') as S;
-		if (schema !== 'UserLite') {
-			profilesMap = await this.userProfilesRepository.findBy({ userId: In(_userIds) })
-				.then(profiles => new Map(profiles.map(p => [p.userId, p])));
+		if (schema === 'UserLite') return Promise.all(_users.map(user => this.pack(user, me, options)));
 
-			const meId = me ? me.id : null;
-			if (meId) {
-				if (_userIds.length > 0) {
-					userMemos = await this.userMemosRepository.findBy({ userId: meId, targetUserId: In(_userIds) })
-						.then(memos => new Map(memos.map(memo => [memo.targetUserId, memo.memo])));
-
-					userRelations = await this.getRelations(meId, _userIds);
-					pinNotes = await this.userNotePiningsRepository.createQueryBuilder('pin')
-						.where('pin.userId IN (:...userIds)', { userIds: _userIds })
-						.innerJoinAndSelect('pin.note', 'note')
-						.getMany()
-						.then(pinsNotes => {
-							const map = new Map<MiUser['id'], MiUserNotePining[]>();
-							for (const note of pinsNotes) {
-								const notes = map.get(note.userId) ?? [];
-								notes.push(note);
-								map.set(note.userId, notes);
-							}
-							for (const [, notes] of map.entries()) {
-								// pack側ではDESCで取得しているので、それに合わせて降順に並び替えておく
-								notes.sort((a, b) => b.id.localeCompare(a.id));
-							}
-							return map;
-						});
-				}
-			}
-		}
+		const ids = [...new Set(_users.map(user => user.id))];
+		const meId = me?.id;
+		const [{ entities: profiles, raw }, memos, userRelations] = await Promise.all([
+			this.userProfilesRepository.createQueryBuilder('profile')
+				.addSelect('ARRAY(SELECT pin."noteId" FROM user_note_pining pin WHERE pin."userId" = profile."userId" ORDER BY pin.id DESC)', 'pinIds')
+				.where('profile.userId IN (:...ids)', { ids })
+				.getRawAndEntities<{ profile_userId: string; pinIds: string[] }>(),
+			meId ? this.userMemosRepository.findBy({ userId: meId, targetUserId: In(ids) }) : [],
+			meId ? this.getRelations(meId, ids) : undefined,
+		]);
+		const profilesMap = new Map(profiles.map(profile => [profile.userId, profile]));
+		const userMemos = new Map(memos.map(memo => [memo.targetUserId, memo.memo]));
+		const pinIds = [...new Set(raw.flatMap(row => row.pinIds))];
+		const notes = pinIds.length > 0 ? await this.userNotePiningsRepository.manager.findBy(MiNote, { id: In(pinIds) }) : [];
+		const notesById = new Map(notes.map(note => [note.id, note]));
+		const pinNotes = new Map(raw.map(row => [
+			row.profile_userId,
+			row.pinIds.flatMap(noteId => {
+				const note = notesById.get(noteId);
+				return note ? [{ noteId, note }] : [];
+			}),
+		]));
 
 		return Promise.all(
 			_users.map(u => this.pack(
@@ -726,7 +701,7 @@ export class UserEntityService implements OnModuleInit {
 				{
 					...options,
 					schema,
-					userProfile: profilesMap?.get(u.id),
+					userProfile: profilesMap.get(u.id),
 					userRelations: userRelations,
 					userMemos: userMemos,
 					pinNotes: pinNotes,

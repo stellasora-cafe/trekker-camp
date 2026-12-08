@@ -6,7 +6,6 @@
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import { In } from 'typeorm';
 import { DI } from '@/di-symbols.js';
-import { HeartlinkBlob } from '@/models/HeartlinkBlob.js';
 import type { DriveFilesRepository, MiMeta } from '@/models/_.js';
 import type { Config } from '@/config.js';
 import type { Packed } from '@/misc/json-schema.js';
@@ -142,16 +141,11 @@ export class DriveFileEntityService {
 	public async calcDriveUsageOf(user: MiUser['id'] | { id: MiUser['id'] }): Promise<number> {
 		const id = typeof user === 'object' ? user.id : user;
 
-		const { sum } = await this.driveFilesRepository
-			.createQueryBuilder('file')
-			.where('file.userId = :id', { id: id })
-			.andWhere('file.isLink = FALSE')
-			.select('SUM(file.size)', 'sum')
-			.getRawOne();
-
-		const blobs = await this.driveFilesRepository.manager.createQueryBuilder(HeartlinkBlob, 'blob')
-			.select('COALESCE(SUM(blob.cipherBytes), 0)', 'bytes').where('blob.uploaderId = :id', { id }).getRawOne<{ bytes: string }>();
-		return (parseInt(sum, 10) || 0) + Number(blobs!.bytes);
+		const [usage] = await this.driveFilesRepository.query(`
+			SELECT COALESCE((SELECT SUM(size) FROM drive_file WHERE "userId" = $1 AND "isLink" = FALSE), 0)
+				+ COALESCE((SELECT SUM("cipherBytes") FROM heartlink_blob WHERE "uploaderId" = $1), 0) AS bytes
+		`, [id]);
+		return Number(usage.bytes);
 	}
 
 	@bindThis
@@ -268,6 +262,8 @@ export class DriveFileEntityService {
 		files: MiDriveFile[],
 		options?: PackOptions,
 	): Promise<Packed<'DriveFile'>[]> {
+		if (files.length === 0) return [];
+
 		// -- ユーザ情報の事前取得 --
 
 		let userMap: Map<string, Packed<'UserLite'>> | null = null;
@@ -277,8 +273,10 @@ export class DriveFileEntityService {
 				.filter(x => x != null);
 
 			const uniqueUsers = uniqueByKey(users, (user) => typeof user === 'string' ? user : user.id);
-			const packedUsers = await this.userEntityService.packMany(uniqueUsers);
-			userMap = new Map(packedUsers.map(user => [user.id, user]));
+			if (uniqueUsers.length > 0) {
+				const packedUsers = await this.userEntityService.packMany(uniqueUsers);
+				userMap = new Map(packedUsers.map(user => [user.id, user]));
+			}
 		}
 
 		// -- フォルダ情報の事前取得 --
@@ -290,8 +288,10 @@ export class DriveFileEntityService {
 				.filter(x => x != null);
 
 			const uniqueFolders = uniqueByKey(folders, (folder) => typeof folder === 'string' ? folder : folder.id);
-			const packedFolders = await this.driveFolderEntityService.packMany(uniqueFolders, { detail: true });
-			folderMap = new Map(packedFolders.map(folder => [folder.id, folder]));
+			if (uniqueFolders.length > 0) {
+				const packedFolders = await this.driveFolderEntityService.packMany(uniqueFolders, { detail: true });
+				folderMap = new Map(packedFolders.map(folder => [folder.id, folder]));
+			}
 		}
 
 		const items = await Promise.all(files.map(f => this.packNullable(

@@ -11,6 +11,13 @@ import { encoded, fixed, hex, origin, unhex, users } from './fixtures.mjs';
 import { heartlinkVectors } from './vector-cases.mjs';
 
 const frozen = JSON.parse(readFileSync(new URL('./vectors/v1-vectors.json', import.meta.url)));
+test('a partially supported native Argon2id implementation can still unlock existing PIN slots', async t => {
+	const { origin, toprf } = frozen.heartlink;
+	t.mock.method(crypto.subtle, 'importKey', async () => { throw new DOMException('Unsupported key format', 'NotSupportedError'); });
+	const key = await hl.derivePinWrappingKey(unhex(toprf.output), origin, 'alice', 'slot', 1, 'vault');
+	assert.equal(hex(key), toprf.wrappingKey);
+});
+
 for (const [index, v] of frozen.xwing.entries()) {
 	test('draft-11 Appendix C X-Wing vector ' + (index + 1), () => {
 		const pair = hl.xwingKeyGenFromSeed(unhex(v.seed));
@@ -38,7 +45,7 @@ test('canonical CBOR integers, key order, UTF-8 and base64url', () => {
 	for (const s of ['\uFEFFtext', 'e\u0301', 'é', '💠']) assert.equal(hl.decodeCbor(hl.encodeCbor(s)), s);
 	assert.equal(hl.toBase64Url(unhex('ffeffa')), '_-_6');
 	assert.equal(hex(hl.fromBase64Url('_-_6')), 'ffeffa');
-	for (const bad of ['YQ=', 'YR', '+w', '/', 'a', 'a b']) assert.throws(() => hl.fromBase64Url(bad));
+	for (const bad of ['YQ=', 'YR', '+w', '/', 'a', 'a b', 'YQ\n']) assert.throws(() => hl.fromBase64Url(bad));
 });
 
 test('CBOR decoder rejects ambiguous and unsupported data', () => {
@@ -48,6 +55,13 @@ test('CBOR decoder rejects ambiguous and unsupported data', () => {
 	for (const invalid of [-1, 0.1, Infinity, NaN, 2 ** 53, 1n << 64n, undefined, {}, '\ud800', new Map([[1, true], [1n, false]])]) {
 		assert.throws(() => hl.encodeCbor(invalid));
 	}
+});
+
+test('CBOR byte strings are copied from offset Buffer views', () => {
+	const wire = Buffer.from('ff43010203ff', 'hex').subarray(1, 5);
+	const decoded = hl.decodeCbor(wire);
+	wire.fill(0);
+	assert.deepEqual(decoded, Uint8Array.of(1, 2, 3));
 });
 
 test('hybrid signatures bind both public keys, role, fields and origin', () => {
@@ -67,6 +81,24 @@ test('hybrid signatures bind both public keys, role, fields and origin', () => {
 	assert(!hl.hybridVerify(origin, 'other', fields, sig, device.publicKey));
 	assert(!hl.hybridVerify('https://elsewhere.example', 'role', fields, sig, device.publicKey));
 	assert(!hl.hybridVerify(origin, 'role', [], sig, device.publicKey));
+});
+
+test('Seal and Open accept offset views over fixed, shared and resizable buffers', async () => {
+	const key = fixed(32, 1);
+	const expected = fixed(14, 2);
+	for (const allocate of [
+		size => new ArrayBuffer(size),
+		size => new SharedArrayBuffer(size),
+		size => new ArrayBuffer(size, { maxByteLength: 2 * size }),
+	]) {
+		const plaintext = new Uint8Array(allocate(expected.length + 5), 2, expected.length);
+		plaintext.set(expected);
+		const [salt, commitment, encrypted] = await hl.seal(key, origin, [], plaintext);
+		const ciphertext = new Uint8Array(allocate(encrypted.length + 5), 2, encrypted.length);
+		ciphertext.set(encrypted);
+		assert.deepEqual(await hl.open(key, origin, [], [salt, commitment, ciphertext]), expected);
+		assert.deepEqual(plaintext, expected);
+	}
 });
 
 test('Seal and Wrap bind the commitment, payload, public key and context', async () => {

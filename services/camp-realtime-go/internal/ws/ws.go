@@ -20,6 +20,7 @@ import (
 )
 
 const Max = 64 << 10
+const MaxClientPayload = 1 << 20
 
 const (
 	Text   = 1
@@ -90,34 +91,55 @@ func Upgrade(w http.ResponseWriter, r *http.Request) (*Conn, error) {
 }
 
 func (c *Conn) WriteFrame(op byte, data []byte) error {
-	if len(data) > Max || (op >= 8 && len(data) > 125) {
+	if len(data) > Max {
 		return errors.New("frame too large")
 	}
+	frame, err := EncodeFrame(op, data)
+	if err != nil {
+		return err
+	}
+	return c.writeEncoded(frame, op == Close)
+}
+
+// EncodeFrame produces an immutable unmasked server frame that can be shared
+// by all connections receiving the same message.
+func EncodeFrame(op byte, data []byte) ([]byte, error) {
+	if len(data) > MaxClientPayload || (op >= 8 && len(data) > 125) {
+		return nil, errors.New("frame too large")
+	}
+	frame := make([]byte, 0, 10+len(data))
+	frame = append(frame, 0x80|op)
+	switch {
+	case len(data) < 126:
+		frame = append(frame, byte(len(data)))
+	case len(data) <= 65535:
+		frame = binary.BigEndian.AppendUint16(append(frame, 126), uint16(len(data)))
+	default:
+		frame = binary.BigEndian.AppendUint64(append(frame, 127), uint64(len(data)))
+	}
+	return append(frame, data...), nil
+}
+
+func (c *Conn) WriteEncoded(frame []byte) error {
+	return c.writeEncoded(frame, frame[0]&15 == Close)
+}
+
+// WriteTerminal sends a close frame, optionally preceded by a final data frame.
+func (c *Conn) WriteTerminal(frames []byte) error {
+	return c.writeEncoded(frames, true)
+}
+
+func (c *Conn) writeEncoded(frame []byte, closing bool) error {
 	c.writer.Lock()
 	defer c.writer.Unlock()
 	if c.closing {
 		return net.ErrClosed
 	}
-	if op == Close {
+	if closing {
 		c.closing = true
 	}
 	c.SetWriteDeadline(time.Now().Add(5 * time.Second))
-	header := []byte{0x80 | op}
-	switch {
-	case len(data) < 126:
-		header = append(header, byte(len(data)))
-	case len(data) <= 65535:
-		header = binary.BigEndian.AppendUint16(append(header, 126), uint16(len(data)))
-	default:
-		header = binary.BigEndian.AppendUint64(append(header, 127), uint64(len(data)))
-	}
-	if _, err := c.Write(header); err != nil {
-		return err
-	}
-	if len(data) == 0 {
-		return nil
-	}
-	_, err := c.Write(data)
+	_, err := c.Write(frame)
 	return err
 }
 

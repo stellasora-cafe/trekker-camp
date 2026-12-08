@@ -41,7 +41,7 @@ export class GetterService {
 
 	@bindThis
 	public async getNoteWithRelations(noteId: MiNote['id']) {
-		const note = await this.notesRepository.findOne({
+		const note = await this.notesRepository.createQueryBuilder('note').setFindOptions({
 			where: { id: noteId },
 			relations: {
 				user: true,
@@ -52,7 +52,7 @@ export class GetterService {
 					user: true,
 				},
 			},
-		});
+		}).getOne();
 
 		if (note == null || note.userHost != null) {
 			throw new IdentifiableError('9725d0ce-ba28-4dde-95a7-2cbb2c15de24', 'No such note.');

@@ -34,8 +34,6 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 	constructor(
 		private metaEntityService: MetaEntityService,
 	) {
-		super(meta, paramDef, async (ps, me) => {
-			return ps.detail ? await this.metaEntityService.packDetailed() : await this.metaEntityService.pack();
-		});
+		super(meta, paramDef, (ps) => ps.detail ? this.metaEntityService.packDetailed() : this.metaEntityService.pack());
 	}
 }

@@ -222,8 +222,6 @@ export class UserSearchService {
 
 		const isUsername = query.startsWith('@') && !query.includes(' ') && query.indexOf('@', 1) === -1;
 
-		let users: MiUser[] = [];
-
 		const mutingQuery = meId == null ? null : this.mutingsRepository.createQueryBuilder('muting')
 			.select('muting.muteeId')
 			.where('muting.muterId = :muterId', { muterId: meId });
@@ -256,46 +254,49 @@ export class UserSearchService {
 			nameQuery.andWhere('user.host IS NOT NULL');
 		}
 
-		users = await nameQuery
-			.orderBy('user.updatedAt', 'DESC', 'NULLS LAST')
-			.limit(options.limit)
-			.offset(options.offset)
-			.getMany();
+		const profQuery = this.userProfilesRepository.createQueryBuilder('prof')
+			.select('prof.userId')
+			.where('prof.description ILIKE :query', { query: '%' + sqlLikeEscape(query) + '%' });
 
-		if (users.length < (options.limit ?? 30)) {
-			const profQuery = this.userProfilesRepository.createQueryBuilder('prof')
-				.select('prof.userId')
-				.where('prof.description ILIKE :query', { query: '%' + sqlLikeEscape(query) + '%' });
-
-			if (mutingQuery) {
-				profQuery.andWhere(`prof.userId NOT IN (${mutingQuery.getQuery()})`);
-				profQuery.setParameters(mutingQuery.getParameters());
-			}
-
-			if (options.origin === 'local') {
-				profQuery.andWhere('prof.userHost IS NULL');
-			} else if (options.origin === 'remote') {
-				profQuery.andWhere('prof.userHost IS NOT NULL');
-			}
-
-			const userQuery = this.usersRepository.createQueryBuilder('user')
-				.where(`user.id IN (${ profQuery.getQuery() })`)
-				.andWhere(new Brackets(qb => {
-					qb
-						.where('user.updatedAt IS NULL')
-						.orWhere('user.updatedAt > :activeThreshold', { activeThreshold: activeThreshold });
-				}))
-				.andWhere('user.isSuspended = FALSE')
-				.setParameters(profQuery.getParameters());
-
-			users = users.concat(await userQuery
-				.orderBy('user.updatedAt', 'DESC', 'NULLS LAST')
-				.limit(options.limit)
-				.offset(options.offset)
-				.getMany(),
-			);
+		if (mutingQuery) {
+			profQuery.andWhere(`prof.userId NOT IN (${mutingQuery.getQuery()})`);
+			profQuery.setParameters(mutingQuery.getParameters());
 		}
 
-		return users;
+		if (options.origin === 'local') {
+			profQuery.andWhere('prof.userHost IS NULL');
+		} else if (options.origin === 'remote') {
+			profQuery.andWhere('prof.userHost IS NOT NULL');
+		}
+
+		const profileMatches = this.usersRepository.createQueryBuilder('user')
+			.where(`user.id IN (${profQuery.getQuery()})`)
+			.andWhere('(user.updatedAt IS NULL OR user.updatedAt > :activeThreshold)', { activeThreshold })
+			.andWhere('user.isSuspended = FALSE')
+			.setParameters(profQuery.getParameters());
+
+		const selectMatches = (query: SelectQueryBuilder<MiUser>) => query.select('user.id', 'id')
+			.orderBy('user.updatedAt', 'DESC', 'NULLS LAST')
+			.limit(options.limit)
+			.offset(options.offset);
+
+		const result = await this.usersRepository.createQueryBuilder('user')
+			.addCommonTableExpression(selectMatches(nameQuery), 'name_matches')
+			.addCommonTableExpression(selectMatches(profileMatches), 'profile_matches')
+			.innerJoin(`(
+				SELECT id, 0 AS category, row_number() OVER () AS position FROM name_matches
+				UNION ALL
+				SELECT id, 1 AS category, row_number() OVER () AS position FROM profile_matches
+				WHERE (SELECT count(*) FROM name_matches) < :resultLimit
+			)`, 'matches', 'matches.id = user.id')
+			.setParameter('resultLimit', options.limit ?? 30)
+			.orderBy('matches.category', 'ASC')
+			.addOrderBy('matches.position', 'ASC')
+			.getRawAndEntities<{ user_id: string }>();
+
+		// The same user can match both name and description and is returned in each group.
+		if (result.entities.length === result.raw.length) return result.entities;
+		const usersById = new Map(result.entities.map(user => [user.id, user]));
+		return result.raw.map(row => usersById.get(row.user_id)!);
 	}
 }

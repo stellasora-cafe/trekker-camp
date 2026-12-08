@@ -3,11 +3,18 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { initHeartlinkWasm } from '@trekker-camp/heartlink-crypto';
 import { openSession, operations } from '../utility/heartlink/operations.js';
 import { errorCode } from '../utility/heartlink/transport.js';
 import type { WorkerSession } from '../utility/heartlink/operations.js';
 import type { ApiTransport } from '../utility/heartlink/transport.js';
 import type { ApiReply, WorkerEvent, WorkerRequest } from '../utility/heartlink/worker-client.js';
+
+const wasmAssets = import.meta.glob<string>('../../../heartlink-crypto/built/heartlink_crypto_wasm.wasm', {
+	eager: true, import: 'default', query: '?url&no-inline',
+});
+const wasmUrl = wasmAssets['../../../heartlink-crypto/built/heartlink_crypto_wasm.wasm'];
+if (wasmUrl) void initHeartlinkWasm(wasmUrl);
 
 type Request = Extract<WorkerRequest, { job: unknown }>;
 interface Pending { request: Request; controller: AbortController }

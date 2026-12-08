@@ -19,12 +19,13 @@ import type { MiLocalUser } from '@/models/User.js';
 import { UserService } from '@/core/UserService.js';
 import { ClientSessionService } from '@/core/ClientSessionService.js';
 import { AuthenticateService, AuthenticationError } from './AuthenticateService.js';
-import MainStreamConnection, { ConnectionRequest } from './stream/Connection.js';
+import MainStreamConnection, { ConnectionRequest, TEXT_FRAME_OPTIONS } from './stream/Connection.js';
 import type * as http from 'node:http';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 
 const HEARTBEAT_INTERVAL_MS = 1000 * 30;
 const HEARTBEAT_TIMEOUT_MS = 1000 * 90;
+const SESSION_REVOKED_FRAME = JSON.stringify({ type: 'clientSessionRevoked', body: {} });
 
 /**
  * 接続ごとのチャンネル購読を共有 hub に直接登録し、切断時に漏れなく解除する軽量エミッター。
@@ -131,6 +132,7 @@ export class StreamingApiServerService {
 		globalEv.setMaxListeners(0);
 		const channelHub = new EventEmitter();
 		channelHub.setMaxListeners(0);
+		const broadcastStreams = new Set<MainStreamConnection>();
 
 		server.on('upgrade', async (request, socket, head) => {
 			socket.on('error', () => {
@@ -201,7 +203,7 @@ export class StreamingApiServerService {
 							ws.on('error', () => {
 								ws.terminate();
 							});
-							ws.send(JSON.stringify({ type: 'clientSessionRevoked', body: {} }));
+							ws.send(SESSION_REVOKED_FRAME, TEXT_FRAME_OPTIONS);
 							ws.close(4001, 'Client session revoked');
 						});
 						return;
@@ -265,7 +267,13 @@ export class StreamingApiServerService {
 				}
 			}
 
-			if (parsed.channel != null) {
+			if (parsed.channel === 'broadcast') {
+				if (parsed.message && broadcastStreams.size > 0) {
+					const { type, body } = parsed.message;
+					const frame = Buffer.from(JSON.stringify({ type, body }));
+					for (const stream of broadcastStreams) stream.sendBroadcast(frame);
+				}
+			} else if (parsed.channel != null) {
 				channelHub.emit(parsed.channel, parsed.message);
 			}
 			if (globalEv.listenerCount('message') > 0) {
@@ -286,7 +294,7 @@ export class StreamingApiServerService {
 			let counted = false;
 			const revoked = () => {
 				if (connection.readyState !== WebSocket.WebSocket.OPEN) return;
-				connection.send(JSON.stringify({ type: 'clientSessionRevoked', body: {} }));
+				connection.send(SESSION_REVOKED_FRAME, TEXT_FRAME_OPTIONS);
 				connection.close(4001, 'Client session revoked');
 			};
 
@@ -310,6 +318,7 @@ export class StreamingApiServerService {
 			});
 
 			connection.once('close', () => {
+				broadcastStreams.delete(stream);
 				ev.removeAllListeners();
 				stream.dispose();
 				if (user && ctx.sessionId) {
@@ -325,6 +334,7 @@ export class StreamingApiServerService {
 
 			try {
 				await stream.listen(ev, connection);
+				if (connection.readyState === WebSocket.WebSocket.OPEN) broadcastStreams.add(stream);
 				// A revocation can happen after authentication while stream.init
 				// runs. Subscribe first, then recheck to cover that setup interval.
 				if (user && ctx.sessionId && !await this.clientSessionService.isActive(user.id, ctx.sessionId)) {

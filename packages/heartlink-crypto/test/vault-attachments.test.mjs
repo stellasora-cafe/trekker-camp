@@ -4,6 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import * as hl from '../built/index.js';
 import { demoAttachment, fixed, origin, sampleShares, users } from './fixtures.mjs';
@@ -103,12 +104,21 @@ function staging() {
 }
 
 test('attachment stream boundaries, fragmented input, exact full chunks and empty final chunk', async () => {
-	for (const length of [0, 1, hl.CHUNK_SIZE, hl.CHUNK_SIZE + 1, hl.CHUNK_SIZE * 2]) {
+	for (const length of [0, 1, hl.CHUNK_SIZE, hl.CHUNK_SIZE + 1, hl.CHUNK_SIZE * 4, hl.CHUNK_SIZE * 4 + 1]) {
 		const data = fixed(length, 117);
 		const cap = hl.generateFileCapability();
 		const frames = [];
 		const { manifest, fileHash } = await hl.encryptAttachment(origin, cap, 'original', length, [data.subarray(0, 9), data.subarray(9)], frame => frames.push(frame));
 		assert.equal(manifest[3], Math.max(1, Math.ceil(length / hl.CHUNK_SIZE)));
+		const plain = createHash('sha384').update(hl.domainEncode(origin, 'file-hash', [cap[0], 'original', cap[2], length])).update(data);
+		const cipher = createHash('sha384');
+		for (const frame of frames) {
+			const prefix = Buffer.alloc(4);
+			prefix.writeUInt32BE(frame.length);
+			cipher.update(prefix).update(frame);
+		}
+		assert.deepEqual(fileHash, new Uint8Array(plain.digest()));
+		assert.deepEqual(manifest[4], new Uint8Array(cipher.digest()));
 		const { result, sink } = staging();
 		await hl.decryptAttachment(origin, cap, manifest, fileHash, frames, sink);
 		assert.deepEqual(hl.concat(...result.data), data);

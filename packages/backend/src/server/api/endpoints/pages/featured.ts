@@ -5,8 +5,10 @@
 
 import { Inject, Injectable } from '@nestjs/common';
 import type { PagesRepository } from '@/models/_.js';
+import { MemorySingleCache } from '@/misc/cache.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { PageEntityService } from '@/core/entities/PageEntityService.js';
+import type { Packed } from '@/misc/json-schema.js';
 import { DI } from '@/di-symbols.js';
 
 export const meta = {
@@ -39,15 +41,19 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 
 		private pageEntityService: PageEntityService,
 	) {
-		super(meta, paramDef, async (ps, me) => {
-			const query = this.pagesRepository.createQueryBuilder('page')
-				.where('page.visibility = \'public\'')
-				.andWhere('page.likedCount > 0')
-				.orderBy('page.likedCount', 'DESC');
+		const cache = new MemorySingleCache<Packed<'Page'>[]>(1000);
+		super(meta, paramDef, (ps, me) => {
+			const fetch = async () => {
+				const query = this.pagesRepository.createQueryBuilder('page')
+					.where('page.visibility = \'public\'')
+					.andWhere('page.likedCount > 0')
+					.orderBy('page.likedCount', 'DESC');
 
-			const pages = await query.limit(10).getMany();
+				const pages = await query.limit(10).getMany();
 
-			return await this.pageEntityService.packMany(pages, me);
+				return this.pageEntityService.packMany(pages, me);
+			};
+			return me || process.env.NODE_ENV === 'test' ? fetch() : cache.fetch(fetch);
 		});
 	}
 }

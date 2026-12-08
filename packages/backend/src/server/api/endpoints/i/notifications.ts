@@ -74,7 +74,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				return [];
 			}
 			// excludeTypes に全指定されている場合はクエリしない
-			if (notificationTypes.every(type => ps.excludeTypes?.includes(type))) {
+			if (ps.excludeTypes && notificationTypes.every(type => ps.excludeTypes!.includes(type))) {
 				return [];
 			}
 
@@ -94,7 +94,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				this.notificationService.readAllNotification(me.id);
 			}
 
-			return await this.notificationEntityService.packMany(notifications, me.id);
+			return notifications.length ? this.notificationEntityService.packMany(notifications, me.id) : [];
 		});
 	}
 }
