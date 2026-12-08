@@ -182,6 +182,18 @@ export class HeartlinkRuntime extends EventTarget {
 		return this.call('buildAndSubmitRoomUpdate', [roomId, { ...input }]);
 	}
 
+	inviteToEncryptedRoom(roomId: string, inviteeId: string) {
+		return this.call('inviteToEncryptedRoom', [roomId, inviteeId]);
+	}
+
+	joinEncryptedRoom(roomId: string, inviteId?: string) {
+		return this.call('joinEncryptedRoom', inviteId ? [roomId, inviteId] : [roomId]);
+	}
+
+	leaveEncryptedRoom(roomId: string) {
+		return this.call('leaveEncryptedRoom', [roomId]);
+	}
+
 	getVerifiedContactInfo(peerId: string) {
 		return this.call('getVerifiedContactInfo', [peerId]);
 	}

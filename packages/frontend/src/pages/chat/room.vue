@@ -65,7 +65,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 
 	<div v-else-if="tab === 'members'" class="_spacer" style="--MI_SPACER-w: 700px;">
-		<XMembers v-if="room != null" :room="room" @inviteUser="inviteUser"/>
+		<XMembers v-if="room != null" :key="membersKey" :room="room" @inviteUser="inviteUser"/>
 	</div>
 
 	<div v-else-if="tab === 'info'" class="_spacer" style="--MI_SPACER-w: 700px;">
@@ -137,10 +137,12 @@ export type NormalizedChatMessage = Omit<Misskey.entities.ChatMessageLite, 'from
 		user: Misskey.entities.UserLite;
 	})[];
 	heartlinkAttachments?: HeartlinkAttachmentView[];
+	heartlinkDecryptState?: 'pending' | 'ready' | 'failed';
 };
 
 const initializing = ref(false);
 const initialized = ref(false);
+const membersKey = ref(0);
 const fetchError = ref<'notFound' | 'error' | null>(null);
 const moreFetching = ref(false);
 const messages = ref<NormalizedChatMessage[]>([]);
@@ -174,6 +176,7 @@ useMutationObserver(timelineEl, {
 const rawV1Messages = new Map<string, RawMessage>();
 const rawV1Controls = new Map<string, { raw: RawMessage; fromUser: Misskey.entities.UserLite }>();
 const activeConvIds = new Set<string>();
+const inFlightMessageIds = new Set<string>();
 
 function isV1ControlOrTombstone(message: Misskey.entities.ChatMessageLite | Misskey.entities.ChatMessage): 'tombstone' | 'control' | null {
 	const raw = message as unknown as RawMessage;
@@ -205,9 +208,75 @@ async function applyV1Control(raw: RawMessage, fromUser: Misskey.entities.UserLi
 	} catch { /* Ignore undecryptable control frames. */ }
 }
 
-function ingestMessages(list: (Misskey.entities.ChatMessageLite | Misskey.entities.ChatMessage)[]): NormalizedChatMessage[] {
+const isHeartlinkUnlocked = () => heartlinkRuntime.state.status === 'unlocked';
+
+async function ensureHeartlinkUnlocked(): Promise<boolean> {
+	if (isHeartlinkUnlocked()) return true;
+	await heartlinkRuntime.unlock($i.id).catch(() => {});
+	if (isHeartlinkUnlocked()) return true;
+	const hasCloud = await misskeyApi('heartlink/directory/get', { userId: $i.id }).then(() => true).catch(() => false);
+	return new Promise<boolean>((resolve) => {
+		void os.popupAsyncWithDialog(import('@/components/HeartlinkPinModal.vue').then(x => x.default), {
+			mode: hasCloud && !heartlinkRuntime.state.hasPendingOnboarding ? 'unlock' : 'setup',
+		}, {
+			done: () => resolve(true),
+			canceled: () => resolve(false),
+			closed: () => resolve(isHeartlinkUnlocked()),
+		}).then(({ dispose }) => {
+			void dispose;
+		});
+	});
+}
+
+async function resolveDecryptedFields(raw: RawMessage): Promise<{
+	text: string | null;
+	heartlinkAttachments?: HeartlinkAttachmentView[];
+	heartlinkDecryptState: 'ready' | 'failed';
+}> {
+	try {
+		const decrypted = await heartlinkRuntime.decryptChatMessage(raw);
+		if (!decrypted.verified) {
+			return { text: null, heartlinkDecryptState: 'failed' };
+		}
+		let heartlinkAttachments: HeartlinkAttachmentView[] | undefined;
+		if (decrypted.attachments.length > 0 && raw.convId) {
+			activeConvIds.add(raw.convId);
+			const hasThumbnail = decrypted.attachments.some(a => a.manifest[1] === 'thumbnail');
+			const primaryStreams = hasThumbnail
+				? decrypted.attachments.filter(a => a.manifest[1] === 'thumbnail')
+				: decrypted.attachments;
+			const loaded = await Promise.all(primaryStreams.map(async (stream, i) => {
+				try {
+					const blobUrl = await heartlinkRuntime.attachmentUrl(raw.convId!, stream);
+					const fileName = stream.name || `${i18n.ts.file}-${i + 1}`;
+					const isImage = hasThumbnail || stream.manifest[1] === 'thumbnail' || await isImageBlobUrl(blobUrl);
+					return {
+						url: blobUrl,
+						kind: stream.manifest[1] as 'original' | 'thumbnail',
+						isImage,
+						name: fileName,
+					};
+				} catch {
+					return null;
+				}
+			}));
+			const valid = loaded.filter((x): x is HeartlinkAttachmentView => x != null);
+			if (valid.length > 0) heartlinkAttachments = valid;
+		}
+		return {
+			text: decrypted.text ?? null,
+			...(heartlinkAttachments ? { heartlinkAttachments } : {}),
+			heartlinkDecryptState: 'ready',
+		};
+	} catch {
+		return { text: null, heartlinkDecryptState: 'failed' };
+	}
+}
+
+async function ingestMessages(list: (Misskey.entities.ChatMessageLite | Misskey.entities.ChatMessage)[]): Promise<NormalizedChatMessage[]> {
 	const out: NormalizedChatMessage[] = [];
 	const controls: { raw: RawMessage; fromUser: Misskey.entities.UserLite }[] = [];
+	const pendingV1: { idx: number; raw: RawMessage }[] = [];
 	for (const item of list) {
 		const kind = isV1ControlOrTombstone(item);
 		if (kind === 'tombstone') continue;
@@ -218,7 +287,23 @@ function ingestMessages(list: (Misskey.entities.ChatMessageLite | Misskey.entiti
 			controls.push({ raw, fromUser });
 			continue;
 		}
-		out.push(normalizeMessage(item));
+		const normalized = normalizeMessage(item);
+		const raw = item as unknown as RawMessage;
+		if (raw.encryptionVersion === 1 && raw.wire) {
+			pendingV1.push({ idx: out.length, raw });
+		}
+		out.push(normalized);
+	}
+	if (pendingV1.length > 0) {
+		if (heartlinkRuntime.state.status !== 'unlocked') {
+			await heartlinkRuntime.unlock($i.id).catch(() => {});
+		}
+		if (heartlinkRuntime.state.status === 'unlocked') {
+			await Promise.all(pendingV1.map(async ({ idx, raw }) => {
+				const resolved = await resolveDecryptedFields(raw);
+				out[idx] = { ...out[idx], ...resolved };
+			}));
+		}
 	}
 	for (const ctrl of controls.reverse()) {
 		void applyV1Control(ctrl.raw, ctrl.fromUser);
@@ -248,65 +333,23 @@ async function decryptMessageIntoState(raw: RawMessage) {
 		await heartlinkRuntime.unlock($i.id).catch(() => {});
 	}
 	if (heartlinkRuntime.state.status !== 'unlocked') return;
-	try {
-		const decrypted = await heartlinkRuntime.decryptChatMessage(raw);
-		const idx = messages.value.findIndex(m => m.id === raw.id);
-		if (idx === -1) return;
-		if (!decrypted.verified) {
-			messages.value[idx] = {
-				...messages.value[idx],
-				text: i18n.ts._heartlink.unableToDecrypt,
-			};
-			return;
-		}
-		let heartlinkAttachments: HeartlinkAttachmentView[] | undefined;
-		if (decrypted.attachments.length > 0 && raw.convId) {
-			activeConvIds.add(raw.convId);
-			const hasThumbnail = decrypted.attachments.some(a => a.manifest[1] === 'thumbnail');
-			const primaryStreams = hasThumbnail
-				? decrypted.attachments.filter(a => a.manifest[1] === 'thumbnail')
-				: decrypted.attachments;
-			const loaded = await Promise.all(primaryStreams.map(async (stream, i) => {
-				try {
-					const blobUrl = await heartlinkRuntime.attachmentUrl(raw.convId!, stream);
-					const fileName = stream.name || `${i18n.ts.file}-${i + 1}`;
-					const isImage = hasThumbnail || stream.manifest[1] === 'thumbnail' || await isImageBlobUrl(blobUrl);
-					return {
-						url: blobUrl,
-						kind: stream.manifest[1] as 'original' | 'thumbnail',
-						isImage,
-						name: fileName,
-					};
-				} catch {
-					return null;
-				}
-			}));
-			const valid = loaded.filter((x): x is HeartlinkAttachmentView => x != null);
-			if (valid.length > 0) heartlinkAttachments = valid;
-		}
-		const currentIdx = messages.value.findIndex(m => m.id === raw.id);
-		if (currentIdx !== -1) {
-			messages.value[currentIdx] = {
-				...messages.value[currentIdx],
-				text: decrypted.text ?? null,
-				...(heartlinkAttachments ? { heartlinkAttachments } : {}),
-			};
-		}
-	} catch {
-		const idx = messages.value.findIndex(m => m.id === raw.id);
-		if (idx !== -1 && messages.value[idx].text == null) {
-			messages.value[idx] = {
-				...messages.value[idx],
-				text: i18n.ts._heartlink.unableToDecrypt,
-			};
-		}
+	const resolved = await resolveDecryptedFields(raw);
+	const currentIdx = messages.value.findIndex(m => m.id === raw.id);
+	if (currentIdx !== -1) {
+		messages.value[currentIdx] = {
+			...messages.value[currentIdx],
+			...resolved,
+		};
 	}
 }
 
 function onHeartlinkRuntimeChange() {
 	if (heartlinkRuntime.state.status !== 'unlocked') return;
 	for (const raw of rawV1Messages.values()) {
-		void decryptMessageIntoState(raw);
+		const existing = messages.value.find(m => m.id === raw.id);
+		if (existing && existing.heartlinkDecryptState !== 'ready') {
+			void decryptMessageIntoState(raw);
+		}
 	}
 	for (const ctrl of rawV1Controls.values()) {
 		void applyV1Control(ctrl.raw, ctrl.fromUser);
@@ -314,6 +357,8 @@ function onHeartlinkRuntimeChange() {
 }
 
 function normalizeMessage(message: Misskey.entities.ChatMessageLite | Misskey.entities.ChatMessage): NormalizedChatMessage {
+	const raw = message as unknown as RawMessage;
+	const isV1 = raw.encryptionVersion === 1 && Boolean(raw.wire);
 	const normalized: NormalizedChatMessage = {
 		...message,
 		fromUser: message.fromUser ?? (message.fromUserId === $i.id ? $i : user.value!),
@@ -321,11 +366,10 @@ function normalizeMessage(message: Misskey.entities.ChatMessageLite | Misskey.en
 			...record,
 			user: record.user ?? (message.fromUserId === $i.id ? user.value! : $i),
 		})),
+		...(isV1 ? { heartlinkDecryptState: 'pending' as const } : {}),
 	};
-	const raw = message as unknown as RawMessage;
-	if (raw.encryptionVersion === 1 && raw.wire) {
+	if (isV1) {
 		rawV1Messages.set(raw.id, raw);
-		void decryptMessageIntoState(raw);
 	}
 	return normalized;
 }
@@ -361,7 +405,7 @@ async function initialize() {
 		const [u, m] = result;
 
 		user.value = u;
-		messages.value = ingestMessages(m);
+		messages.value = await ingestMessages(m);
 
 		if (messages.value.length === LIMIT) {
 			canFetchMore.value = true;
@@ -391,7 +435,7 @@ async function initialize() {
 		if (r.invitationExists) {
 			const confirm = await os.confirm({
 				type: 'question',
-				title: r.name,
+				title: r.name || i18n.ts._chat.roomChat,
 				text: i18n.ts._chat.youAreNotAMemberOfThisRoomButInvited + '\n' + i18n.ts._chat.doYouAcceptInvitation,
 			});
 			if (confirm.canceled) {
@@ -399,7 +443,25 @@ async function initialize() {
 				router.push('/chat');
 				return;
 			} else {
-				await os.apiWithDialog('chat/rooms/join', { roomId: r.id });
+				try {
+					if ((r as Misskey.entities.ChatRoom & { protocolVersion?: number }).protocolVersion === 1) {
+						const unlocked = await ensureHeartlinkUnlocked();
+						if (!unlocked) {
+							initializing.value = false;
+							router.push('/chat');
+							return;
+						}
+						await heartlinkRuntime.joinEncryptedRoom(r.id);
+					} else {
+						await os.apiWithDialog('chat/rooms/join', { roomId: r.id });
+					}
+				} catch (err) {
+					const text = err instanceof Error ? err.message : i18n.ts.somethingHappened;
+					os.alert({ type: 'error', text });
+					initializing.value = false;
+					router.push('/chat');
+					return;
+				}
 				initializing.value = false;
 				initialize();
 				return;
@@ -423,7 +485,7 @@ async function initialize() {
 				}
 			}).catch(() => {});
 		}
-		messages.value = ingestMessages(m);
+		messages.value = await ingestMessages(m);
 
 		if (messages.value.length === LIMIT) {
 			canFetchMore.value = true;
@@ -469,7 +531,7 @@ async function fetchMore() {
 		untilId: messages.value[messages.value.length - 1].id,
 	});
 
-	messages.value.push(...ingestMessages(newMessages));
+	messages.value.push(...await ingestMessages(newMessages));
 
 	canFetchMore.value = newMessages.length === LIMIT;
 	moreFetching.value = false;
@@ -490,7 +552,7 @@ async function recoverMessages() {
 			const page = props.userId
 				? await misskeyApi('chat/messages/user-timeline', { userId: props.userId, limit: 100, untilId })
 				: await misskeyApi('chat/messages/room-timeline', { roomId: props.roomId!, limit: 100, untilId });
-			recovered.push(...ingestMessages(page));
+			recovered.push(...await ingestMessages(page));
 			const next = page.map(message => message.id).sort().at(0);
 			if (page.length < 100 || next == null || oldest == null || next <= oldest || next === untilId) break;
 			untilId = next;
@@ -510,7 +572,7 @@ async function recoverMessages() {
 	} catch { /* Keep the current conversation and draft during reconnect. */ } finally { recoveryTouched = null; }
 }
 
-function onMessage(message: Misskey.entities.ChatMessageLite) {
+async function onMessage(message: Misskey.entities.ChatMessageLite) {
 	recoveryTouched?.add(message.id);
 	const special = isV1ControlOrTombstone(message);
 	if (special === 'tombstone') return;
@@ -521,10 +583,26 @@ function onMessage(message: Misskey.entities.ChatMessageLite) {
 		void applyV1Control(raw, fromUser);
 		return;
 	}
-	if (messages.value.some(item => item.id === message.id)) return;
-	sound.playMisskeySfx('chatMessage');
-
-	messages.value.unshift(normalizeMessage(message));
+	if (messages.value.some(item => item.id === message.id) || inFlightMessageIds.has(message.id)) return;
+	inFlightMessageIds.add(message.id);
+	try {
+		let normalized = normalizeMessage(message);
+		const raw = message as unknown as RawMessage;
+		if (raw.encryptionVersion === 1 && raw.wire) {
+			if (heartlinkRuntime.state.status !== 'unlocked') {
+				await heartlinkRuntime.unlock($i.id).catch(() => {});
+			}
+			if (heartlinkRuntime.state.status === 'unlocked') {
+				const resolved = await resolveDecryptedFields(raw);
+				normalized = { ...normalized, ...resolved };
+			}
+		}
+		if (messages.value.some(item => item.id === message.id)) return;
+		sound.playMisskeySfx('chatMessage');
+		messages.value.unshift(normalized);
+	} finally {
+		inFlightMessageIds.delete(message.id);
+	}
 
 	// TODO: DOM的にバックグラウンドになっていないかどうかも考慮する
 	if (message.fromUserId !== $i.id && !window.document.hidden && isActivated) {
@@ -615,10 +693,24 @@ async function inviteUser() {
 	if (room.value == null) return;
 
 	const invitee = await os.selectUser({ includeSelf: false, localOnly: true });
-	os.apiWithDialog('chat/rooms/invitations/create', {
+	if ((room.value as Misskey.entities.ChatRoom & { protocolVersion?: number }).protocolVersion === 1) {
+		const unlocked = await ensureHeartlinkUnlocked();
+		if (!unlocked) return;
+		try {
+			await heartlinkRuntime.inviteToEncryptedRoom(room.value.id, invitee.id);
+			membersKey.value++;
+			os.success();
+		} catch (err) {
+			const text = err instanceof Error ? err.message : i18n.ts.somethingHappened;
+			os.alert({ type: 'error', text });
+		}
+		return;
+	}
+	await os.apiWithDialog('chat/rooms/invitations/create', {
 		roomId: room.value.id,
 		userId: invitee.id,
 	});
+	membersKey.value++;
 }
 
 async function leaveRoom() {
@@ -630,9 +722,21 @@ async function leaveRoom() {
 	});
 	if (canceled) return;
 
-	misskeyApi('chat/rooms/leave', {
-		roomId: room.value.id,
-	});
+	if ((room.value as Misskey.entities.ChatRoom & { protocolVersion?: number }).protocolVersion === 1) {
+		const unlocked = await ensureHeartlinkUnlocked();
+		if (!unlocked) return;
+		try {
+			await heartlinkRuntime.leaveEncryptedRoom(room.value.id);
+		} catch (err) {
+			const text = err instanceof Error ? err.message : i18n.ts.somethingHappened;
+			os.alert({ type: 'error', text });
+			return;
+		}
+	} else {
+		await misskeyApi('chat/rooms/leave', {
+			roomId: room.value.id,
+		});
+	}
 	router.push('/chat');
 }
 

@@ -20,7 +20,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				:enableEmojiMenuReaction="true"
 			/>
 			<MkMediaList v-if="message.file" :mediaList="[message.file]" :user="message.fromUser"/>
-			<div v-if="isEncryptedV1 && !message.text && !(heartlinkAttachments && heartlinkAttachments.length > 0)" :class="$style.encryptedPlaceholder">
+			<div v-if="showDecryptFailed" :class="$style.encryptedPlaceholder">
 				<i class="ti ti-lock"></i>
 				<span>{{ i18n.ts._heartlink.unableToDecrypt }}</span>
 			</div>
@@ -100,6 +100,8 @@ const props = defineProps<{
 const isMe = computed(() => props.message.fromUserId === $i.id);
 const isEncryptedV1 = computed(() => (props.message as { encryptionVersion?: number }).encryptionVersion === 1);
 const heartlinkAttachments = computed(() => ('heartlinkAttachments' in props.message ? props.message.heartlinkAttachments : undefined));
+const heartlinkDecryptState = computed(() => ('heartlinkDecryptState' in props.message ? props.message.heartlinkDecryptState : undefined));
+const showDecryptFailed = computed(() => isEncryptedV1.value && heartlinkDecryptState.value === 'failed' && !props.message.text && !(heartlinkAttachments.value && heartlinkAttachments.value.length > 0));
 const urls = computed(() => !isEncryptedV1.value && props.message.text ? extractUrlFromMfm(mfm.parse(props.message.text)) : []);
 
 function messageTarget() {
