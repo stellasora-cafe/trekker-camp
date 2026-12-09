@@ -6227,6 +6227,18 @@ export interface Locale extends ILocale {
          */
         "pinRotateDescription": string;
         /**
+         * 重置加密心链并重设密码
+         */
+        "pinResetTitle": string;
+        /**
+         * 忘记 6 位密码且没有后备恢复码时，可验证账号密码后重置加密心链身份并设置新的 6 位密码。
+         */
+        "pinResetDescription": string;
+        /**
+         * 重置后将生成全新的端到端加密密钥，此前已加密的历史私聊与群聊记录将无法再解密，且操作不可撤销。
+         */
+        "pinResetWarning": string;
+        /**
          * 请输入 6 位数字密码
          */
         "pinPlaceholder": string;
@@ -6267,6 +6279,10 @@ export interface Locale extends ILocale {
          */
         "pinSubmitRotate": string;
         /**
+         * 确认重置并启用新密码
+         */
+        "pinSubmitReset": string;
+        /**
          * 正在安全处理密钥，请稍候…
          */
         "pinProcessing": string;
@@ -6306,6 +6322,50 @@ export interface Locale extends ILocale {
          * 改用 6 位数字密码解锁
          */
         "usePinCode": string;
+        /**
+         * 忘记密码？重置加密心链
+         */
+        "forgotPinReset": string;
+        /**
+         * 确认重置加密心链？
+         */
+        "pinResetConfirmTitle": string;
+        /**
+         * 由于心链采用端到端零知识加密，重置身份后将无法解密此前的历史加密聊天记录，且操作不可撤销。如果其他设备仍处于已解锁状态，建议优先在该设备的「设置 → 安全」中修改 6 位心链密码。确认继续重置吗？
+         */
+        "pinResetConfirmText": string;
+        /**
+         * 加密心链
+         */
+        "securitySectionTitle": string;
+        /**
+         * 心链使用 6 位数字密码配合三节点门限金库保护端到端加密密钥，仅用于在换设备登录时恢复云端加密历史。
+         */
+        "securitySectionDescription": string;
+        /**
+         * 当前设备已解锁，可直接修改 6 位心链密码并保留全部历史聊天记录。
+         */
+        "securityStatusUnlocked": string;
+        /**
+         * 云端已启用加密心链，但当前设备尚未解锁。解锁后可修改密码；若忘记密码可重置加密心链。
+         */
+        "securityStatusLocked": string;
+        /**
+         * 尚未启用加密心链，设置 6 位数字密码后即可开启端到端加密聊天。
+         */
+        "securityStatusNotSetup": string;
+        /**
+         * 修改 6 位心链密码
+         */
+        "securityRotatePin": string;
+        /**
+         * 已成功修改 6 位心链密码，新设备将使用新密码恢复历史记录。
+         */
+        "securityRotateSuccess": string;
+        /**
+         * 已重置加密心链并启用新的 6 位密码。
+         */
+        "securityResetSuccess": string;
         /**
          * 请输入 256 位后备恢复码
          */
@@ -8472,7 +8532,7 @@ export interface Locale extends ILocale {
                  */
                 "title": string;
                 /**
-                 * 发布同时包含“旅人营地”或“星塔旅人”，以及“爱”“喜欢”“love”或“❤”的帖子；也支持“Misskey”搭配“love”或“❤”
+                 * 发帖时写上“旅人营地”或“星塔旅人”，再加上“爱”“喜欢”“love”或“❤”。也可以发“Misskey”加“love”或“❤”。
                  */
                 "description": string;
                 /**
@@ -15187,5 +15247,75 @@ export interface Locale extends ILocale {
          * 撤销后，使用此密钥的 Agent 将立即失去访问权限。
          */
         "confirm": string;
+    };
+    "_campEmail": {
+        /**
+         * 邮箱设置
+         */
+        "settings": string;
+        /**
+         * 非本人操作请忽略。
+         */
+        "ignore": string;
+        /**
+         * 旅人营地账号登录提醒
+         */
+        "signinTitle": string;
+        /**
+         * 你的账号刚刚登录。非本人操作请立即修改密码。
+         */
+        "signinBody": string;
+        /**
+         * 旅人营地邮箱验证
+         */
+        "verifyTitle": string;
+        /**
+         * 点击下方链接验证邮箱。
+         */
+        "verifyIntro": string;
+        /**
+         * 验证邮箱
+         */
+        "verifyAction": string;
+        /**
+         * 旅人营地重置密码
+         */
+        "resetTitle": string;
+        /**
+         * 点击下方链接重置密码，30 分钟内有效。
+         */
+        "resetIntro": string;
+        /**
+         * 重置密码
+         */
+        "resetAction": string;
+        /**
+         * 重置密码（30 分钟内有效）：
+         */
+        "resetLink": string;
+        /**
+         * 旅人营地注册验证码
+         */
+        "signupCodeTitle": string;
+        /**
+         * 注册验证码
+         */
+        "signupCodeLabel": string;
+        /**
+         * 旅人营地重置密码验证码
+         */
+        "resetCodeTitle": string;
+        /**
+         * 重置密码验证码
+         */
+        "resetCodeLabel": string;
+        /**
+         * {minutes} 分钟内有效。
+         */
+        "codeExpiry": ParameterizedString<"minutes">;
+        /**
+         * 请勿泄露。
+         */
+        "keepCodePrivate": string;
     };
 }

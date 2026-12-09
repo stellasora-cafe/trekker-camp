@@ -2173,7 +2173,7 @@ _achievements:
       flavor: "盯着成就栏看了足足三分钟，徽章都快被魔王擦出反光啦。"
     _iLoveMisskey:
       title: "热爱宣言"
-      description: "发布同时包含“旅人营地”或“星塔旅人”，以及“爱”“喜欢”“love”或“❤”的帖子；也支持“Misskey”搭配“love”或“❤”"
+      description: "发帖时写上“旅人营地”或“星塔旅人”，再加上“爱”“喜欢”“love”或“❤”。也可以发“Misskey”加“love”或“❤”。"
       flavor: "收到魔王大人的心意啦！旅人营地也很喜欢你～"
     _foundTreasure:
       title: "稀世珍宝"
@@ -3950,3 +3950,22 @@ _agentPlatform:
   example: "读取当前账号"
   revoke: "撤销密钥"
   confirm: "撤销后，使用此密钥的 Agent 将立即失去访问权限。"
+
+_campEmail:
+  settings: "邮箱设置"
+  ignore: "非本人操作请忽略。"
+  signinTitle: "旅人营地账号登录提醒"
+  signinBody: "你的账号刚刚登录。非本人操作请立即修改密码。"
+  verifyTitle: "旅人营地邮箱验证"
+  verifyIntro: "点击下方链接验证邮箱。"
+  verifyAction: "验证邮箱"
+  resetTitle: "旅人营地重置密码"
+  resetIntro: "点击下方链接重置密码，30 分钟内有效。"
+  resetAction: "重置密码"
+  resetLink: "重置密码（30 分钟内有效）："
+  signupCodeTitle: "旅人营地注册验证码"
+  signupCodeLabel: "注册验证码"
+  resetCodeTitle: "旅人营地重置密码验证码"
+  resetCodeLabel: "重置密码验证码"
+  codeExpiry: "{minutes} 分钟内有效。"
+  keepCodePrivate: "请勿泄露。"
