@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import locales from 'i18n';
 import { createHash, createHmac, randomInt, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import * as Redis from 'ioredis';
@@ -10,7 +11,7 @@ import { DI } from '@/di-symbols.js';
 import { bindThis } from '@/decorators.js';
 import { MetaService } from '@/core/MetaService.js';
 import { CaptchaService } from '@/core/CaptchaService.js';
-import { EmailService } from '@/core/EmailService.js';
+import { EmailService, resolveCampEmailLanguage } from '@/core/EmailService.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
 import Logger from '@/logger.js';
 
@@ -223,7 +224,7 @@ export class VerificationCodeService {
 	}
 
 	@bindThis
-	public async send(channel: CodeChannel, purpose: CodePurpose, address: string, userId: string | null, replacingPhone = false): Promise<{ challengeId: string; retryAfter: number }> {
+	public async send(channel: CodeChannel, purpose: CodePurpose, address: string, userId: string | null, replacingPhone = false, requestedLanguage?: string): Promise<{ challengeId: string; retryAfter: number }> {
 		if (channel === 'sms') await this.ensureSmsEnabled();
 		const s = channel === 'sms' ? await this.settings() : verificationDefaults;
 		const challengeId = randomUUID();
@@ -252,10 +253,15 @@ export class VerificationCodeService {
 			if (!(await this.metaService.fetch()).enableEmail) throw new VerificationError('VERIFICATION_UNAVAILABLE');
 			challenge.emailHash = digest(`${challengeId}:${code}`);
 			try {
-				const action = purpose === 'signup' ? '注册' : '重置密码';
-				await this.emailService.sendEmail(address, `旅人营地${action}验证码`,
-					`<p>${action}验证码： <b>${code}</b>，${s.validTime / 60} 分钟内有效。</p><p>请勿泄露。非本人操作请忽略。</p>`,
-					`${action}验证码： ${code}，${s.validTime / 60} 分钟内有效。请勿泄露。非本人操作请忽略。`);
+				const language = resolveCampEmailLanguage(requestedLanguage);
+				const mail = locales[language]._campEmail;
+				const subject = purpose === 'signup' ? mail.signupCodeTitle : mail.resetCodeTitle;
+				const label = purpose === 'signup' ? mail.signupCodeLabel : mail.resetCodeLabel;
+				const expiry = mail.codeExpiry.replace('{minutes}', String(s.validTime / 60));
+				const notice = `${mail.keepCodePrivate} ${mail.ignore}`;
+				await this.emailService.sendEmail(address, subject,
+					`<p>${label}： <b>${code}</b>。${expiry}</p><p>${notice}</p>`,
+					`${label}： ${code}。${expiry} ${notice}`, language);
 			} catch {
 				throw new VerificationError('VERIFICATION_UNAVAILABLE');
 			}

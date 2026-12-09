@@ -52,8 +52,8 @@ export function matchesCommunityLoveAchievement(text: string): boolean {
 	const lowerText = text.toLowerCase();
 	const englishLove = lowerText.includes('love') || text.includes('❤');
 	return (lowerText.includes('misskey') && englishLove) ||
-		((text.includes('旅人营地') || text.includes('星塔旅人')) &&
-			(englishLove || text.includes('爱') || text.includes('喜欢')));
+		((text.includes('旅人营地') || text.includes('星塔旅人') || text.includes('巡遊者キャンプ') || text.includes('ステラソラ')) &&
+			(englishLove || text.includes('爱') || text.includes('喜欢') || text.includes('好き') || text.includes('愛')));
 }
 
 export function matchesNicknameAchievement(name: string): boolean {

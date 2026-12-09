@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import locales, { type Language } from 'i18n';
+import { defaultLanguage, languages } from 'i18n/const';
 import { Raw } from 'typeorm';
 import { createTransport } from 'nodemailer';
 import juice from 'juice';
@@ -17,6 +19,16 @@ import { LoggerService } from '@/core/LoggerService.js';
 import { bindThis } from '@/decorators.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
 import { escapeHtml } from '@/misc/escape-html.js';
+
+export function resolveCampEmailLanguage(value?: string | null, fallback?: string | null): Language {
+	for (const candidate of [value, fallback]) {
+		const requested = candidate?.split(',')[0].split(';')[0].trim().toLowerCase();
+		if (requested === 'ja') return 'ja-JP';
+		const language = languages.find(lang => lang.toLowerCase() === requested);
+		if (language) return language;
+	}
+	return defaultLanguage;
+}
 
 @Injectable()
 export class EmailService {
@@ -40,7 +52,7 @@ export class EmailService {
 	}
 
 	@bindThis
-	public async sendEmail(to: string, subject: string, html: string, text: string) {
+	public async sendEmail(to: string, subject: string, html: string, text: string, language: Language = defaultLanguage) {
 		if (!this.meta.enableEmail) return;
 
 		const iconUrl = `${this.config.url}/client-assets/trekker-camp/branding/email-icon-v1.png`;
@@ -63,7 +75,7 @@ export class EmailService {
 		});
 
 		const htmlContent = `<!doctype html>
-<html>
+<html lang="${language}">
 	<head>
 		<meta charset="utf-8">
 		<title>${ escapeHtml(subject) }</title>
@@ -134,7 +146,7 @@ export class EmailService {
 				<div>${ sanitizedHtml }</div>
 			</article>
 			<footer>
-				<a href="${ escapeHtml(emailSettingUrl) }">邮箱设置</a>
+				<a href="${ escapeHtml(emailSettingUrl) }">${escapeHtml(locales[language]._campEmail.settings)}</a>
 			</footer>
 		</main>
 		<nav>

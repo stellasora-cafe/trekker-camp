@@ -29,7 +29,7 @@
 
 包含 {name} 等占位符的键应使用 tsx；直接使用 ts 会跳过格式化。
 
-**优先复用已有键**。新增前先搜索 zh-CN.yml，检查 deleteAreYouSure({ x }) 等通用文案是否可用。新增步骤见[添加国际化键](../tasks/adding-i18n-key.md)。其他语言按上游同步规则维护，不手动编辑。
+**优先复用已有键**。新增前先搜索 zh-CN.yml，检查 deleteAreYouSure({ x }) 等通用文案是否可用。新增步骤见[添加国际化键](../tasks/adding-i18n-key.md)。同时在 ja-JP.yml 提供日文；其余语言由上游维护。
 
 ```vue
 <script lang="ts" setup>
@@ -142,7 +142,7 @@ i18n.tsx.iHaveReadXCarefullyAndAgree({ x: i18n.ts.serverRules })
 
 ## 语言文件维护
 
-营地产品文案以 `locales/zh-CN.yml` 为源语言。`ja-JP.yml` 保留为上游同步入口，其他语言 YAML 不手动编辑。本项目默认关闭 Crowdin 流程。
+营地产品文案以 `locales/zh-CN.yml` 为源语言。`ja-JP.yml` 用于营地日文本地化和上游同步，其他语言 YAML 不手动编辑。本项目默认关闭 Crowdin 流程。
 
 新增键前先搜索已有文案。调整键名时同步迁移调用位置，检查简体中文显示与繁体中文缺失时的简中回退；避免为文案改写无谓更换已有键名。删除旧键前确认代码中已无引用。
 

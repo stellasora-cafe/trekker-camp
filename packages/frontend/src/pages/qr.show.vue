@@ -21,12 +21,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 		</div>
 		<button v-if="deviceMotionPermissionNeeded" v-flip type="button" class="_button" :class="$style.logo" @click="requestDeviceMotion">
-			<img v-if="!logoFailed" :key="logoUrl" :src="logoUrl" alt="旅人营地" @error="logoFailed = true"/>
-			<span v-else>旅人营地</span>
+			<img v-if="!logoFailed" :key="logoUrl" :src="logoUrl" :alt="i18n.ts._aboutCamp.name" @error="logoFailed = true"/>
+			<span v-else>{{ i18n.ts._aboutCamp.name }}</span>
 		</button>
 		<div v-else v-flip :class="$style.logo">
-			<img v-if="!logoFailed" :key="logoUrl" :src="logoUrl" alt="旅人营地" @error="logoFailed = true"/>
-			<span v-else>旅人营地</span>
+			<img v-if="!logoFailed" :key="logoUrl" :src="logoUrl" :alt="i18n.ts._aboutCamp.name" @error="logoFailed = true"/>
+			<span v-else>{{ i18n.ts._aboutCamp.name }}</span>
 		</div>
 	</div>
 </div>

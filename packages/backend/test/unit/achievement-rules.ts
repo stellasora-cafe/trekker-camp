@@ -59,7 +59,7 @@ describe('Achievement music rules', () => {
 });
 
 describe('Community and nickname achievements', () => {
-	test.each(['I LOVE Misskey', 'Misskey ❤', '我爱旅人营地', '喜欢星塔旅人', '星塔旅人 LOVE', '旅人营地❤'])('recognizes affection: %s', text => {
+	test.each(['I LOVE Misskey', 'Misskey ❤', '我爱旅人营地', '喜欢星塔旅人', '星塔旅人 LOVE', '旅人营地❤', '巡遊者キャンプが大好き', 'ステラソラ愛', 'ステラソラ ❤'])('recognizes affection: %s', text => {
 		expect(matchesCommunityLoveAchievement(text)).toBe(true);
 	});
 

@@ -44,6 +44,7 @@
 	}
 
 	localStorage.setItem('lang', lang);
+	document.documentElement.lang = lang;
 	//#endregion
 
 	//#region Script

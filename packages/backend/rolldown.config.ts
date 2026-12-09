@@ -30,6 +30,8 @@ export default defineConfig((args) => {
 		're2',
 		'ipaddr.js',
 		'file-type',
+		// Locale YAML is shipped next to the i18n package, where its loader resolves it.
+		/^i18n(?:\/.*)?$/,
 		// バンドルするとSentryの自動計装が正しく行われなくなるため外しておく
 		'pg',
 	];

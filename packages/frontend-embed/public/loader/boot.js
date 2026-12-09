@@ -51,6 +51,8 @@
 		console.error('invalid lang value detected!!!', typeof lang, lang);
 		lang = 'zh-CN';
 	}
+	localStorage.setItem('lang', lang);
+	document.documentElement.lang = lang;
 	//#endregion
 
 	//#region Script
@@ -71,7 +73,6 @@
 		});
 	}
 
-	localStorage.setItem('lang', lang);
 	//#endregion
 
 	async function addStyle(styleText) {

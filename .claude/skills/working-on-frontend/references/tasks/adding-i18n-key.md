@@ -4,13 +4,13 @@
 
 ## 强制前提
 
-- ja-JP.yml 仅用于上游同步，其他语言 YAML 不手动修改，见 [locales/README.md](../../../../../locales/README.md) 和 [crowdin.yml](../../../../../crowdin.yml)。
+- ja-JP.yml 用于营地日文本地化和上游同步，其他语言 YAML 不手动修改，见 [locales/README.md](../../../../../locales/README.md) 和 [crowdin.yml](../../../../../crowdin.yml)。
 - 不在单文件组件中硬编码界面字符串，统一通过 i18n.ts 引用。
 - 重命名已有键时同步迁移调用位置，检查繁体中文回退与上游同步的影响，详见[国际化用法](../knowledge/i18n-usage.md)。
 
 ## 1. 添加键
 
-编辑 [locales/zh-CN.yml](../../../../../locales/zh-CN.yml)，保留层级并放在相关章节：
+编辑 [locales/zh-CN.yml](../../../../../locales/zh-CN.yml) 并在 ja-JP.yml 添加对应日文，保留层级并放在相关章节：
 
 ```yaml
 # 顶层简单键
@@ -77,7 +77,7 @@ pnpm --filter frontend typecheck
 node scripts/check-locales.mjs
 ```
 
-最后按交付流程对实际改动的代码文件运行 ESLint；语言文件检查允许简中产品文案与日语上游同步，其余语言禁止手动修改。
+最后按交付流程对实际改动的代码文件运行 ESLint；语言文件检查允许简中产品文案与日文本地化，其余语言禁止手动修改。
 
 ## 示例：添加删除确认
 

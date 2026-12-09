@@ -6,6 +6,7 @@
 export const languages = [
 	'zh-CN',
 	'zh-TW',
+	'ja-JP',
 ] as const;
 
 export const defaultLanguage = 'zh-CN';
