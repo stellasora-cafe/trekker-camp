@@ -2043,7 +2043,7 @@ _achievements:
       description: "実績一覧を3分以上眺め続けた"
     _iLoveMisskey:
       title: "大好き宣言"
-      description: "「巡遊者キャンプ」「ステラソラ」「旅人营地」「星塔旅人」のいずれかと、「好き」「愛」「爱」「喜欢」「love」「❤」のいずれかを含む投稿をする。「Misskey」と「love」または「❤」の組み合わせにも対応"
+      description: "巡遊者キャンプ、ステラソラ、Misskeyのいずれかへの愛をノートで伝える"
       flavor: "魔王さんの気持ち、届きました！キャンプのみんなもあなたが大好きです。"
     _foundTreasure:
       flavor: "片隅にきらめくお宝を発見。さすが、目ざとい魔王です！"

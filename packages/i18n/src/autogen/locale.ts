@@ -8532,7 +8532,7 @@ export interface Locale extends ILocale {
                  */
                 "title": string;
                 /**
-                 * 发布同时包含“旅人营地”“星塔旅人”“巡遊者キャンプ”或“ステラソラ”，以及“爱”“喜欢”“愛”“好き”“love”或“❤”的帖子；也支持“Misskey”搭配“love”或“❤”
+                 * 发帖表达你对旅人营地、星塔旅人或 Misskey 的喜爱
                  */
                 "description": string;
                 /**
