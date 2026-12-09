@@ -2173,7 +2173,7 @@ _achievements:
       flavor: "盯着成就栏看了足足三分钟，徽章都快被魔王擦出反光啦。"
     _iLoveMisskey:
       title: "热爱宣言"
-      description: "发帖表达你对旅人营地、星塔旅人或 Misskey 的喜爱"
+      description: "发帖时写上“旅人营地”或“星塔旅人”，再加上“爱”“喜欢”“love”或“❤”。也可以发“Misskey”加“love”或“❤”。"
       flavor: "收到魔王大人的心意啦！旅人营地也很喜欢你～"
     _foundTreasure:
       title: "稀世珍宝"
