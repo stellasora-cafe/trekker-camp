@@ -36,46 +36,17 @@ on:
       - scripts/check-dts*.mjs
       - .github/workflows/lint.yml
       - package.json
-jobs:
-  pnpm_install:
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v7.0.1
-      with:
-        fetch-depth: 0
-        submodules: true
-    - name: Setup pnpm
-      uses: pnpm/action-setup@v6.1.1
-    - uses: actions/setup-node@v7.1.0
-      with:
-        node-version-file: '.node-version'
-        cache: 'pnpm'
-    - run: pnpm i --frozen-lockfile
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.run_attempt == 1 && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
   lint:
-    needs: [pnpm_install]
     runs-on: ubuntu-latest
-    continue-on-error: true
-    strategy:
-      matrix:
-        workspace:
-        - backend
-        - frontend
-        - frontend-shared
-        - frontend-builder
-        - frontend-embed
-        - icons-subsetter
-        - sw
-        - misskey-js
-        - misskey-bubble-game
-        - misskey-reversi
-    env:
-      eslint-cache-version: v1
-      eslint-cache-path: ${{ github.workspace }}/node_modules/.cache/eslint-${{ matrix.workspace }}
     steps:
     - uses: actions/checkout@v7.0.1
       with:
-        fetch-depth: 0
         submodules: true
     - name: Setup pnpm
       uses: pnpm/action-setup@v6.1.1
@@ -84,16 +55,23 @@ jobs:
         node-version-file: '.node-version'
         cache: 'pnpm'
     - run: pnpm i --frozen-lockfile
-    - name: Restore eslint cache
+    - name: Restore ESLint cache
       uses: actions/cache@v6.1.0
       with:
-        path: ${{ env.eslint-cache-path }}
-        key: eslint-${{ env.eslint-cache-version }}-${{ matrix.workspace }}-${{ hashFiles('**/pnpm-lock.yaml') }}-${{ github.ref_name }}-${{ github.sha }}
-        restore-keys: eslint-${{ env.eslint-cache-version }}-${{ matrix.workspace }}-${{ hashFiles('**/pnpm-lock.yaml') }}-
-    - run: pnpm --filter ${{ matrix.workspace }} run eslint --cache --cache-location ${{ env.eslint-cache-path }} --cache-strategy content
+        path: node_modules/.cache/eslint
+        key: eslint-v2-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+        restore-keys: eslint-v2-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+    # A trailing slash creates a separate cache file per workspace. Check all
+    # packages even after one fails, but propagate the combined exit status.
+    - name: Lint workspaces
+      run: >-
+        pnpm --filter backend --filter frontend --filter frontend-shared
+        --filter frontend-builder --filter frontend-embed --filter icons-subsetter
+        --filter sw --filter misskey-js --filter misskey-bubble-game --filter misskey-reversi
+        --no-bail --workspace-concurrency=2 -r run eslint
+        --cache --cache-location "${{ github.workspace }}/node_modules/.cache/eslint/" --cache-strategy content
 
   typecheck:
-    needs: [pnpm_install]
     runs-on: ubuntu-latest
     continue-on-error: true
     strategy:
@@ -106,7 +84,6 @@ jobs:
     steps:
     - uses: actions/checkout@v7.0.1
       with:
-        fetch-depth: 0
         submodules: true
     - name: Setup pnpm
       uses: pnpm/action-setup@v6.1.1
@@ -119,13 +96,11 @@ jobs:
     - run: pnpm --filter ${{ matrix.workspace }} run typecheck
 
   check-dts:
-    needs: [pnpm_install]
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
     - uses: actions/checkout@v7.0.1
       with:
-        fetch-depth: 0
         submodules: true
     - name: Setup pnpm
       uses: pnpm/action-setup@v6.1.1

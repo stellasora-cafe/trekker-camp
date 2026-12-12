@@ -74,6 +74,10 @@ env:
   LANG: C.UTF-8
   LC_ALL: C.UTF-8
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.run_attempt == 1 && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   runtime:
     runs-on: ubuntu-latest
