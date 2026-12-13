@@ -13,3 +13,4 @@ export * from './messaging.js';
 export * from './attachments.js';
 export * from './toprf.js';
 export * from './ckv.js';
+export { initHeartlinkWasm, isHeartlinkWasmReady } from './wasm.js';

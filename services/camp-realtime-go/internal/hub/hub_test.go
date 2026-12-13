@@ -68,3 +68,29 @@ func TestAuth(t *testing.T) {
 		t.Fatal("query denied")
 	}
 }
+
+func TestBroadcastSharesEncodedFrameWithIndependentBackpressure(t *testing.T) {
+	h := New(nil)
+	h.EnableClients("", "", true)
+	addClient := func() *Client {
+		a, b := net.Pipe()
+		t.Cleanup(func() { a.Close(); b.Close() })
+		c := &Client{socket: &ws.Conn{Conn: a}, queue: make(chan []byte, 1), done: make(chan struct{}), identity: &identity{OK: true}}
+		h.clients[c] = true
+		h.browserClients[c] = struct{}{}
+		return c
+	}
+	a, b, stalled := addClient(), addClient(), addClient()
+	stalled.queue <- []byte("backlogged")
+	h.Broadcast("broadcast", "emojiUpdated", json.RawMessage(`{"emojis":[]}`))
+	frameA, frameB := <-a.queue, <-b.queue
+	if &frameA[0] != &frameB[0] {
+		t.Fatal("fanout copied the pre-encoded frame")
+	}
+	if frameA[0] != 0x81 || int(frameA[1]) != len(frameA)-2 || string(frameA[2:]) != `{"type":"emojiUpdated","body":{"emojis":[]}}` {
+		t.Fatalf("unexpected frame: %q", frameA)
+	}
+	if count, _ := h.Counts(); count != 2 {
+		t.Fatal("slow connection was not isolated")
+	}
+}

@@ -8,6 +8,7 @@ import { argon2idAsync } from '@noble/hashes/argon2.js';
 import { sha512 } from '@noble/hashes/sha2.js';
 import { bytes, constantTimeEqual, requireValid, uint } from './cbor.js';
 import { domainEncode, hkdfSha256, hmacSha256, randomBytes, sha384 } from './domain.js';
+import { isHeartlinkWasmReady, wasmCall } from './wasm.js';
 import type { Cbor, Uint } from './cbor.js';
 
 export * from './vault-channel.js';
@@ -52,8 +53,38 @@ export function hashToRistretto(pinBytes: Uint8Array, domain: string | Uint8Arra
 	return ristretto255_hasher.hashToCurve(pinBytes, { DST: domain }).toBytes();
 }
 
+const pinArgon = { name: 'Argon2id', memory: 65536, passes: 3, parallelism: 1 };
+let nativePinSupported: boolean | undefined;
+
+function canUseNativePin(): boolean {
+	if (nativePinSupported === undefined) {
+		const probe = { ...pinArgon, nonce: new Uint8Array(16) };
+		const subtle = globalThis.SubtleCrypto as (typeof SubtleCrypto & {
+			supports?: (operation: string, algorithm: typeof probe, length: number) => boolean;
+		}) | undefined;
+		nativePinSupported = subtle?.supports?.('deriveBits', probe, 512) === true;
+	}
+	return nativePinSupported;
+}
+
+// A cold or blocked worker chunk must never hold up unlocking an existing account.
+type Sodium = typeof import('libsodium-wrappers-sumo').default;
+let workerSodium: Sodium | undefined;
+let workerSodiumLoading: Promise<void> | undefined;
+
+function warmPinWorker(): void {
+	if (workerSodiumLoading || isHeartlinkWasmReady() || typeof DedicatedWorkerGlobalScope === 'undefined' || !(globalThis instanceof DedicatedWorkerGlobalScope) || canUseNativePin()) return;
+	workerSodiumLoading = import('libsodium-wrappers-sumo').then(async ({ default: api }) => {
+		await api.ready;
+		workerSodium = api;
+	}).catch(() => {
+		workerSodiumLoading = undefined;
+	});
+}
+
 function pinInput(pin: string) {
 	requireValid(typeof pin === 'string' && /^[0-9]{6}$/.test(pin) && pin.length === 6);
+	warmPinWorker();
 	return point(hashToRistretto(new TextEncoder().encode(pin)));
 }
 
@@ -141,6 +172,27 @@ async function stretchPinOutput(y: Uint8Array, origin: string, userId: string, r
 	uint(regGen);
 	const salt = hkdfSha256(y, origin, 'pin-salt', [userId, regGen], 16);
 	try {
+		if (canUseNativePin()) {
+			const params = { ...pinArgon, nonce: salt };
+			const input = new Uint8Array(y);
+			try {
+				const native = crypto.subtle as SubtleCrypto & {
+					importKey(format: 'raw-secret', data: Uint8Array<ArrayBuffer>, algorithm: string, extractable: false, usages: KeyUsage[]): Promise<CryptoKey>;
+				};
+				const key = await native.importKey('raw-secret', input, params.name, false, ['deriveBits']);
+				return new Uint8Array(await crypto.subtle.deriveBits(params, key, 512));
+			} catch (error) {
+				if (!(error instanceof DOMException && error.name === 'NotSupportedError')) throw error;
+				nativePinSupported = false;
+			} finally {
+				input.fill(0);
+			}
+		}
+
+		const accelerated = wasmCall('argon2id_pin', [y, salt], [64], y.length, salt.length);
+		if (accelerated) return accelerated[0];
+		if (workerSodium) return workerSodium.crypto_pwhash(64, y, salt, 3, 65536 * 1024, workerSodium.crypto_pwhash_ALG_ARGON2ID13);
+		warmPinWorker();
 		return await argon2idAsync(y, salt, { version: 0x13, m: 65536, t: 3, p: 1, dkLen: 64 });
 	} finally {
 		salt.fill(0);

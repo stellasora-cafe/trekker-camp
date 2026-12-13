@@ -4,11 +4,12 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
-import { Brackets } from 'typeorm';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { QueryService } from '@/core/QueryService.js';
 import { AnnouncementEntityService } from '@/core/entities/AnnouncementEntityService.js';
 import { DI } from '@/di-symbols.js';
+import { MemorySingleCache } from '@/misc/cache.js';
+import type { Packed } from '@/misc/json-schema.js';
 import type { AnnouncementsRepository } from '@/models/_.js';
 
 export const meta = {
@@ -49,30 +50,33 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private queryService: QueryService,
 		private announcementEntityService: AnnouncementEntityService,
 	) {
-		super(meta, paramDef, async (ps, me) => {
-			const now = new Date();
-			const query = this.queryService.makePaginationQuery(this.announcementsRepository.createQueryBuilder('announcement'), ps.sinceId, ps.untilId, ps.sinceDate, ps.untilDate)
-				.andWhere(new Brackets(qb => {
-					if (me) qb.orWhere('announcement.userId = :meId', { meId: me.id });
-					qb.orWhere('announcement.userId IS NULL');
-				}));
+		const guestCaches = new Map<number, MemorySingleCache<Packed<'Announcement'>[]>>();
+		super(meta, paramDef, (ps, me) => {
+			const fetch = async () => {
+				const now = new Date();
+				const query = this.queryService.makePaginationQuery(this.announcementsRepository.createQueryBuilder('announcement'), ps.sinceId, ps.untilId, ps.sinceDate, ps.untilDate)
+					.andWhere(me ? '(announcement.userId = :meId OR announcement.userId IS NULL)' : 'announcement.userId IS NULL', { meId: me?.id });
 
-			if (ps.isActive) {
-				query.andWhere('announcement.isActive = true');
-				query.andWhere(new Brackets(qb => {
-					qb.where('announcement.autoArchiveAt IS NULL');
-					qb.orWhere('announcement.autoArchiveAt > :now', { now });
-				}));
-			} else {
-				query.andWhere(new Brackets(qb => {
-					qb.where('announcement.isActive = false');
-					qb.orWhere('announcement.autoArchiveAt <= :now', { now });
-				}));
+				if (ps.isActive) {
+					query.andWhere('announcement.isActive = true')
+						.andWhere('(announcement.autoArchiveAt IS NULL OR announcement.autoArchiveAt > :now)', { now });
+				} else {
+					query.andWhere('(announcement.isActive = false OR announcement.autoArchiveAt <= :now)', { now });
+				}
+
+				query.limit(ps.limit);
+				const announcements = await query.getMany();
+				return announcements.length === 0 ? [] : this.announcementEntityService.packMany(announcements, me);
+			};
+			if (process.env.NODE_ENV === 'test' || me || !ps.isActive ||
+				ps.sinceId != null || ps.untilId != null || ps.sinceDate != null || ps.untilDate != null) return fetch();
+
+			let cache = guestCaches.get(ps.limit);
+			if (!cache) {
+				cache = new MemorySingleCache(1000);
+				guestCaches.set(ps.limit, cache);
 			}
-
-			const announcements = await query.limit(ps.limit).getMany();
-
-			return this.announcementEntityService.packMany(announcements, me);
+			return cache.fetch(fetch);
 		});
 	}
 }

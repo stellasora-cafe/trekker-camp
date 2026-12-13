@@ -4,7 +4,6 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
-import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import { ModuleRef } from '@nestjs/core';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
@@ -23,11 +22,14 @@ import { bindThis } from '@/decorators.js';
 import { desktopUpdateRequired } from '../desktop-compatibility.js';
 import endpoints from './endpoints.js';
 import { registerDeveloperApi } from './developer-api.js';
-import { ApiCallService } from './ApiCallService.js';
+import { ApiCallService, resolveApiEndpoint } from './ApiCallService.js';
 import { SignupApiService } from './SignupApiService.js';
 import { clientSessionErrors } from './client-session-errors.js';
 import { SigninApiService } from './SigninApiService.js';
-import type { FastifyInstance, FastifyPluginOptions, FastifyRequest, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyPluginOptions, FastifyRequest, FastifyReply, FastifySchema } from 'fastify';
+
+const MULTIPART_MAX_FIELDS = 16;
+const MULTIPART_MAX_FIELD_SIZE = 16 * 1024;
 
 @Injectable()
 export class ApiServerService {
@@ -55,50 +57,70 @@ export class ApiServerService {
 
 	@bindThis
 	public createServer(fastify: FastifyInstance, options: FastifyPluginOptions, done: (err?: Error) => void) {
-		fastify.register(cors, {
-			origin: '*',
-		});
-
 		fastify.register(multipart, {
 			limits: {
 				fileSize: this.config.maxFileSize,
 				files: 1,
+				fields: MULTIPART_MAX_FIELDS,
+				fieldSize: MULTIPART_MAX_FIELD_SIZE,
+				parts: MULTIPART_MAX_FIELDS + 1,
 			},
 		});
 
-		fastify.addHook('onRequest', async (request, reply) => {
-			if (request.method === 'OPTIONS') return;
-			const path = request.url.split('?')[0];
+		const parseJson = fastify.getDefaultJsonParser(fastify.initialConfig.onProtoPoisoning ?? 'error', fastify.initialConfig.onConstructorPoisoning ?? 'error');
+		fastify.removeContentTypeParser('application/json');
+		fastify.addContentTypeParser<string>('application/json', { parseAs: 'string' }, (request, body, done) => {
+			if (body === '{}') done(null, {});
+			else parseJson(request, body, done);
+		});
+
+		fastify.addHook('onRequest', (request, reply, done) => {
+			reply.header('access-control-allow-origin', '*');
+			if (request.method === 'OPTIONS') {
+				const headers = request.headers;
+				if (!headers.origin || !headers['access-control-request-method']) {
+					reply.code(400).type('text/plain').send('Invalid Preflight Request');
+					return;
+				}
+				reply.header('access-control-allow-methods', request.url.startsWith('/api/agent/v1/') ? 'GET,POST,DELETE' : 'GET,HEAD,POST');
+				reply.header('vary', 'Access-Control-Request-Headers');
+				const requestedHeaders = headers['access-control-request-headers'];
+				if (requestedHeaders !== undefined) reply.header('access-control-allow-headers', requestedHeaders);
+				reply.code(204).header('content-length', '0').send();
+				return;
+			}
+
+			const url = request.url;
 			const protocol = request.headers['x-camp-client'];
-			const native = path.startsWith('/api/client/');
-			const signIn = /^\/api\/(?:client\/)?(?:signin-flow|signup|signup-pending)$/.test(path);
-			const authorization = /^\/api\/(?:app\/create|auth\/session\/|miauth\/)/.test(path);
+			const prefix = url[5];
+			const native = prefix === 'c' && url.startsWith('/api/client/');
 			if ((native && protocol !== 'desktop-v1') || (!native && protocol === 'desktop-v1') ||
-				(signIn && protocol !== (native ? 'desktop-v1' : 'web-v1')) ||
-				(authorization && protocol !== 'web-v1' && protocol !== 'third-party-v1')) {
-				return reply.code(403).send({ error: clientSessionErrors.clientProtocolRequired });
+				(protocol !== 'web-v1' && prefix === 's' && /^\/api\/(?:signin-flow|signup|signup-pending)(?:\?|$)/.test(url)) ||
+				(protocol !== 'web-v1' && protocol !== 'third-party-v1' && (prefix === 'a' || prefix === 'm') &&
+					/^\/api\/(?:app\/create|auth\/session\/|miauth\/)/.test(url))) {
+				reply.code(403).send({ error: clientSessionErrors.clientProtocolRequired });
+				return;
 			}
 			if (native) {
 				const incompatible = desktopUpdateRequired(request.headers, this.config.version);
-				if (incompatible) return reply.header('Cache-Control', 'no-store').code(426).send(incompatible);
+				if (incompatible) {
+					reply.header('Cache-Control', 'no-store').code(426).send(incompatible);
+					return;
+				}
 			}
-		});
-
-		// Prevent cache
-		fastify.addHook('onRequest', (request, reply, done) => {
 			reply.header('Cache-Control', 'private, max-age=0, must-revalidate');
 			done();
 		});
+		const preflightSchema: FastifySchema & { hide: boolean } = { hide: true };
+		fastify.options('*', { schema: preflightSchema }, (request, reply) => reply.callNotFound());
 
 		type ApiRequest = { Body: Record<string, unknown>; Querystring: Record<string, unknown> };
-		const handlers = new Map<string, (request: FastifyRequest<ApiRequest>, reply: FastifyReply) => Promise<FastifyReply>>();
+		const handlers = new Map<string, (request: FastifyRequest<ApiRequest>, reply: FastifyReply) => void | Promise<void | FastifyReply>>();
 		const resolvedEndpoints = new Map(endpoints.map(endpoint => {
-			return [endpoint.name, {
-				name: endpoint.name,
-				meta: endpoint.meta,
-				params: endpoint.params,
+			return [endpoint.name, resolveApiEndpoint({
+				...endpoint,
 				exec: this.moduleRef.get('ep:' + endpoint.name, { strict: false }).exec,
-			}] as const;
+			})] as const;
 		}));
 		registerDeveloperApi(fastify, name => {
 			const ep = resolvedEndpoints.get(name);
@@ -106,33 +128,47 @@ export class ApiServerService {
 			return (request, reply, params) => this.apiCallService.handleRequest(ep, request, reply, params, true);
 		});
 		for (const ep of resolvedEndpoints.values()) {
-			const handler = async (request: FastifyRequest<ApiRequest>, reply: FastifyReply) => {
-				if (request.method === 'GET' && !ep.meta.allowGet) return reply.code(405).send();
-				if (isCaseEndpoint(ep.name, request.body)) return relayCaseRequest(process.env.HEARTLINK_MODERATION_SOCKET, request, reply);
-				if (ep.meta.requireFile) {
-					await this.apiCallService.handleMultipartRequest(ep, request, reply);
-				} else {
-					await this.apiCallService.handleRequest(ep, request, reply);
+			const { allowGet, requireFile } = ep.meta;
+			const isReportAbuse = ep.name === 'users/report-abuse';
+			const isCaseCandidate = isCaseEndpoint(ep.name, { encryptionVersion: 1 });
+			const handler = (request: FastifyRequest<ApiRequest>, reply: FastifyReply) => {
+				if ((request.method === 'GET' || request.method === 'HEAD') && !allowGet) {
+					reply.code(405).send();
+					return;
 				}
-				return reply;
+				if (isCaseCandidate && (!isReportAbuse || request.body?.encryptionVersion === 1 || Boolean(request.body?.operation))) return relayCaseRequest(process.env.HEARTLINK_MODERATION_SOCKET, request, reply);
+				if (requireFile) return this.apiCallService.handleMultipartRequest(ep, request, reply).then(() => reply);
+				return this.apiCallService.handleRequest(ep, request, reply);
 			};
 			handlers.set(ep.name, handler);
-			const evidence = ['users/report-abuse', 'heartlink/abuse-appeals/submit'].includes(ep.name);
-			fastify.all<ApiRequest>('/' + ep.name, { bodyLimit: evidence ? 3 * 1024 * 1024 : 1024 * 1024 }, handler);
-			if (evidence) fastify.all<ApiRequest>('/client/' + ep.name, { bodyLimit: 3 * 1024 * 1024 }, handler);
+			const evidence = isReportAbuse || ep.name === 'heartlink/abuse-appeals/submit';
+			fastify.route<ApiRequest>({
+				method: ['GET', 'POST'],
+				url: '/' + ep.name,
+				handler,
+				bodyLimit: evidence ? 3 * 1024 * 1024 : 1024 * 1024,
+				schema: ep.name === 'ping' ? { response: { 200: ep.meta.res } } : undefined,
+			});
+			if (evidence) fastify.route<ApiRequest>({ method: ['GET', 'POST'], url: '/client/' + ep.name, bodyLimit: 3 * 1024 * 1024, handler });
 		}
 
 		// Share endpoint handlers without duplicating the full Fastify route tree.
 		// Keep the original URL so protocol, session and version checks remain intact.
-		fastify.all<ApiRequest & { Params: { '*': string } }>('/client/*', { bodyLimit: 1024 * 1024 }, async (request, reply) => {
-			const handler = handlers.get(request.params['*']);
-			if (!handler) {
-				return reply.code(404).send({ error: {
-					message: 'Unknown API endpoint.', code: 'UNKNOWN_API_ENDPOINT',
-					id: '2ca3b769-540a-4f08-9dd5-b5a825b6d0f1', kind: 'client',
-				} });
-			}
-			return handler(request, reply);
+		fastify.route<ApiRequest & { Params: { '*': string } }>({
+			method: ['GET', 'POST'],
+			url: '/client/*',
+			bodyLimit: 1024 * 1024,
+			handler: (request, reply) => {
+				const handler = handlers.get(request.params['*']);
+				if (!handler) {
+					reply.code(404).send({ error: {
+						message: 'Unknown API endpoint.', code: 'UNKNOWN_API_ENDPOINT',
+						id: '2ca3b769-540a-4f08-9dd5-b5a825b6d0f1', kind: 'client',
+					} });
+					return;
+				}
+				return handler(request, reply);
+			},
 		});
 
 		for (const apiPrefix of ['', '/client']) {
@@ -222,15 +258,19 @@ export class ApiServerService {
 			}
 		});
 
-		fastify.all('/clear-browser-cache', (request, reply) => {
-			if (['GET', 'POST'].includes(request.method)) {
-				reply.header('Clear-Site-Data', '"cache", "prefetchCache", "prerenderCache", "executionContexts"');
-				reply.code(204);
-				reply.send();
-			} else {
-				reply.code(405);
-				reply.send();
-			}
+		fastify.route({
+			method: ['GET', 'POST'],
+			url: '/clear-browser-cache',
+			handler: (request, reply) => {
+				if (['GET', 'POST'].includes(request.method)) {
+					reply.header('Clear-Site-Data', '"cache", "prefetchCache", "prerenderCache", "executionContexts"');
+					reply.code(204);
+					reply.send();
+				} else {
+					reply.code(405);
+					reply.send();
+				}
+			},
 		});
 
 		// Make sure any unknown path under /api returns HTTP 404 Not Found,

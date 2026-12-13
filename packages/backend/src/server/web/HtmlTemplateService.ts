@@ -20,10 +20,10 @@ import type { CommonData, ViteFiles } from './views/_.js';
 @Injectable()
 export class HtmlTemplateService {
 	private static readonly META_CACHE_TTL_MS = 15_000;
-	private frontendAssetsFetched = false;
+	private frontendAssetsReady?: Promise<void>;
 	private readonly frontendViteBuilt: string;
 	private readonly frontendEmbedViteBuilt: string;
-	private cachedMetaJson: { value: string; expiresAt: number } | null = null;
+	private cachedMetaJson: { value: string; expiresAt: number; policies: MiMeta['policies'] } | null = null;
 	private pendingMetaJson: Promise<string> | null = null;
 	public frontendViteFiles: ViteFiles | null = null;
 	public frontendBootloaderJs: string | null = null;
@@ -97,9 +97,6 @@ export class HtmlTemplateService {
 
 	@bindThis
 	private async prepareFrontendAssets() {
-		if (this.frontendAssetsFetched) return;
-		this.frontendAssetsFetched = true;
-
 		const [
 			bootJs,
 			bootCss,
@@ -150,20 +147,24 @@ export class HtmlTemplateService {
 		}
 	}
 
+	public getFreshMetaJson(): string | undefined {
+		const cached = this.cachedMetaJson;
+		return cached && cached.policies === this.meta.policies && Date.now() < cached.expiresAt ? cached.value : undefined;
+	}
+
 	@bindThis
-	private async getCachedMetaJson(): Promise<string> {
-		const now = Date.now();
-		if (this.cachedMetaJson != null && now < this.cachedMetaJson.expiresAt) {
-			return this.cachedMetaJson.value;
-		}
-		if (this.pendingMetaJson != null) {
-			return this.pendingMetaJson;
-		}
+	private getCachedMetaJson(): string | Promise<string> {
+		const cached = this.getFreshMetaJson();
+		if (cached !== undefined) return cached;
+		if (this.pendingMetaJson != null) return this.pendingMetaJson;
+
+		const policies = this.meta.policies;
 		this.pendingMetaJson = this.metaEntityService.packDetailed(this.meta)
 			.then((packed) => {
 				const value = htmlSafeJsonStringify(packed);
 				this.cachedMetaJson = {
 					value,
+					policies,
 					expiresAt: Date.now() + HtmlTemplateService.META_CACHE_TTL_MS,
 				};
 				return value;
@@ -176,7 +177,10 @@ export class HtmlTemplateService {
 
 	@bindThis
 	public async getCommonData(): Promise<CommonData> {
-		await this.prepareFrontendAssets();
+		await (this.frontendAssetsReady ??= this.prepareFrontendAssets().catch(error => {
+			this.frontendAssetsReady = undefined;
+			throw error;
+		}));
 
 		return {
 			version: this.config.version,

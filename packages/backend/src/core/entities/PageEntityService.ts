@@ -4,6 +4,7 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
+import { In } from 'typeorm';
 import { DI } from '@/di-symbols.js';
 import type { DriveFilesRepository, PagesRepository, PageLikesRepository } from '@/models/_.js';
 import { awaitAll } from '@/misc/prelude/await-all.js';
@@ -14,6 +15,7 @@ import type { MiPage } from '@/models/Page.js';
 import type { MiDriveFile } from '@/models/DriveFile.js';
 import { bindThis } from '@/decorators.js';
 import { IdService } from '@/core/IdService.js';
+import { MAX_PAGE_BLOCK_DEPTH, MAX_PAGE_BLOCKS } from '@/const.js';
 import { UserEntityService } from './UserEntityService.js';
 import { DriveFileEntityService } from './DriveFileEntityService.js';
 
@@ -40,53 +42,70 @@ export class PageEntityService {
 		src: MiPage['id'] | MiPage,
 		me?: { id: MiUser['id'] } | null | undefined,
 		hint?: {
-			packedUser?: Packed<'UserLite'>
+			packedUser?: Packed<'UserLite'>;
+			isLiked?: boolean;
 		},
 	): Promise<Packed<'Page'>> {
 		const meId = me ? me.id : null;
 		const page = typeof src === 'object' ? src : await this.pagesRepository.findOneByOrFail({ id: src });
 
-		const attachedFiles: Promise<MiDriveFile | null>[] = [];
-		const collectFile = (xs: any[]) => {
-			for (const x of xs) {
-				if (x.type === 'image') {
-					attachedFiles.push(this.driveFilesRepository.findOneBy({
-						id: x.fileId,
-						userId: page.userId,
-					}));
-				}
-				if (x.children) {
-					collectFile(x.children);
-				}
+		// 上限導入前に保存されたものがあるため、ここでも制限する
+		const attachedFileIds = new Set<MiDriveFile['id']>();
+		let visitedBlocks = 0;
+		let truncated = false;
+		const legacyInputs: any[] = [];
+		const walk = (xs: unknown, depth: number) => {
+			if (!Array.isArray(xs) || xs.length === 0) return;
+			if (depth > MAX_PAGE_BLOCK_DEPTH) {
+				truncated = true;
+				return;
 			}
-		};
-		collectFile(page.content);
+			for (const x of xs) {
+				if (visitedBlocks >= MAX_PAGE_BLOCKS) {
+					truncated = true;
+					return;
+				}
+				visitedBlocks++;
+				if (x == null || typeof x !== 'object') continue;
 
-		// 後方互換性のため
-		let migrated = false;
-		const migrate = (xs: any[]) => {
-			for (const x of xs) {
-				if (x.type === 'input') {
-					if (x.inputType === 'text') {
-						x.type = 'textInput';
-					}
-					if (x.inputType === 'number') {
-						x.type = 'numberInput';
-						if (x.default) x.default = parseInt(x.default, 10);
-					}
-					migrated = true;
+				if (x.type === 'image' && typeof x.fileId === 'string') {
+					attachedFileIds.add(x.fileId);
 				}
-				if (x.children) {
-					migrate(x.children);
+
+				if (x.type === 'input' && (x.inputType === 'text' || x.inputType === 'number')) {
+					legacyInputs.push(x);
 				}
+
+				walk(x.children, depth + 1);
 			}
 		};
-		migrate(page.content);
-		if (migrated) {
+		walk(page.content, 1);
+
+		// 後方互換性のため。途中で打ち切った場合は、応答と保存されている本文を揃えるため変換しない
+		if (legacyInputs.length > 0 && !truncated) {
+			for (const x of legacyInputs) {
+				if (x.inputType === 'text') {
+					x.type = 'textInput';
+				}
+				if (x.inputType === 'number') {
+					x.type = 'numberInput';
+					if (x.default) x.default = parseInt(x.default, 10);
+				}
+			}
 			this.pagesRepository.update(page.id, {
 				content: page.content,
 			});
 		}
+
+		const attachedFiles = attachedFileIds.size > 0
+			? this.driveFilesRepository.findBy({
+				id: In([...attachedFileIds]),
+				userId: page.userId,
+			}).then(files => {
+				const order = new Map([...attachedFileIds].map((id, i) => [id, i]));
+				return files.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+			})
+			: Promise.resolve([]);
 
 		return await awaitAll({
 			id: page.id,
@@ -105,9 +124,9 @@ export class PageEntityService {
 			script: page.script,
 			eyeCatchingImageId: page.eyeCatchingImageId,
 			eyeCatchingImage: page.eyeCatchingImageId ? await this.driveFileEntityService.pack(page.eyeCatchingImageId) : null,
-			attachedFiles: this.driveFileEntityService.packMany((await Promise.all(attachedFiles)).filter(x => x != null)),
+			attachedFiles: attachedFiles.then(files => files.length > 0 ? this.driveFileEntityService.packMany(files) : []),
 			likedCount: page.likedCount,
-			isLiked: meId ? await this.pageLikesRepository.exists({ where: { pageId: page.id, userId: meId } }) : undefined,
+			isLiked: meId ? hint?.isLiked ?? this.pageLikesRepository.exists({ where: { pageId: page.id, userId: meId } }) : undefined,
 		});
 	}
 
@@ -116,10 +135,23 @@ export class PageEntityService {
 		pages: MiPage[],
 		me?: { id: MiUser['id'] } | null | undefined,
 	) {
-		const _users = pages.map(({ user, userId }) => user ?? userId);
-		const _userMap = await this.userEntityService.packMany(_users, me)
-			.then(users => new Map(users.map(u => [u.id, u])));
-		return Promise.all(pages.map(page => this.pack(page, me, { packedUser: _userMap.get(page.userId) })));
+		if (pages.length === 0) return [];
+		const users = new Map<MiUser['id'], MiUser | MiUser['id']>();
+		for (const page of pages) {
+			if (page.user || !users.has(page.userId)) users.set(page.userId, page.user ?? page.userId);
+		}
+		const [packedUsers, likes] = await Promise.all([
+			this.userEntityService.packMany([...users.values()], me),
+			me ? this.pageLikesRepository.find({
+				select: { pageId: true },
+				where: { userId: me.id, pageId: In(pages.map(page => page.id)) },
+			}) : [],
+		]);
+		const packedById = new Map(packedUsers.map(user => [user.id, user]));
+		const likedIds = new Set(likes.map(like => like.pageId));
+		return Promise.all(pages.map(page => this.pack(page, me, {
+			packedUser: packedById.get(page.userId),
+			isLiked: likedIds.has(page.id),
+		})));
 	}
 }
-

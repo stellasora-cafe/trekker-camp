@@ -53,12 +53,10 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			const today = `${now.getFullYear()}/${now.getMonth() + 1}/${now.getDate()}`;
 
 			// 渡ってきている user はキャッシュされていて古い可能性があるので改めて取得
-			const userProfile = await this.userProfilesRepository.findOne({
-				where: {
-					userId: user.id,
-				},
-				relations: { user: true },
-			});
+			const userProfile = await this.userProfilesRepository.createQueryBuilder('profile')
+				.leftJoinAndSelect('profile.user', 'user')
+				.where('profile.userId = :userId', { userId: user.id })
+				.getOne();
 
 			if (userProfile == null) {
 				throw new ApiError(meta.errors.userIsDeleted);

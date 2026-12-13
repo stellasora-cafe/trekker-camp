@@ -321,8 +321,7 @@ describe('Phone and email verification', () => {
 	test('returns the remaining cooldown in API errors', async () => {
 		const request = { channel: 'sms', purpose: 'signup', address: '13800138000' } as const;
 		await send.exec(request, null, null, undefined, '192.0.2.1');
-		const error = await send.exec(request, null, null, undefined, '192.0.2.1').catch((err: unknown) => err);
-		expect(error).toMatchObject({ code: 'RATE_LIMIT_EXCEEDED', httpStatusCode: 429, info: { retryAfter: 60, resetMs: expect.any(Number) } });
+		await expect(Promise.resolve(send.exec(request, null, null, undefined, '192.0.2.1'))).rejects.toMatchObject({ code: 'RATE_LIMIT_EXCEEDED', httpStatusCode: 429, info: { retryAfter: 60, resetMs: expect.any(Number) } });
 		expect(http.send).toHaveBeenCalledTimes(1);
 	});
 
@@ -432,7 +431,7 @@ describe('Phone and email verification', () => {
 		const update = new UpdateEmail(loadConfig(), settings, profiles, mock<UserEntityService>(), email, mock<UserAuthService>(), mock<GlobalEventService>());
 		await update.exec({ password: 'password', email: 'alice@example.com' }, { id: 'alice' } as MiLocalUser, null);
 		expect(profiles.update).toHaveBeenCalled();
-		expect(email.sendEmail).toHaveBeenCalledWith('alice@example.com', '旅人营地邮箱验证', expect.stringContaining('/verify-email/'), expect.stringContaining('/verify-email/'));
+		expect(email.sendEmail).toHaveBeenCalledWith('alice@example.com', '旅人营地邮箱验证', expect.stringContaining('/verify-email/'), expect.stringContaining('/verify-email/'), 'zh-CN');
 		expect(captcha.get).not.toHaveBeenCalled();
 	});
 
@@ -490,7 +489,7 @@ describe('Phone and email verification', () => {
 		expect(http.send).toHaveBeenCalledTimes(2);
 	});
 
-	test('uses a Chinese recovery email and refuses a mismatched username', async () => {
+	test('localizes recovery email and refuses a mismatched username', async () => {
 		profiles.find.mockResolvedValue([{ userId: 'alice' }] as MiUserProfile[]);
 		users.findOneBy.mockResolvedValue(null);
 		await send.exec({ channel: 'email', purpose: 'password-reset', username: 'other', address: 'alice@example.com' }, null, null);
@@ -500,6 +499,8 @@ describe('Phone and email verification', () => {
 		await send.exec({ channel: 'email', purpose: 'password-reset', username: 'alice', address: 'alice@example.com' }, null, null);
 		expect(email.sendEmail.mock.calls[0][1]).toBe('旅人营地重置密码验证码');
 		expect(email.sendEmail.mock.calls[0][3]).toContain('5 分钟内有效');
+		await send.exec({ channel: 'email', purpose: 'password-reset', username: 'alice', address: 'alice@example.com' }, null, null, undefined, null, { 'accept-language': 'ja-JP' });
+		expect(email.sendEmail).toHaveBeenLastCalledWith('alice@example.com', '巡遊者キャンプのパスワード再設定コード', expect.stringContaining('有効期限は 5 分です。'), expect.stringContaining('有効期限は 5 分です。'), 'ja-JP');
 		expect(http.send).not.toHaveBeenCalled();
 	});
 });

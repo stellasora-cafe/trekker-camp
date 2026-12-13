@@ -18815,6 +18815,12 @@ export interface operations {
                     };
                 };
             };
+            /** @description OK (without any results) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+            };
             /** @description Client error */
             400: {
                 headers: {
@@ -19005,6 +19011,15 @@ export interface operations {
                     'application/json': components['schemas']['Error'];
                 };
             };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
             /** @description Internal server error */
             500: {
                 headers: {
@@ -19120,6 +19135,12 @@ export interface operations {
                         stampBody: string;
                         serverStamp: string;
                     };
+                };
+            };
+            /** @description OK (without any results) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
                 };
             };
             /** @description Client error */

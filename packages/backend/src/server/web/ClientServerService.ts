@@ -10,7 +10,7 @@ import ms from 'ms';
 import sharp from 'sharp';
 import { In, IsNull } from 'typeorm';
 import fastifyStatic from '@fastify/static';
-import vary from 'vary';
+import { vary } from 'vary';
 import { MemoryKVCache } from '@/misc/cache.js';
 import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
@@ -463,15 +463,41 @@ export class ClientServerService implements OnApplicationShutdown {
 
 		//#endregion
 
-		const renderBase = async (reply: FastifyReply, data: Partial<Parameters<typeof BasePage>[0]> = {}) => {
+		let cachedBase: { html: string; expires: number; metaJson: string | undefined } | undefined;
+		let pendingBase: { html: ReturnType<typeof BasePage>; metaJson: string | undefined } | undefined;
+		const renderBase = async (reply: FastifyReply, data?: Partial<Parameters<typeof BasePage>[0]>) => {
 			reply.header('Cache-Control', 'public, max-age=30');
-			return await HtmlTemplateService.replyHtml(reply, BasePage({
+			const cacheable = data == null && process.env.NODE_ENV === 'production';
+			if (cacheable && cachedBase && cachedBase.expires > Date.now() &&
+				cachedBase.metaJson === this.htmlTemplateService.getFreshMetaJson()) {
+				return reply.header('Content-Type', 'text/html; charset=utf-8').send(cachedBase.html);
+			}
+
+			const common = await this.htmlTemplateService.getCommonData();
+			if (cacheable && pendingBase && pendingBase.metaJson === common.metaJson) {
+				return HtmlTemplateService.replyHtml(reply, pendingBase.html);
+			}
+			if (cacheable && cachedBase && cachedBase.expires > Date.now() && cachedBase.metaJson === common.metaJson) {
+				return HtmlTemplateService.replyHtml(reply, cachedBase.html);
+			}
+			const html = BasePage({
 				img: this.meta.bannerUrl ?? undefined,
 				title: this.meta.name ?? 'Misskey',
 				desc: this.meta.description == null ? undefined : htmlToPlainText(this.meta.description),
-				...(await this.htmlTemplateService.getCommonData()),
+				...common,
 				...data,
-			}));
+			});
+			if (!cacheable) return HtmlTemplateService.replyHtml(reply, html);
+
+			const pending = { html, metaJson: common.metaJson };
+			pendingBase = pending;
+			try {
+				const rendered = await html;
+				if (pendingBase === pending) cachedBase = { html: rendered, metaJson: common.metaJson, expires: Date.now() + 1000 };
+				return HtmlTemplateService.replyHtml(reply, rendered);
+			} finally {
+				if (pendingBase === pending) pendingBase = undefined;
+			}
 		};
 
 		// URL preview endpoint
@@ -883,6 +909,7 @@ export class ClientServerService implements OnApplicationShutdown {
 
 			const clip = await this.clipsRepository.findOneBy({
 				id: request.params.clip,
+				isPublic: true,
 			});
 
 			if (clip == null) return;
@@ -936,13 +963,28 @@ export class ClientServerService implements OnApplicationShutdown {
 			let sendHeader = true;
 
 			if (request.headers['origin']) {
-				const originURL = new URL(request.headers['origin']);
-				if (originURL.protocol !== 'https:') { // Clear-Site-Data only supports https
+				try {
+					const originURL = new URL(request.headers['origin']);
+					if (originURL.protocol !== 'https:') { // Clear-Site-Data only supports https
+						sendHeader = false;
+					}
+					if (originURL.host !== configUrl.host) {
+						sendHeader = false;
+					}
+				} catch {
+					// `Origin: null` など
 					sendHeader = false;
 				}
-				if (originURL.host !== configUrl.host) {
-					sendHeader = false;
-				}
+			}
+
+			// このページがサブリソースとして（fetchなど経由で）読み込まれた場合には送出しない
+			const secFetchDest = request.headers['sec-fetch-dest'];
+			if (secFetchDest != null && secFetchDest !== 'document') {
+				sendHeader = false;
+			}
+			const secFetchMode = request.headers['sec-fetch-mode'];
+			if (secFetchMode != null && secFetchMode !== 'navigate') {
+				sendHeader = false;
 			}
 
 			if (sendHeader) {

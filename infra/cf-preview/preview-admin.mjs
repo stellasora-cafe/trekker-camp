@@ -59,7 +59,76 @@ async function requireApi(endpoint, params) {
 	return data;
 }
 
-async function bootstrap() {
+const ADMIN_COUNT = 50;
+const TEST_COUNT = 100;
+const INITIAL_SYNC_COUNT = 5;
+const SEED_CONCURRENCY = 4;
+
+async function ensureAdminRoleId(token) {
+	const roles = await requireApi('admin/roles/list', { i: token });
+	const existing = Array.isArray(roles) ? roles.find(role => role?.name === 'Preview Admin' && role.isAdministrator === true) : null;
+	if (existing?.id) return existing.id;
+	const created = await requireApi('admin/roles/create', {
+		i: token,
+		name: 'Preview Admin',
+		description: 'Pre-seeded preview administrators',
+		color: '#ff6b6b',
+		iconUrl: null,
+		target: 'manual',
+		condFormula: {},
+		isPublic: false,
+		isModerator: false,
+		isAdministrator: true,
+		isExplorable: false,
+		asBadge: false,
+		canEditMembersByModerator: false,
+		displayOrder: 0,
+		policies: {},
+	});
+	return created.id;
+}
+
+async function ensureAccount(token, username, password, adminRoleId = null) {
+	const { response, data } = await api('users/show', { username });
+	// Only a newly created preview account may receive an administrator role.
+	if (response.ok && data?.id) return;
+	if (data?.error?.code !== 'NO_SUCH_USER') {
+		throw new Error(`Preview user lookup failed for ${username} (HTTP ${response.status}).`);
+	}
+	const created = await requireApi('admin/accounts/create', { i: token, username, password });
+	if (!created?.id) throw new Error(`Preview account creation did not return an ID for ${username}.`);
+	if (adminRoleId) {
+		await requireApi('admin/roles/assign', { i: token, roleId: adminRoleId, userId: created.id, expiresAt: null });
+	}
+}
+
+async function runPool(items, concurrency, fn) {
+	let cursor = 0;
+	const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+		while (cursor < items.length) {
+			const item = items[cursor++];
+			await fn(item);
+		}
+	});
+	await Promise.all(workers);
+}
+
+function seedTargets(range) {
+	const list = [];
+	const adminStart = range === 'initial' ? 1 : INITIAL_SYNC_COUNT + 1;
+	const adminEnd = range === 'initial' ? Math.min(INITIAL_SYNC_COUNT, ADMIN_COUNT) : ADMIN_COUNT;
+	for (let i = adminStart; i <= adminEnd; i++) list.push({ username: `admin${i}`, isAdmin: true });
+	const testStart = range === 'initial' ? 1 : INITIAL_SYNC_COUNT + 1;
+	const testEnd = range === 'initial' ? Math.min(INITIAL_SYNC_COUNT, TEST_COUNT) : TEST_COUNT;
+	for (let i = testStart; i <= testEnd; i++) list.push({ username: `test${i}`, isAdmin: false });
+	return list;
+}
+
+async function seedAccounts(token, password, adminRoleId, range) {
+	await runPool(seedTargets(range), SEED_CONCURRENCY, item => ensureAccount(token, item.username, password, item.isAdmin ? adminRoleId : null));
+}
+
+export async function bootstrap(ready) {
 	const username = env.PREVIEW_ADMIN_USERNAME || 'camp_preview_admin';
 	const password = adminPassword();
 	await waitForServices();
@@ -80,18 +149,20 @@ async function bootstrap() {
 	const name = pr ? `旅人营地 Preview (PR #${pr})` : '旅人营地 Preview';
 	const disableRegistration = env.PREVIEW_ALLOW_REGISTRATION !== 'true';
 	await requireApi('admin/update-meta', { i: token, name, disableRegistration });
-	if (env.PREVIEW_SEED_TEST_USERS === 'true') {
-		for (const username of ['preview_alice', 'preview_bob']) {
-			const { response, data } = await api('users/show', { username });
-			if (response.ok) continue;
-			if (data?.error?.code !== 'NO_SUCH_USER') throw new Error(`Preview user lookup failed (HTTP ${response.status}).`);
-			await requireApi('admin/accounts/create', { i: token, username, password });
-		}
-	}
+	const adminRoleId = env.PREVIEW_SEED_TEST_USERS === 'false' ? null : await ensureAdminRoleId(token);
+	if (adminRoleId) await seedAccounts(token, password, adminRoleId, 'initial');
 	const meta = await requireApi('meta', { detail: true });
 	if (meta?.disableRegistration !== disableRegistration || meta.name !== name) {
 		throw new Error('Preview registration policy or name was not applied.');
 	}
+
+	// Make the preview available after the first accounts, then reuse the same session.
+	ready();
+	if (adminRoleId) {
+		await seedAccounts(token, password, adminRoleId, 'rest').catch(error => {
+			console.error('Preview background seeding failed.', error.message);
+		});
+	}
 }
 
-await bootstrap();
+if (import.meta.main) await bootstrap(() => writeFileSync('/run/camp-preview/ready', ''));

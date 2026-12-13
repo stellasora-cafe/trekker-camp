@@ -4,7 +4,10 @@
  */
 
 import * as mfm from 'mfm-js';
+import { MAX_USER_EMOJIS } from '@/const.js';
 import { unique } from '@/misc/prelude/array.js';
+import { fieldNameSchema, fieldValueSchema } from '@/models/User.js';
+import { sliceCodePoints } from '@/misc/slice-code-points.js';
 
 export function extractCustomEmojisFromMfm(nodes: mfm.MfmNode[]): string[] {
 	const emojiNodes = mfm.extract(nodes, (node) => {
@@ -12,4 +15,23 @@ export function extractCustomEmojisFromMfm(nodes: mfm.MfmNode[]): string[] {
 	}) as mfm.MfmEmojiCode[];
 
 	return unique(emojiNodes.map(x => x.props.name));
+}
+
+// 上限導入前に保存されたものがあるため、上限を超える部分は解析しない
+export function extractCustomEmojisFromProfileFields(fields: { name: string; value: string }[]): string[] {
+	return fields.flatMap(field => [
+		...extractCustomEmojisFromMfm(mfm.parseSimple(sliceCodePoints(field.name, fieldNameSchema.maxLength))),
+		...extractCustomEmojisFromMfm(mfm.parseSimple(sliceCodePoints(field.value, fieldValueSchema.maxLength))),
+	]);
+}
+
+// Apply the same limit to older profiles without rewriting their stored emoji lists.
+export function limitUserEmojis(names: string[]): string[] {
+	if (names.length <= MAX_USER_EMOJIS) return names;
+	const result = new Set<string>();
+	for (const name of names) {
+		result.add(name);
+		if (result.size === MAX_USER_EMOJIS) break;
+	}
+	return [...result];
 }

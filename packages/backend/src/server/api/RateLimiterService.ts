@@ -11,6 +11,7 @@ import type Logger from '@/logger.js';
 import { LoggerService } from '@/core/LoggerService.js';
 import { bindThis } from '@/decorators.js';
 import { agentPostIntervalSchema } from '@/models/json-schema/role.js';
+import { createRealtimeRateLimiter } from './realtime-rate-limit.js';
 import type { IEndpointMeta } from './endpoints.js';
 
 type RateLimitInfo = {
@@ -25,6 +26,7 @@ type RateLimitInfo = {
 export class RateLimiterService {
 	private logger: Logger;
 	private disabled = false;
+	private readonly checkLimiter = this.checkRedisLimiter;
 
 	constructor(
 		@Inject(DI.redis)
@@ -33,6 +35,11 @@ export class RateLimiterService {
 		private loggerService: LoggerService,
 	) {
 		this.logger = this.loggerService.getLogger('limiter');
+		const edgeURL = process.env.CAMP_REALTIME_GO_URL;
+		if (edgeURL) {
+			const edgeCheck = createRealtimeRateLimiter(edgeURL, process.env.CAMP_INTERNAL_AUTH_SECRET, redisClient.options);
+			if (edgeCheck) this.checkLimiter = async options => await edgeCheck(options) ?? this.checkRedisLimiter(options);
+		}
 
 		if (process.env.NODE_ENV !== 'production') {
 			this.disabled = true;
@@ -40,7 +47,7 @@ export class RateLimiterService {
 	}
 
 	@bindThis
-	private checkLimiter(options: Limiter.LimiterOption): Promise<Limiter.LimiterInfo> {
+	private checkRedisLimiter(options: Limiter.LimiterOption): Promise<Limiter.LimiterInfo> {
 		return new Promise<Limiter.LimiterInfo>((resolve, reject) => {
 			new Limiter(options).get((err, info) => {
 				if (err) {

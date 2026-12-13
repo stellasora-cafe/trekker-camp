@@ -2,6 +2,14 @@
 
 本包处理规范 CBOR 字节、密钥和密码证明。公开入口是 `@trekker-camp/heartlink-crypto`，运行环境须提供 Web Crypto。测试从 `test/vectors/v1-vectors.json` 读取冻结的互操作向量，二进制用十六进制表示。X-Wing 的三个样本来自[草案第 11 版附录 C](https://www.ietf.org/archive/id/draft-connolly-cfrg-xwing-kem-11.html#appendix-C)。
 
+## WebAssembly 加速
+
+安装 `wasm32-unknown-unknown` Rust 目标后，`pnpm --filter @trekker-camp/heartlink-crypto build` 会在 `built/` 生成加速模块。缺少 Cargo 或该目标时，包和前端仍可构建，运行时使用 JavaScript 和 Web Crypto。`build:wasm` 要求生成 WASM，`test:wasm` 用该模块运行现有协议测试。
+
+Heartlink 的 dedicated worker 启动后异步加载 WASM。其他调用方可 `await initHeartlinkWasm(source)`，其中 `source` 可为受信任的二进制、URL 或字符串，省略时指向包内同目录的二进制。加载期间和加载失败后仍可调用协议函数。PIN 派生优先使用原生 SubtleCrypto，超过 1 MiB 的附件可使用 WASM 流式摘要。Ed25519 验签沿用 Noble 的非 ZIP215 规则。
+
+当前 RustCrypto `ml-kem` 和 `ml-dsa` 依赖尚未经过独立审计。协议向量和互操作测试覆盖字节兼容性，独立密码学审计仍是待验收项。
+
 ## v1 互操作约定
 
 - 所有域使用规范 HTTPS origin。列表排序比较规范 CBOR 的无符号字节；`kt-log` 维持追加顺序。包含证明的 index 指最终叶序。计数超过 JavaScript 安全整数范围时用 bigint。

@@ -12,6 +12,11 @@ on:
     paths:
       - packages/backend/**
       - .github/workflows/validate-api-json.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.run_attempt == 1 && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   validate-api-json:
     runs-on: ubuntu-latest
@@ -35,6 +40,9 @@ jobs:
     - name: Copy Configure
       run: cp .config/example.yml .config/default.yml
     - name: Build and generate
-      run: pnpm build && pnpm --filter backend generate-api-json
+      run: |
+        pnpm build-pre
+        pnpm --filter backend... run build
+        pnpm --filter backend generate-api-json --no-build
     - name: Validation
       run: npx @redocly/cli lint --extends=minimal ./packages/backend/built/api.json

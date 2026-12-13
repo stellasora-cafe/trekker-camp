@@ -128,7 +128,7 @@ const usernameState = ref<null | 'wait' | 'ok' | 'unavailable' | 'error' | 'inva
 const passwordStrength = ref<'' | 'low' | 'medium' | 'high'>('');
 const passwordRetypeState = ref<null | 'match' | 'not-match'>(null);
 const submitting = ref<boolean>(false);
-const usernameAbortController = ref<null | AbortController>(null);
+let usernameAbortController: AbortController | null = null;
 
 const shouldDisableSubmitting = computed((): boolean => {
 	return submitting.value ||
@@ -163,6 +163,10 @@ function getPasswordStrength(source: string): number {
 }
 
 function onChangeUsername(): void {
+	// 前の値の問い合わせの結果で状態を上書きしないよう中断する
+	usernameAbortController?.abort();
+	usernameAbortController = null;
+
 	if (username.value === '') {
 		usernameState.value = null;
 		return;
@@ -181,17 +185,17 @@ function onChangeUsername(): void {
 		}
 	}
 
-	if (usernameAbortController.value != null) {
-		usernameAbortController.value.abort();
-	}
 	usernameState.value = 'wait';
-	usernameAbortController.value = new AbortController();
+	const abortController = new AbortController();
+	usernameAbortController = abortController;
 
 	misskeyApi('username/available', {
 		username: username.value,
-	}, undefined, usernameAbortController.value.signal).then(result => {
+	}, undefined, abortController.signal).then(result => {
+		if (abortController.signal.aborted) return;
 		usernameState.value = result.available ? 'ok' : 'unavailable';
 	}).catch((err) => {
+		if (abortController.signal.aborted) return;
 		if (err.name !== 'AbortError') {
 			usernameState.value = 'error';
 		}

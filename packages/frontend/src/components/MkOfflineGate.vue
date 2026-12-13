@@ -98,7 +98,7 @@ watch(offline, async blocked => {
 	if (current !== revision) return;
 	if (blocked && maintenance.value) {
 		maintenance.value.showModal();
-		trap = focusTrap(maintenance.value);
+		trap = focusTrap(maintenance.value, { zIndex: 2147483647 });
 		maintenanceContent.value?.focus({ preventScroll: true });
 	} else {
 		previousFocus?.focus({ preventScroll: true });

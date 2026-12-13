@@ -21,23 +21,26 @@ const apiMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/i.js', () => ({ get $i() { return account.current; } }));
 vi.mock('@/utility/misskey-api.js', () => ({ misskeyApi: apiMock }));
+vi.mock('@/pages/user/home.vue', () => ({ default: {} }));
 
 import {
 	clearNavigationPrefetchCache,
 	consumePrefetchedNote,
 	consumePrefetchedUser,
 	getSeededNote,
+	getSeededUserLite,
 	prefetchPath,
 	prefetchRouteChunk,
+	scheduleIdleRoutePrefetch,
 	seedNote,
+	seedUserLite,
 } from '@/utility/navigation-prefetch.js';
 import { serverAvailable, serverUnavailable } from '@/utility/offline.js';
 
 function makePage(target: ReturnType<typeof defineComponent>, loaderSpy?: ReturnType<typeof vi.fn<AsyncComponentLoader>>) {
-	let wrapper: ReturnType<typeof defineAsyncComponent>;
 	const rawLoader = loaderSpy ?? vi.fn<AsyncComponentLoader>(async () => ({ default: target }));
 	const { asyncLoader, preload } = createPageLoaders(rawLoader, () => wrapper);
-	wrapper = defineAsyncComponent({ loader: asyncLoader });
+	const wrapper: ReturnType<typeof defineAsyncComponent> = defineAsyncComponent({ loader: asyncLoader });
 	registerPageLoader(wrapper, preload);
 	return { wrapper, rawLoader };
 }
@@ -55,6 +58,8 @@ beforeEach(() => {
 
 afterEach(() => {
 	vi.useRealTimers();
+	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
 	delete document.documentElement.dataset.campDesktop;
 	serverAvailable();
 });
@@ -114,6 +119,38 @@ describe('route chunk preloading', () => {
 });
 
 describe('navigation entity seeding and prefetching', () => {
+	test('seeds only the profile identity with normalized accounts and isolated viewers', () => {
+		const identity: Misskey.entities.UserLite = {
+			id: 'u1',
+			username: 'Koha',
+			host: 'Example.COM',
+			name: 'Koha',
+			avatarUrl: '/avatar.png',
+			avatarBlurhash: null,
+			avatarDecorations: [],
+			isCat: true,
+			emojis: {},
+			onlineStatus: 'unknown',
+		};
+		const details = { ...identity, memo: 'private', description: 'profile', isFollowing: true };
+		seedUserLite(details);
+		expect(getSeededUserLite('koha', 'example.com')).toEqual(identity);
+		expect(getSeededUserLite('koha', null)).toBeNull();
+
+		account.current = { id: 'bob', token: 'cs_bob' };
+		expect(getSeededUserLite('koha', 'example.com')).toBeNull();
+		account.current = null;
+		expect(getSeededUserLite('koha', 'example.com')).toBeNull();
+
+		vi.useFakeTimers();
+		seedUserLite({ ...identity, host: null });
+		vi.advanceTimersByTime(60_001);
+		expect(getSeededUserLite('koha', null)).toBeNull();
+		seedUserLite({ ...identity, host: null });
+		clearNavigationPrefetchCache();
+		expect(getSeededUserLite('koha', null)).toBeNull();
+	});
+
 	test('seeds note, renote, and reply scoped to the active account', () => {
 		const reply = { id: 'reply-1', text: 'parent' } as Misskey.entities.Note;
 		const renote = { id: 'renote-1', text: 'quoted' } as Misskey.entities.Note;
@@ -188,5 +225,58 @@ describe('navigation entity seeding and prefetching', () => {
 		prefetchPath(router, '/notes/n2');
 		expect(page.rawLoader).not.toHaveBeenCalled();
 		expect(apiMock).not.toHaveBeenCalled();
+	});
+});
+
+describe('idle route prefetching', () => {
+	test('waits for load, the boot grace period, and idle before fetching and loading routes', async () => {
+		vi.useFakeTimers();
+		vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading');
+		const idleCallbacks: IdleRequestCallback[] = [];
+		vi.stubGlobal('requestIdleCallback', (callback: IdleRequestCallback) => idleCallbacks.push(callback));
+		const page = makePage(defineComponent({ setup: () => () => h('div') }));
+		const fallback = defineComponent({ setup: () => () => h('div') });
+		const router = new Nirax([
+			{ path: '/', component: fallback },
+			{ path: '/search', component: page.wrapper },
+			{ path: '/:(*)', component: fallback },
+		], '/', true, fallback);
+		const getPaths = vi.fn(async () => ['/search', '/search', 'https://example.com']);
+		const idle = { didTimeout: false, timeRemaining: () => 50 };
+
+		scheduleIdleRoutePrefetch(router, getPaths);
+		await vi.advanceTimersByTimeAsync(6000);
+		expect(idleCallbacks).toHaveLength(0);
+		window.dispatchEvent(new Event('load'));
+		await vi.advanceTimersByTimeAsync(2999);
+		expect(idleCallbacks).toHaveLength(0);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(getPaths).not.toHaveBeenCalled();
+		idleCallbacks.shift()!(idle);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(getPaths).toHaveBeenCalledOnce();
+		expect(page.rawLoader).not.toHaveBeenCalled();
+		idleCallbacks.shift()!(idle);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(page.rawLoader).toHaveBeenCalledOnce();
+		expect(idleCallbacks).toHaveLength(0);
+	});
+
+	test('checks Save-Data before resolving routes when boot runs after load', async () => {
+		vi.useFakeTimers();
+		vi.spyOn(document, 'readyState', 'get').mockReturnValue('complete');
+		vi.stubGlobal('requestIdleCallback', undefined);
+		const connection = { saveData: false };
+		Object.defineProperty(navigator, 'connection', { configurable: true, value: connection });
+		const router = { resolve: vi.fn() };
+		const getPaths = vi.fn(async () => ['/search']);
+
+		scheduleIdleRoutePrefetch(router, getPaths);
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(getPaths).not.toHaveBeenCalled();
+		connection.saveData = true;
+		await vi.advanceTimersByTimeAsync(250);
+		expect(getPaths).not.toHaveBeenCalled();
+		expect(router.resolve).not.toHaveBeenCalled();
 	});
 });

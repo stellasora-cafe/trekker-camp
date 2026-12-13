@@ -13,7 +13,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 			<MkResult v-else-if="fetchError != null" :type="fetchError"/>
 
-			<div v-else-if="messages.length === 0">
+			<div v-else-if="messages.length === 0 && !nextPageId">
 				<div class="_gaps" style="text-align: center;">
 					<div>{{ i18n.ts._chat.noMessagesYet }}</div>
 					<template v-if="user">
@@ -29,7 +29,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 
 			<div v-else ref="timelineEl" class="_gaps">
-				<div v-if="canFetchMore">
+				<div v-if="nextPageId">
 					<MkButton :class="$style.more" :wait="moreFetching" primary rounded @click="fetchMore">{{ i18n.ts.loadMore }}</MkButton>
 				</div>
 
@@ -61,11 +61,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 
 	<div v-else-if="tab === 'search'" class="_spacer" style="--MI_SPACER-w: 700px;">
-		<XSearch :userId="userId" :roomId="roomId"/>
+		<XSearch v-if="userId || room != null" :userId="userId" :roomId="roomId" :roomProtocolVersion="room?.protocolVersion"/>
 	</div>
 
 	<div v-else-if="tab === 'members'" class="_spacer" style="--MI_SPACER-w: 700px;">
-		<XMembers v-if="room != null" :room="room" @inviteUser="inviteUser"/>
+		<XMembers v-if="room != null" :key="membersKey" :room="room" @inviteUser="inviteUser"/>
 	</div>
 
 	<div v-else-if="tab === 'info'" class="_spacer" style="--MI_SPACER-w: 700px;">
@@ -82,7 +82,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						</button>
 					</div>
 				</Transition>
-				<XForm v-if="initialized" :user="user" :room="room" :class="$style.form"/>
+				<XForm v-if="initialized" :user="user" :room="room" :class="$style.form" @roomUpgraded="refreshRoom"/>
 			</div>
 		</div>
 	</template>
@@ -96,6 +96,7 @@ import { getScrollContainer } from '@@/js/scroll.js';
 import XMessage from './XMessage.vue';
 import XForm from './room.form.vue';
 import XSearch from './room.search.vue';
+import { ensureHeartlinkUnlocked } from './unlock-heartlink.js';
 import XMembers from './room.members.vue';
 import XInfo from './room.info.vue';
 import type { MenuItem } from '@/types/menu.js';
@@ -137,20 +138,23 @@ export type NormalizedChatMessage = Omit<Misskey.entities.ChatMessageLite, 'from
 		user: Misskey.entities.UserLite;
 	})[];
 	heartlinkAttachments?: HeartlinkAttachmentView[];
+	heartlinkDecryptState?: 'pending' | 'ready' | 'failed';
 };
 
 const initializing = ref(false);
 const initialized = ref(false);
+const membersKey = ref(0);
 const fetchError = ref<'notFound' | 'error' | null>(null);
 const moreFetching = ref(false);
 const messages = ref<NormalizedChatMessage[]>([]);
-const canFetchMore = ref(false);
+const nextPageId = ref<string>();
 const user = ref<Misskey.entities.UserDetailed | null>(null);
 const room = ref<Misskey.entities.ChatRoom | null>(null);
 const connection = ref<Misskey.IChannelConnection<Misskey.Channels['chatUser']> | Misskey.IChannelConnection<Misskey.Channels['chatRoom']> | null>(null);
 const showIndicator = ref(false);
 const timelineEl = useTemplateRef('timelineEl');
-const timeline = makeDateSeparatedTimelineComputedRef(messages);
+const visibleMessages = computed(() => messages.value.filter(item => item.heartlinkDecryptState !== 'pending'));
+const timeline = makeDateSeparatedTimelineComputedRef(visibleMessages);
 
 const SCROLL_HEAD_THRESHOLD = 200;
 
@@ -174,6 +178,8 @@ useMutationObserver(timelineEl, {
 const rawV1Messages = new Map<string, RawMessage>();
 const rawV1Controls = new Map<string, { raw: RawMessage; fromUser: Misskey.entities.UserLite }>();
 const activeConvIds = new Set<string>();
+const inFlightMessageIds = new Set<string>();
+const downloads = new AbortController();
 
 function isV1ControlOrTombstone(message: Misskey.entities.ChatMessageLite | Misskey.entities.ChatMessage): 'tombstone' | 'control' | null {
 	const raw = message as unknown as RawMessage;
@@ -190,7 +196,7 @@ async function applyV1Control(raw: RawMessage, fromUser: Misskey.entities.UserLi
 	if (heartlinkRuntime.state.status !== 'unlocked') return;
 	try {
 		const decrypted = await heartlinkRuntime.decryptChatMessage(raw);
-		if (!decrypted.verified || !decrypted.targetId) return;
+		if (recoveryDisposed || !decrypted.verified || !decrypted.targetId) return;
 		const target = messages.value.find(m => m.id === decrypted.targetId);
 		if (decrypted.kind === 'delete') {
 			onDeleted(decrypted.targetId);
@@ -205,9 +211,53 @@ async function applyV1Control(raw: RawMessage, fromUser: Misskey.entities.UserLi
 	} catch { /* Ignore undecryptable control frames. */ }
 }
 
+async function resolveDecryptedFields(raw: RawMessage): Promise<{
+	text: string | null;
+	heartlinkAttachments?: HeartlinkAttachmentView[];
+	heartlinkDecryptState: 'ready' | 'failed';
+}> {
+	try {
+		const decrypted = await heartlinkRuntime.decryptChatMessage(raw);
+		if (!decrypted.verified || recoveryDisposed) {
+			return { text: null, heartlinkDecryptState: 'failed' };
+		}
+		let heartlinkAttachments: HeartlinkAttachmentView[] | undefined;
+		if (decrypted.attachments.length > 0 && raw.convId) {
+			activeConvIds.add(raw.convId);
+			const hasThumbnail = decrypted.attachments.some(a => a.manifest[1] === 'thumbnail');
+			const primaryStreams = hasThumbnail
+				? decrypted.attachments.filter(a => a.manifest[1] === 'thumbnail')
+				: decrypted.attachments;
+			const loaded = await Promise.all(primaryStreams.map(async (stream, i) => {
+				try {
+					const blobUrl = await heartlinkRuntime.attachmentUrl(raw.convId!, stream, downloads.signal);
+					const fileName = stream.name || `${i18n.ts.file}-${i + 1}`;
+					const isImage = hasThumbnail || stream.manifest[1] === 'thumbnail' || await isImageBlobUrl(blobUrl);
+					return {
+						url: blobUrl,
+						kind: stream.manifest[1] as 'original' | 'thumbnail',
+						isImage,
+						name: fileName,
+					};
+				} catch {
+					return null;
+				}
+			}));
+			const valid = loaded.filter((x): x is HeartlinkAttachmentView => x != null);
+			if (valid.length > 0) heartlinkAttachments = valid;
+		}
+		return {
+			text: decrypted.text ?? null,
+			...(heartlinkAttachments ? { heartlinkAttachments } : {}),
+			heartlinkDecryptState: 'ready',
+		};
+	} catch {
+		return { text: null, heartlinkDecryptState: 'failed' };
+	}
+}
+
 function ingestMessages(list: (Misskey.entities.ChatMessageLite | Misskey.entities.ChatMessage)[]): NormalizedChatMessage[] {
 	const out: NormalizedChatMessage[] = [];
-	const controls: { raw: RawMessage; fromUser: Misskey.entities.UserLite }[] = [];
 	for (const item of list) {
 		const kind = isV1ControlOrTombstone(item);
 		if (kind === 'tombstone') continue;
@@ -215,13 +265,9 @@ function ingestMessages(list: (Misskey.entities.ChatMessageLite | Misskey.entiti
 			const fromUser = item.fromUser ?? (item.fromUserId === $i.id ? $i : user.value!);
 			const raw = item as unknown as RawMessage;
 			rawV1Controls.set(raw.id, { raw, fromUser });
-			controls.push({ raw, fromUser });
 			continue;
 		}
 		out.push(normalizeMessage(item));
-	}
-	for (const ctrl of controls.reverse()) {
-		void applyV1Control(ctrl.raw, ctrl.fromUser);
 	}
 	return out;
 }
@@ -244,76 +290,52 @@ async function isImageBlobUrl(url: string): Promise<boolean> {
 }
 
 async function decryptMessageIntoState(raw: RawMessage) {
-	if (heartlinkRuntime.state.status !== 'unlocked') {
-		await heartlinkRuntime.unlock($i.id).catch(() => {});
-	}
-	if (heartlinkRuntime.state.status !== 'unlocked') return;
+	if (inFlightMessageIds.has(raw.id) || recoveryDisposed) return;
+	inFlightMessageIds.add(raw.id);
 	try {
-		const decrypted = await heartlinkRuntime.decryptChatMessage(raw);
-		const idx = messages.value.findIndex(m => m.id === raw.id);
-		if (idx === -1) return;
-		if (!decrypted.verified) {
-			messages.value[idx] = {
-				...messages.value[idx],
-				text: i18n.ts._heartlink.unableToDecrypt,
-			};
-			return;
+		if (heartlinkRuntime.state.status !== 'unlocked') {
+			await heartlinkRuntime.unlock($i.id).catch(() => {});
 		}
-		let heartlinkAttachments: HeartlinkAttachmentView[] | undefined;
-		if (decrypted.attachments.length > 0 && raw.convId) {
-			activeConvIds.add(raw.convId);
-			const hasThumbnail = decrypted.attachments.some(a => a.manifest[1] === 'thumbnail');
-			const primaryStreams = hasThumbnail
-				? decrypted.attachments.filter(a => a.manifest[1] === 'thumbnail')
-				: decrypted.attachments;
-			const loaded = await Promise.all(primaryStreams.map(async (stream, i) => {
-				try {
-					const blobUrl = await heartlinkRuntime.attachmentUrl(raw.convId!, stream);
-					const fileName = stream.name || `${i18n.ts.file}-${i + 1}`;
-					const isImage = hasThumbnail || stream.manifest[1] === 'thumbnail' || await isImageBlobUrl(blobUrl);
-					return {
-						url: blobUrl,
-						kind: stream.manifest[1] as 'original' | 'thumbnail',
-						isImage,
-						name: fileName,
-					};
-				} catch {
-					return null;
-				}
-			}));
-			const valid = loaded.filter((x): x is HeartlinkAttachmentView => x != null);
-			if (valid.length > 0) heartlinkAttachments = valid;
-		}
-		const currentIdx = messages.value.findIndex(m => m.id === raw.id);
-		if (currentIdx !== -1) {
-			messages.value[currentIdx] = {
-				...messages.value[currentIdx],
-				text: decrypted.text ?? null,
-				...(heartlinkAttachments ? { heartlinkAttachments } : {}),
-			};
-		}
-	} catch {
-		const idx = messages.value.findIndex(m => m.id === raw.id);
-		if (idx !== -1 && messages.value[idx].text == null) {
-			messages.value[idx] = {
-				...messages.value[idx],
-				text: i18n.ts._heartlink.unableToDecrypt,
-			};
-		}
+		if (recoveryDisposed || !rawV1Messages.has(raw.id)) return;
+		const resolved = heartlinkRuntime.state.status === 'unlocked'
+			? await resolveDecryptedFields(raw)
+			: { text: null, heartlinkDecryptState: 'failed' as const };
+		const target = messages.value.find(m => m.id === raw.id);
+		if (!recoveryDisposed && target) Object.assign(target, resolved);
+	} finally {
+		inFlightMessageIds.delete(raw.id);
 	}
 }
 
+let controlsReady = Promise.resolve();
+
+function hydrateMessages() {
+	for (const message of messages.value) {
+		if (!message.heartlinkDecryptState || message.heartlinkDecryptState === 'ready') continue;
+		const raw = rawV1Messages.get(message.id);
+		if (raw) void decryptMessageIntoState(raw);
+	}
+	// Apply control messages in chronological order even if attachment downloads are still pending.
+	const controls = [...rawV1Controls.values()].sort((a, b) => a.raw.id.localeCompare(b.raw.id));
+	controlsReady = controlsReady.then(async () => {
+		for (const { raw, fromUser } of controls) {
+			if (recoveryDisposed) return;
+			await applyV1Control(raw, fromUser);
+		}
+	});
+}
+
+let lastStatus = heartlinkRuntime.state.status;
+
 function onHeartlinkRuntimeChange() {
-	if (heartlinkRuntime.state.status !== 'unlocked') return;
-	for (const raw of rawV1Messages.values()) {
-		void decryptMessageIntoState(raw);
-	}
-	for (const ctrl of rawV1Controls.values()) {
-		void applyV1Control(ctrl.raw, ctrl.fromUser);
-	}
+	const previous = lastStatus;
+	lastStatus = heartlinkRuntime.state.status;
+	if (lastStatus === 'unlocked' && previous !== 'unlocked') hydrateMessages();
 }
 
 function normalizeMessage(message: Misskey.entities.ChatMessageLite | Misskey.entities.ChatMessage): NormalizedChatMessage {
+	const raw = message as unknown as RawMessage;
+	const isV1 = raw.encryptionVersion === 1 && Boolean(raw.wire);
 	const normalized: NormalizedChatMessage = {
 		...message,
 		fromUser: message.fromUser ?? (message.fromUserId === $i.id ? $i : user.value!),
@@ -321,11 +343,10 @@ function normalizeMessage(message: Misskey.entities.ChatMessageLite | Misskey.en
 			...record,
 			user: record.user ?? (message.fromUserId === $i.id ? user.value! : $i),
 		})),
+		...(isV1 ? { heartlinkDecryptState: 'pending' as const } : {}),
 	};
-	const raw = message as unknown as RawMessage;
-	if (raw.encryptionVersion === 1 && raw.wire) {
+	if (isV1) {
 		rawV1Messages.set(raw.id, raw);
-		void decryptMessageIntoState(raw);
 	}
 	return normalized;
 }
@@ -335,10 +356,16 @@ function toFetchError(err: unknown): 'notFound' | 'error' {
 	return code === 'NO_SUCH_ROOM' || code === 'NO_SUCH_USER' ? 'notFound' : 'error';
 }
 
+async function refreshRoom() {
+	if (!props.roomId) return;
+	const updated = await misskeyApi('chat/rooms/show', { roomId: props.roomId }).catch(() => null);
+	if (!recoveryDisposed && updated?.protocolVersion === 1) room.value = updated;
+}
+
 async function initialize() {
 	const LIMIT = 20;
 
-	if (initializing.value) return;
+	if (initializing.value || recoveryDisposed) return;
 
 	initializing.value = true;
 	initialized.value = false;
@@ -353,7 +380,7 @@ async function initialize() {
 			return null;
 		});
 
-		if (result == null) {
+		if (result == null || recoveryDisposed) {
 			initializing.value = false;
 			return;
 		}
@@ -361,11 +388,7 @@ async function initialize() {
 		const [u, m] = result;
 
 		user.value = u;
-		messages.value = ingestMessages(m);
-
-		if (messages.value.length === LIMIT) {
-			canFetchMore.value = true;
-		}
+		messages.value = ingestPage(m, LIMIT);
 
 		connection.value = useStream().useChannel('chatUser', {
 			otherId: user.value.id,
@@ -380,6 +403,7 @@ async function initialize() {
 			misskeyApi('chat/messages/room-timeline', { roomId: props.roomId, limit: LIMIT }),
 		]);
 
+		if (recoveryDisposed) return;
 		if (rResult.status === 'rejected') {
 			fetchError.value = toFetchError(rResult.reason);
 			initializing.value = false;
@@ -391,7 +415,7 @@ async function initialize() {
 		if (r.invitationExists) {
 			const confirm = await os.confirm({
 				type: 'question',
-				title: r.name,
+				title: r.name || i18n.ts._chat.roomChat,
 				text: i18n.ts._chat.youAreNotAMemberOfThisRoomButInvited + '\n' + i18n.ts._chat.doYouAcceptInvitation,
 			});
 			if (confirm.canceled) {
@@ -399,7 +423,25 @@ async function initialize() {
 				router.push('/chat');
 				return;
 			} else {
-				await os.apiWithDialog('chat/rooms/join', { roomId: r.id });
+				try {
+					if (r.protocolVersion === 1) {
+						const unlocked = await ensureHeartlinkUnlocked($i.id);
+						if (!unlocked) {
+							initializing.value = false;
+							router.push('/chat');
+							return;
+						}
+						await heartlinkRuntime.joinEncryptedRoom(r.id);
+					} else {
+						await os.apiWithDialog('chat/rooms/join', { roomId: r.id });
+					}
+				} catch (err) {
+					const text = err instanceof Error ? err.message : i18n.ts.somethingHappened;
+					os.alert({ type: 'error', text });
+					initializing.value = false;
+					router.push('/chat');
+					return;
+				}
 				initializing.value = false;
 				initialize();
 				return;
@@ -416,18 +458,14 @@ async function initialize() {
 		const m = mResult.value as Misskey.entities.ChatMessagesRoomTimelineResponse;
 
 		room.value = r;
-		if ((r as Misskey.entities.ChatRoom & { protocolVersion?: number }).protocolVersion === 1) {
+		if (r.protocolVersion === 1) {
 			void heartlinkRuntime.unlock($i.id).then(() => heartlinkRuntime.decryptRoomInfo(r.id)).then(meta => {
 				if (room.value && room.value.id === r.id) {
 					room.value = { ...room.value, name: meta.name, description: meta.description };
 				}
 			}).catch(() => {});
 		}
-		messages.value = ingestMessages(m);
-
-		if (messages.value.length === LIMIT) {
-			canFetchMore.value = true;
-		}
+		messages.value = ingestPage(m, LIMIT);
 
 		connection.value = useStream().useChannel('chatRoom', {
 			roomId: room.value.id,
@@ -438,6 +476,7 @@ async function initialize() {
 		connection.value.on('unreact', onUnreact);
 	}
 
+	hydrateMessages();
 	window.document.addEventListener('visibilitychange', onVisibilitychange);
 
 	initialized.value = true;
@@ -454,25 +493,29 @@ onDeactivated(() => {
 	isActivated = false;
 });
 
+function ingestPage(page: Misskey.entities.ChatMessageLite[], limit: number) {
+	// A page can consist entirely of hidden control records and tombstones.
+	nextPageId.value = page.length === limit ? page.at(-1)?.id : undefined;
+	return ingestMessages(page);
+}
+
 async function fetchMore() {
-	const LIMIT = 30;
-
+	const limit = 30;
+	const untilId = nextPageId.value;
+	if (moreFetching.value || !untilId || recoveryDisposed) return;
 	moreFetching.value = true;
-
-	const newMessages = props.userId ? await misskeyApi('chat/messages/user-timeline', {
-		userId: user.value!.id,
-		limit: LIMIT,
-		untilId: messages.value[messages.value.length - 1].id,
-	}) : await misskeyApi('chat/messages/room-timeline', {
-		roomId: room.value!.id,
-		limit: LIMIT,
-		untilId: messages.value[messages.value.length - 1].id,
-	});
-
-	messages.value.push(...ingestMessages(newMessages));
-
-	canFetchMore.value = newMessages.length === LIMIT;
-	moreFetching.value = false;
+	try {
+		const page = props.userId
+			? await misskeyApi('chat/messages/user-timeline', { userId: props.userId, limit, untilId })
+			: await misskeyApi('chat/messages/room-timeline', { roomId: props.roomId!, limit, untilId });
+		if (recoveryDisposed) return;
+		messages.value.push(...ingestPage(page, limit));
+		hydrateMessages();
+	} catch (err) {
+		if (!recoveryDisposed) os.alert({ type: 'error', text: err instanceof Error ? err.message : i18n.ts.somethingHappened });
+	} finally {
+		moreFetching.value = false;
+	}
 }
 
 let recoveryTouched: Set<string> | null = null;
@@ -482,7 +525,7 @@ async function recoverMessages() {
 	if (!initialized.value || recoveryTouched) return;
 	const touched = new Set<string>();
 	recoveryTouched = touched;
-	const oldest = messages.value.map(message => message.id).sort().at(0);
+	const oldest = nextPageId.value ?? messages.value.at(-1)?.id;
 	const recovered: NormalizedChatMessage[] = [];
 	let untilId: string | undefined;
 	try {
@@ -490,6 +533,7 @@ async function recoverMessages() {
 			const page = props.userId
 				? await misskeyApi('chat/messages/user-timeline', { userId: props.userId, limit: 100, untilId })
 				: await misskeyApi('chat/messages/room-timeline', { roomId: props.roomId!, limit: 100, untilId });
+			if (recoveryDisposed) return;
 			recovered.push(...ingestMessages(page));
 			const next = page.map(message => message.id).sort().at(0);
 			if (page.length < 100 || next == null || oldest == null || next <= oldest || next === untilId) break;
@@ -507,10 +551,12 @@ async function recoverMessages() {
 			if (touched.has(message.id) || (oldest != null && message.id < oldest)) merged.set(message.id, message);
 		}
 		messages.value = [...merged.values()].sort((a, b) => a.id > b.id ? -1 : a.id < b.id ? 1 : 0);
+		hydrateMessages();
 	} catch { /* Keep the current conversation and draft during reconnect. */ } finally { recoveryTouched = null; }
 }
 
 function onMessage(message: Misskey.entities.ChatMessageLite) {
+	if (recoveryDisposed) return;
 	recoveryTouched?.add(message.id);
 	const special = isV1ControlOrTombstone(message);
 	if (special === 'tombstone') return;
@@ -518,13 +564,15 @@ function onMessage(message: Misskey.entities.ChatMessageLite) {
 		const fromUser = message.fromUser ?? (message.fromUserId === $i.id ? $i : user.value!);
 		const raw = message as unknown as RawMessage;
 		rawV1Controls.set(raw.id, { raw, fromUser });
-		void applyV1Control(raw, fromUser);
+		controlsReady = controlsReady.then(() => applyV1Control(raw, fromUser));
 		return;
 	}
 	if (messages.value.some(item => item.id === message.id)) return;
+	const normalized = normalizeMessage(message);
+	messages.value.unshift(normalized);
+	const raw = rawV1Messages.get(message.id);
+	if (raw) void decryptMessageIntoState(raw);
 	sound.playMisskeySfx('chatMessage');
-
-	messages.value.unshift(normalizeMessage(message));
 
 	// TODO: DOM的にバックグラウンドになっていないかどうかも考慮する
 	if (message.fromUserId !== $i.id && !window.document.hidden && isActivated) {
@@ -539,6 +587,8 @@ function onMessage(message: Misskey.entities.ChatMessageLite) {
 }
 
 function onDeleted(id: string) {
+	rawV1Messages.delete(id);
+	rawV1Controls.delete(id);
 	recoveryTouched?.add(id);
 	const index = messages.value.findIndex(m => m.id === id);
 	if (index !== -1) {
@@ -549,30 +599,20 @@ function onDeleted(id: string) {
 function onReact(ctx: Parameters<Misskey.Channels['chatUser']['events']['react']>[0] | Parameters<Misskey.Channels['chatRoom']['events']['react']>[0]) {
 	recoveryTouched?.add(ctx.messageId);
 	const message = messages.value.find(m => m.id === ctx.messageId);
-	if (message) {
-		if (room.value == null) { // 1on1の時はuserは省略される
-			message.reactions.push({
-				reaction: ctx.reaction,
-				user: message.fromUserId === $i.id ? user.value! : $i,
-			});
-		} else {
-			message.reactions.push({
-				reaction: ctx.reaction,
-				user: ctx.user!,
-			});
-		}
-	}
+	if (!message) return;
+	const actor = ctx.user ?? (message.fromUserId === $i.id ? user.value : $i);
+	if (!actor || message.reactions.some(r => r.reaction === ctx.reaction && r.user.id === actor.id)) return;
+	message.reactions.push({ reaction: ctx.reaction, user: actor });
 }
 
 function onUnreact(ctx: Parameters<Misskey.Channels['chatUser']['events']['unreact']>[0] | Parameters<Misskey.Channels['chatRoom']['events']['unreact']>[0]) {
 	recoveryTouched?.add(ctx.messageId);
 	const message = messages.value.find(m => m.id === ctx.messageId);
-	if (message) {
-		const index = message.reactions.findIndex(r => r.reaction === ctx.reaction && r.user.id === ctx.user!.id);
-		if (index !== -1) {
-			message.reactions.splice(index, 1);
-		}
-	}
+	if (!message) return;
+	const actor = ctx.user ?? (message.fromUserId === $i.id ? user.value : $i);
+	if (!actor) return;
+	const index = message.reactions.findIndex(r => r.reaction === ctx.reaction && r.user.id === actor.id);
+	if (index !== -1) message.reactions.splice(index, 1);
 }
 
 function onIndicatorClick() {
@@ -603,6 +643,7 @@ onActivated(() => {
 
 onBeforeUnmount(() => {
 	recoveryDisposed = true;
+	downloads.abort();
 	heartlinkRuntime.removeEventListener('change', onHeartlinkRuntimeChange);
 	useStream().off('_reconnected_', recoverMessages);
 	connection.value?.dispose();
@@ -615,10 +656,24 @@ async function inviteUser() {
 	if (room.value == null) return;
 
 	const invitee = await os.selectUser({ includeSelf: false, localOnly: true });
-	os.apiWithDialog('chat/rooms/invitations/create', {
+	if ((room.value as Misskey.entities.ChatRoom & { protocolVersion?: number }).protocolVersion === 1) {
+		const unlocked = await ensureHeartlinkUnlocked($i.id);
+		if (!unlocked) return;
+		try {
+			await heartlinkRuntime.inviteToEncryptedRoom(room.value.id, invitee.id);
+			membersKey.value++;
+			os.success();
+		} catch (err) {
+			const text = err instanceof Error ? err.message : i18n.ts.somethingHappened;
+			os.alert({ type: 'error', text });
+		}
+		return;
+	}
+	await os.apiWithDialog('chat/rooms/invitations/create', {
 		roomId: room.value.id,
 		userId: invitee.id,
 	});
+	membersKey.value++;
 }
 
 async function leaveRoom() {
@@ -630,9 +685,21 @@ async function leaveRoom() {
 	});
 	if (canceled) return;
 
-	misskeyApi('chat/rooms/leave', {
-		roomId: room.value.id,
-	});
+	if ((room.value as Misskey.entities.ChatRoom & { protocolVersion?: number }).protocolVersion === 1) {
+		const unlocked = await ensureHeartlinkUnlocked($i.id);
+		if (!unlocked) return;
+		try {
+			await heartlinkRuntime.leaveEncryptedRoom(room.value.id);
+		} catch (err) {
+			const text = err instanceof Error ? err.message : i18n.ts.somethingHappened;
+			os.alert({ type: 'error', text });
+			return;
+		}
+	} else {
+		await misskeyApi('chat/rooms/leave', {
+			roomId: room.value.id,
+		});
+	}
 	router.push('/chat');
 }
 
@@ -695,6 +762,10 @@ const headerTabs = computed(() => room.value ? [{
 	key: 'info',
 	title: i18n.ts.info,
 	icon: 'ti ti-info-circle',
+}] : props.roomId ? [{
+	key: 'chat',
+	title: i18n.ts._chat.messages,
+	icon: 'ti ti-messages',
 }] : [{
 	key: 'chat',
 	title: i18n.ts._chat.messages,

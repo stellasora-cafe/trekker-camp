@@ -190,7 +190,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<MkNoteComments :note="appearNote"/>
 			</div>
 			<div v-else-if="tab === 'renotes'" :class="$style.tab_renotes">
-				<MkPagination :paginator="renotesPaginator" :forceDisableInfiniteScroll="true">
+				<MkPagination :paginator="renotesPaginator" :pullToRefresh="false" :forceDisableInfiniteScroll="true">
 					<template #default="{ items }">
 						<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); grid-gap: 12px;">
 							<MkA v-for="item in items" :key="item.id" :to="userPage(item.user)">
@@ -207,7 +207,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<span style="margin-left: 4px;">{{ $appearNote.reactions[reaction] }}</span>
 					</button>
 				</div>
-				<MkPagination v-if="reactionTabType" :key="reactionTabType" :paginator="reactionsPaginator" :forceDisableInfiniteScroll="true">
+				<MkPagination v-if="reactionTabType" :key="reactionTabType" :paginator="reactionsPaginator" :pullToRefresh="false" :forceDisableInfiniteScroll="true">
 					<template #default="{ items }">
 						<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); grid-gap: 12px;">
 							<MkA v-for="item in items" :key="item.id" :to="userPage(item.user)">
@@ -233,7 +233,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { filterUnreferencedFiles } from '@@/js/mfm-inline-image.js';
-import { inject, provide, ref, useTemplateRef, markRaw, computed } from 'vue';
+import { inject, provide, ref, useTemplateRef, markRaw, computed, defineAsyncComponent } from 'vue';
 import * as Misskey from 'misskey-js';
 import { useNote } from '@/composables/use-note.js';
 import { prefer } from '@/preferences.js';
@@ -249,7 +249,6 @@ import type { Keymap } from '@/utility/hotkey.js';
 
 // コンポーネント外部の依存関係
 import MkNoteSub from '@/components/MkNoteSub.vue';
-import MkNoteComments from '@/components/MkNoteComments.vue';
 import { $i } from '@/i.js';
 import MkPostForm from '@/components/MkPostForm.vue';
 import MkNoteSimple from '@/components/MkNoteSimple.vue';
@@ -262,6 +261,15 @@ import MkInstanceTicker from '@/components/MkInstanceTicker.vue';
 import MkUserCardMini from '@/components/MkUserCardMini.vue';
 import MkPagination from '@/components/MkPagination.vue';
 import MkReactionIcon from '@/components/MkReactionIcon.vue';
+import MkLoading from '@/components/global/MkLoading.vue';
+import { afterNextPaint } from '@/utility/after-next-paint.js';
+
+const MkNoteComments = defineAsyncComponent({
+	loader: () => afterNextPaint().then(() => import('@/components/MkNoteComments.vue')),
+	suspensible: false,
+	loadingComponent: MkLoading,
+	delay: 0,
+});
 
 const props = withDefaults(defineProps<{
 	note: Misskey.entities.Note;

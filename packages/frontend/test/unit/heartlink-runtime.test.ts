@@ -199,6 +199,32 @@ async function vaultNetwork() {
 	return { visited, roots: { vps: packed(keys.vps), cf: packed(keys.cf), vercel: packed(keys.vercel) } };
 }
 
+test('interrupted PIN setup reopens in setup mode and retries the same registration', async () => {
+	const result = await page.evaluate(async () => {
+		const { Runtime } = window.hlTest;
+		const attempts: unknown[] = [];
+		const offline: ApiTransport = async (endpoint, data) => {
+			if (endpoint === 'heartlink/identity/register') attempts.push(data.opId);
+			throw new Error('offline');
+		};
+		const runtime = new Runtime(offline);
+		const setup = () => runtime.call('completeOnboardingWithPin', [{ password: 'fixture', pin: '004281' }]);
+		await runtime.unlock('alice');
+		await setup().catch(() => {});
+		runtime.lock();
+		await runtime.unlock('alice');
+		const { status, hasPendingOnboarding } = runtime.state;
+		await setup().catch(() => {});
+		runtime.lock();
+		return { status, hasPendingOnboarding, attempts };
+	});
+	expect(result.status).toBe('setup');
+	expect(result.hasPendingOnboarding).toBe(true);
+	expect(result.attempts).toHaveLength(2);
+	expect(result.attempts[0]).toEqual(expect.any(String));
+	expect(result.attempts[1]).toBe(result.attempts[0]);
+});
+
 test('registers and rotates a PIN through the blind proxy, then recovers a fresh device with two live nodes', async () => {
 	const { visited, roots } = await vaultNetwork();
 	const result = await page.evaluate(async roots => {

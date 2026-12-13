@@ -19,82 +19,14 @@ import type { MiLocalUser } from '@/models/User.js';
 import { UserService } from '@/core/UserService.js';
 import { ClientSessionService } from '@/core/ClientSessionService.js';
 import { AuthenticateService, AuthenticationError } from './AuthenticateService.js';
-import MainStreamConnection, { ConnectionRequest } from './stream/Connection.js';
+import MainStreamConnection, { ConnectionRequest, TEXT_FRAME_OPTIONS } from './stream/Connection.js';
+import { StreamingChannelFanout } from './stream/StreamingChannelFanout.js';
 import type * as http from 'node:http';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 
 const HEARTBEAT_INTERVAL_MS = 1000 * 30;
 const HEARTBEAT_TIMEOUT_MS = 1000 * 90;
-
-/**
- * 接続ごとのチャンネル購読を共有 hub に直接登録し、切断時に漏れなく解除する軽量エミッター。
- * 全接続への O(N) ブロードキャストを避け、購読中チャンネルのみに O(購読者数) で配送する。
- */
-class ScopedChannelEmitter extends EventEmitter {
-	private readonly subscriptions = new Map<string | symbol, Set<(...args: any[]) => void>>();
-
-	constructor(private readonly hub: EventEmitter) {
-		super();
-		this.setMaxListeners(0);
-	}
-
-	public override on(eventName: string | symbol, listener: (...args: any[]) => void): this {
-		let set = this.subscriptions.get(eventName);
-		if (!set) {
-			set = new Set();
-			this.subscriptions.set(eventName, set);
-		}
-		set.add(listener);
-		this.hub.on(eventName, listener);
-		return this;
-	}
-
-	public override addListener(eventName: string | symbol, listener: (...args: any[]) => void): this {
-		return this.on(eventName, listener);
-	}
-
-	public override once(eventName: string | symbol, listener: (...args: any[]) => void): this {
-		const wrapped = (...args: any[]) => {
-			this.off(eventName, wrapped);
-			listener(...args);
-		};
-		return this.on(eventName, wrapped);
-	}
-
-	public override off(eventName: string | symbol, listener: (...args: any[]) => void): this {
-		const set = this.subscriptions.get(eventName);
-		if (set) {
-			set.delete(listener);
-			if (set.size === 0) this.subscriptions.delete(eventName);
-		}
-		this.hub.off(eventName, listener);
-		return this;
-	}
-
-	public override removeListener(eventName: string | symbol, listener: (...args: any[]) => void): this {
-		return this.off(eventName, listener);
-	}
-
-	public override removeAllListeners(eventName?: string | symbol): this {
-		if (eventName !== undefined) {
-			const set = this.subscriptions.get(eventName);
-			if (set) {
-				for (const listener of set) {
-					this.hub.off(eventName, listener);
-				}
-				this.subscriptions.delete(eventName);
-			}
-		} else {
-			for (const [name, set] of this.subscriptions.entries()) {
-				for (const listener of set) {
-					this.hub.off(name, listener);
-				}
-			}
-			this.subscriptions.clear();
-		}
-		return this;
-	}
-}
+const SESSION_REVOKED_FRAME = JSON.stringify({ type: 'clientSessionRevoked', body: {} });
 
 @Injectable()
 export class StreamingApiServerService {
@@ -129,8 +61,8 @@ export class StreamingApiServerService {
 
 		const globalEv = new EventEmitter();
 		globalEv.setMaxListeners(0);
-		const channelHub = new EventEmitter();
-		channelHub.setMaxListeners(0);
+		const fanout = new StreamingChannelFanout();
+		const broadcastStreams = new Set<MainStreamConnection>();
 
 		server.on('upgrade', async (request, socket, head) => {
 			socket.on('error', () => {
@@ -201,7 +133,7 @@ export class StreamingApiServerService {
 							ws.on('error', () => {
 								ws.terminate();
 							});
-							ws.send(JSON.stringify({ type: 'clientSessionRevoked', body: {} }));
+							ws.send(SESSION_REVOKED_FRAME, TEXT_FRAME_OPTIONS);
 							ws.close(4001, 'Client session revoked');
 						});
 						return;
@@ -265,8 +197,14 @@ export class StreamingApiServerService {
 				}
 			}
 
-			if (parsed.channel != null) {
-				channelHub.emit(parsed.channel, parsed.message);
+			if (parsed.channel === 'broadcast') {
+				if (parsed.message && broadcastStreams.size > 0) {
+					const { type, body } = parsed.message;
+					const frame = Buffer.from(JSON.stringify({ type, body }));
+					for (const stream of broadcastStreams) stream.sendBroadcast(frame);
+				}
+			} else if (parsed.channel != null) {
+				fanout.dispatch(parsed.channel, parsed.message);
 			}
 			if (globalEv.listenerCount('message') > 0) {
 				globalEv.emit('message', parsed);
@@ -282,11 +220,12 @@ export class StreamingApiServerService {
 		}) => {
 			const { stream, user } = ctx;
 
-			const ev = new ScopedChannelEmitter(channelHub);
+			const ev = new EventEmitter();
+			const detachFromFanout = fanout.attach(ev);
 			let counted = false;
 			const revoked = () => {
 				if (connection.readyState !== WebSocket.WebSocket.OPEN) return;
-				connection.send(JSON.stringify({ type: 'clientSessionRevoked', body: {} }));
+				connection.send(SESSION_REVOKED_FRAME, TEXT_FRAME_OPTIONS);
 				connection.close(4001, 'Client session revoked');
 			};
 
@@ -310,6 +249,8 @@ export class StreamingApiServerService {
 			});
 
 			connection.once('close', () => {
+				broadcastStreams.delete(stream);
+				detachFromFanout();
 				ev.removeAllListeners();
 				stream.dispose();
 				if (user && ctx.sessionId) {
@@ -325,6 +266,7 @@ export class StreamingApiServerService {
 
 			try {
 				await stream.listen(ev, connection);
+				if (connection.readyState === WebSocket.WebSocket.OPEN) broadcastStreams.add(stream);
 				// A revocation can happen after authentication while stream.init
 				// runs. Subscribe first, then recheck to cover that setup interval.
 				if (user && ctx.sessionId && !await this.clientSessionService.isActive(user.id, ctx.sessionId)) {

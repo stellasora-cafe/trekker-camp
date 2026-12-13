@@ -10,7 +10,7 @@ import { describe, beforeAll, afterAll, test, expect, vi } from 'vitest';
 // node-fetch only supports it's own Blob yet
 // https://github.com/node-fetch/node-fetch/pull/1664
 import { Blob } from 'node-fetch';
-import { api, castAsError, initTestDb, post, role, signup, signupParameters, simpleGet, uploadFile } from '../utils.js';
+import { api, castAsError, initTestDb, post, relativeFetch, role, signup, signupParameters, simpleGet, uploadFile } from '../utils.js';
 import type * as misskey from 'misskey-js';
 import { MiDriveFile, MiUser } from '@/models/_.js';
 import type { AchievementSettings } from '@/misc/achievement-rules.js';
@@ -173,6 +173,31 @@ describe('Endpoints', () => {
 			}));
 
 			assert.strictEqual(res.status, 400);
+		});
+	});
+
+	describe('signup-pending', () => {
+		test('requires verification and never completes registration through the retired pending route', async () => {
+			const username = 'signuppendingvictim';
+			const pending = await api('signup', { username, password: 'test', emailAddress: 'signuppendingvictim@example.com' });
+			expect(pending.status).toBe(400);
+			expect(castAsError(pending.body).error.code).toBe('INVALID_CODE');
+
+			for (const body of [{}, { code: null }, { code: 'legacy' }]) {
+				const result = await relativeFetch('api/signup-pending', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json', 'X-Camp-Client': 'web-v1' },
+					body: JSON.stringify(body),
+				});
+				expect(result.status).toBe(410);
+			}
+
+			const db = await initTestDb(true);
+			try {
+				expect(await db.getRepository(MiUser).existsBy({ usernameLower: username })).toBe(false);
+			} finally {
+				await db.destroy();
+			}
 		});
 	});
 

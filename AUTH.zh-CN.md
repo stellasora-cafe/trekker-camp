@@ -45,7 +45,7 @@ X-Camp-Host-Api: 2
   },
   "minimumVersion": "0.1.0",
   "hostApi": 2,
-  "serverVersion": "2026.11.0"
+  "serverVersion": "0.2.0"
 }
 ```
 
@@ -94,7 +94,7 @@ Cap 沿用现有保护入口：注册验证码发送、短信验证码发送，�
 
 登录窗口的「忘记密码」自动带入当前用户名。账号有已验证邮箱且站点启用邮件时，优先显示邮箱验证码找回；手机验证码开启时，前端在 15 秒后显示手机找回选项，等待期间没有提示或倒计时；没有已验证邮箱时直接显示短信找回。关闭手机验证码后仅显示邮箱找回，不启动短信等待计时；没有可用邮箱时提示联系管理员。直接打开找回页面时先输入用户名。后端只返回是否优先使用邮箱，发送短信无需恢复会话或等待。重置密码保留两步验证设置，完成后需使用新密码登录。邮箱解绑、撤销验证或手机号换绑后，对应旧验证码失效。已有邮件重置链接继续可用。
 
-Secret 仅写入后台配置，读取接口只返回是否已设置；输入框留空时保留现有密钥。手机号注册在短信配置完整后可用。邮箱恢复验证码使用「邮件服务器」中的 SMTP 设置，仅发送至与用户名匹配、已验证且归属唯一的邮箱。邮箱验证码、邮箱绑定、密码重置链接和登录提醒均使用中文。旧的邮箱注册完成链接停止创建账号。
+Secret 仅写入后台配置，读取接口只返回是否已设置；输入框留空时保留现有密钥。手机号注册在短信配置完整后可用。邮箱恢复验证码使用「邮件服务器」中的 SMTP 设置，仅发送至与用户名匹配、已验证且归属唯一的邮箱。邮箱验证码、邮箱绑定、密码重置链接和登录提醒支持简体中文、繁体中文和日语，缺少译文时使用简体中文。旧的邮箱注册完成链接停止创建账号。
 
 阿里云接口：[SendSmsVerifyCode](https://help.aliyun.com/zh/pnvs/developer-reference/api-dypnsapi-2017-05-25-sendsmsverifycode)、[CheckSmsVerifyCode](https://help.aliyun.com/zh/pnvs/developer-reference/api-dypnsapi-2017-05-25-checksmsverifycode)。验证码由阿里云生成，核验必须返回 `Model.VerifyResult = PASS`。请求使用 HTTPS 与 [RPC 签名](https://help.aliyun.com/en/cmn/developer-reference/signature-mechanism)，发送不自动重试。
 

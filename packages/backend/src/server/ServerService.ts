@@ -20,6 +20,7 @@ import type { EmojisRepository, MiMeta, UserProfilesRepository, UsersRepository 
 import { DI } from '@/di-symbols.js';
 import type Logger from '@/logger.js';
 import * as Acct from '@/misc/acct.js';
+import { MemoryKVCache } from '@/misc/cache.js';
 import { genIdenticon } from '@/misc/gen-identicon.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { LoggerService } from '@/core/LoggerService.js';
@@ -36,6 +37,11 @@ import { ClientServerService } from './web/ClientServerService.js';
 import { OpenApiServerService } from './api/openapi/OpenApiServerService.js';
 import { OAuth2ProviderService } from './oauth/OAuth2ProviderService.js';
 import { registerHttpAccessLog } from './http-access-log.js';
+import { registerRealtimeAuth } from './realtime-auth.js';
+import { AuthenticateService } from './api/AuthenticateService.js';
+import { RoleService } from '@/core/RoleService.js';
+import { CacheService } from '@/core/CacheService.js';
+import type { BlockingsRepository, ClientSessionsRepository } from '@/models/_.js';
 
 const _dirname = fileURLToPath(new URL('.', import.meta.url));
 
@@ -77,6 +83,13 @@ export class ServerService implements OnApplicationShutdown {
 		private loggerService: LoggerService,
 		private oauth2ProviderService: OAuth2ProviderService,
 		private heartlinkKeyService: HeartlinkKeyService,
+		private authenticateService: AuthenticateService,
+		private roleService: RoleService,
+		private cacheService: CacheService,
+		@Inject(DI.clientSessionsRepository)
+		private clientSessionsRepository: ClientSessionsRepository,
+		@Inject(DI.blockingsRepository)
+		private blockingsRepository: BlockingsRepository,
 	) {
 		this.logger = this.loggerService.getLogger('server', 'gray');
 	}
@@ -88,6 +101,7 @@ export class ServerService implements OnApplicationShutdown {
 			logger: false,
 			keepAliveTimeout: 65_000,
 			requestTimeout: 300_000,
+			// Supported Node versions close idle sockets natively during server.close().
 			forceCloseConnections: 'idle',
 		});
 		fastify.server.headersTimeout = 66_000;
@@ -134,8 +148,13 @@ export class ServerService implements OnApplicationShutdown {
 		if (!this.meta.allowExternalApRedirect) {
 			const maybeApLookupRegex = /application\/activity\+json|application\/ld\+json.+activitystreams/i;
 			fastify.addHook('onSend', (request, reply, _, done) => {
+				if (reply.statusCode < 300 || reply.statusCode >= 400) {
+					done();
+					return;
+				}
+
 				const location = reply.getHeader('location');
-				if (reply.statusCode < 300 || reply.statusCode >= 400 || typeof location !== 'string') {
+				if (typeof location !== 'string') {
 					done();
 					return;
 				}
@@ -176,6 +195,19 @@ export class ServerService implements OnApplicationShutdown {
 		fastify.register(this.oauth2ProviderService.createServer, { prefix: '/oauth' });
 		fastify.register(this.oauth2ProviderService.createTokenServer, { prefix: '/oauth/token' });
 		fastify.register(this.healthServerService.createServer, { prefix: '/healthz' });
+		const realtimeSecret = process.env.CAMP_INTERNAL_AUTH_SECRET;
+		if (realtimeSecret) {
+			registerRealtimeAuth(fastify, realtimeSecret, {
+				auth: this.authenticateService,
+				roles: this.roleService,
+				cache: this.cacheService,
+				sessions: this.clientSessionsRepository,
+				blockings: this.blockingsRepository,
+				users: this.usersRepository,
+				meta: this.meta,
+				version: this.config.version,
+			});
+		}
 
 		fastify.get<{ Params: { path: string }; Querystring: { static?: any; badge?: any; }; }>('/emoji/:path(.*)', async (request, reply) => {
 			const path = request.params.path;
@@ -254,6 +286,8 @@ export class ServerService implements OnApplicationShutdown {
 			}
 		});
 
+		const identicons = new MemoryKVCache<Buffer>(86_400_000, 256);
+		fastify.addHook('onClose', async () => identicons.dispose());
 		fastify.get<{ Params: { x: string } }>('/identicon/:x', async (request, reply) => {
 			// Recheck the runtime mount so assets can be deployed independently.
 			reply.header('Cache-Control', 'no-cache');
@@ -264,7 +298,7 @@ export class ServerService implements OnApplicationShutdown {
 			reply.header('Content-Type', 'image/png');
 
 			if (this.meta.enableIdenticonGeneration) {
-				return genIdenticon(request.params.x);
+				return identicons.fetch(request.params.x, async () => genIdenticon(request.params.x));
 			} else {
 				return reply.redirect('/static-assets/avatar.png');
 			}

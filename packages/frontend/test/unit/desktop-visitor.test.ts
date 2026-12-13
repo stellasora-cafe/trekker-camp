@@ -31,10 +31,13 @@ vi.mock('@/utility/offline.js', async () => {
 });
 vi.mock('@/os.js', () => ({ popupMenu: mocks.menu }));
 vi.mock('@/accounts.js', () => ({ getAccountMenu: vi.fn() }));
-vi.mock('@/utility/device-kind.js', () => ({ deviceKind: 'desktop' }));
+vi.mock('@/utility/device-kind.js', async importOriginal => ({
+	...await importOriginal<typeof import('@/utility/device-kind.js')>(),
+	deviceKind: 'desktop',
+}));
 vi.mock('@/ui/_common_/common.vue', () => ({ default: { template: '<div />' } }));
-vi.mock('@/components/MkStreamingNotesTimeline.vue', () => ({ default: { template: '<div data-testid="visitor-timeline" />' } }));
-vi.mock('@/components/MkVisitorDashboard.ActiveUsersChart.vue', () => ({ default: { template: '<div />' } }));
+vi.mock('@/components/MkStreamingNotesTimeline.vue', () => ({ __esModule: true, default: { template: '<div data-testid="visitor-timeline" />' } }));
+vi.mock('@/components/MkVisitorDashboard.ActiveUsersChart.vue', () => ({ __esModule: true, default: { template: '<div />' } }));
 vi.mock('@/components/MkNumber.vue', () => ({ default: { template: '<span />' } }));
 vi.mock('@/components/MkInfo.vue', () => ({ default: { template: '<div><slot /></div>' } }));
 vi.mock('@/components/MkButton.vue', () => ({ default: { template: '<button type="button"><slot /></button>' } }));
@@ -102,9 +105,9 @@ describe('desktop visitor card', () => {
 		expect(mocks.api).not.toHaveBeenCalled();
 	});
 
-	test('ordinary website dashboard retains visitor content', () => {
+	test('ordinary website dashboard retains visitor content', async () => {
 		const view = render(MkVisitorDashboard, { global });
-		expect(view.getByTestId('visitor-timeline')).toBeTruthy();
+		expect(await view.findByTestId('visitor-timeline')).toBeTruthy();
 		expect(view.queryByRole('button', { name: i18n.ts._desktop.toolboxComingSoon })).toBeNull();
 		expect(mocks.api).toHaveBeenCalledExactlyOnceWith('stats', {});
 	});

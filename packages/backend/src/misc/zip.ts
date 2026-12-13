@@ -164,6 +164,19 @@ export class ZipArchiveError extends Error {
 	}
 }
 
+async function openArchiveFile(path: string, flags: number): Promise<fsp.FileHandle> {
+	if (fsConstants.O_NOFOLLOW != null) return fsp.open(path, flags | fsConstants.O_NOFOLLOW);
+
+	// Windows does not provide O_NOFOLLOW. Check the link itself before opening or truncating it.
+	const stat = await fsp.lstat(path).catch((err: NodeJS.ErrnoException) => {
+		if (err.code === 'ENOENT' && (flags & fsConstants.O_CREAT)) return null;
+		throw err;
+	});
+	if (stat?.isSymbolicLink()) throw new ZipArchiveError(`ELOOP: symbolic link: ${path}`);
+	if (stat && !stat.isFile()) throw new ZipArchiveError(`not a regular file: ${path}`);
+	return fsp.open(path, stat ? flags : flags | fsConstants.O_EXCL);
+}
+
 /**
  * ZIP のエントリ名として安全でないものを弾く。
  *
@@ -202,8 +215,7 @@ export class ZipArchive {
 	 * path に ZIP を作成します。既にファイルがある場合は切り詰めて上書きします。
 	 */
 	public static async create(path: string): Promise<ZipArchive> {
-		// O_NOFOLLOW: path 自体がシンボリックリンクなら ELOOP で失敗させ、そのリンク先を切り詰めてしまうのを防ぐ
-		const handle = await fsp.open(path, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | fsConstants.O_NOFOLLOW);
+		const handle = await openArchiveFile(path, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC);
 		try {
 			const writer = new ZipWriter(new FileHandleWriter(handle), {
 				// Node.js には Web Worker が無いのでインラインで処理する
@@ -228,8 +240,7 @@ export class ZipArchive {
 	public async addFile(name: string, srcPath: string): Promise<void> {
 		assertSafeEntryName(name);
 
-		// O_NOFOLLOW: srcPath がシンボリックリンクなら ELOOP で失敗させ、リンク先を ZIP に取り込むのを防ぐ
-		const handle = await fsp.open(srcPath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+		const handle = await openArchiveFile(srcPath, fsConstants.O_RDONLY);
 		try {
 			const stats = await handle.stat();
 			// FIFO を開くと読み取りが永久にブロックし得るので、通常ファイル以外は受け付けない

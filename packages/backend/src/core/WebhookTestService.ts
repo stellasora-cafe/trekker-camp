@@ -4,6 +4,7 @@
  */
 
 import { Injectable } from '@nestjs/common';
+import { limitUserEmojis } from '@/misc/extract-custom-emojis-from-mfm.js';
 import { MiAbuseUserReport, MiNote, MiUser, MiWebhook } from '@/models/_.js';
 import { bindThis } from '@/decorators.js';
 import { MiSystemWebhook, type SystemWebhookEventType } from '@/models/SystemWebhook.js';
@@ -423,7 +424,7 @@ export class WebhookTestService {
 			})),
 			isBot: user.isBot,
 			isCat: user.isCat,
-			emojis: await this.customEmojiService.populateEmojis(user.emojis, user.host),
+			emojis: await this.customEmojiService.populateEmojis(limitUserEmojis(user.emojis), user.host),
 			onlineStatus: 'active',
 			badgeRoles: [],
 			...override,

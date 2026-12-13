@@ -5,7 +5,7 @@
 
 import * as Misskey from 'misskey-js';
 import { ref } from 'vue';
-import { apiUrl } from '@@/js/config.js';
+import { apiUrl, lang } from '@@/js/config.js';
 import { $i } from '@/i.js';
 import { getWebDeviceHeaders } from '@/utility/get-user-environment.js';
 import { offline, isDesktopClient, serverAvailable, serverUnavailable, observeMaintenanceResponse } from '@/utility/offline.js';
@@ -37,6 +37,7 @@ async function requestApi(endpoint: string, data: Record<string, unknown>, metho
 			headers: {
 				...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
 				'X-Camp-Client': 'web-v1',
+				'Accept-Language': lang,
 				...(['signin-flow', 'signin', 'signup', 'i/upgrade-client-session'].includes(endpoint) ? getWebDeviceHeaders() : {}),
 			},
 			signal: requestSignal,

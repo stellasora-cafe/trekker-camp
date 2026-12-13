@@ -17,6 +17,8 @@ export const meta = {
 
 	kind: 'read:chat',
 
+	limit: { duration: 60000, max: 240 },
+
 	res: {
 		type: 'array',
 		optional: false, nullable: false,

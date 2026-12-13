@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import locales from 'i18n';
 import ms from 'ms';
 import { IsNull } from 'typeorm';
 import { Inject, Injectable } from '@nestjs/common';
@@ -11,7 +12,7 @@ import { Endpoint } from '@/server/api/endpoint-base.js';
 import { IdService } from '@/core/IdService.js';
 import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
-import { EmailService } from '@/core/EmailService.js';
+import { EmailService, resolveCampEmailLanguage } from '@/core/EmailService.js';
 import { L_CHARS, secureRndstr } from '@/misc/secure-rndstr.js';
 import { VerificationError } from '@/core/VerificationCodeService.js';
 import { verificationErrors, handleVerificationError } from '@/server/api/verification-errors.js';
@@ -58,7 +59,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private idService: IdService,
 		private emailService: EmailService,
 	) {
-		super(meta, paramDef, async (ps) => {
+		super(meta, paramDef, async (ps, _me, _token, _file, _cleanup, _ip, headers) => {
 			ps.email = ps.email.trim().toLowerCase();
 			const user = await this.usersRepository.findOneBy({
 				usernameLower: ps.username.toLowerCase(),
@@ -93,9 +94,11 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 
 			const link = `${this.config.url}/reset-password/${token}`;
 
-			await this.emailService.sendEmail(ps.email, '旅人营地重置密码',
-				`<p>点击下方链接重置密码，30 分钟内有效。</p><p><a href="${link}">重置密码</a></p><p>非本人操作请忽略。</p>`,
-				`重置密码（30 分钟内有效）：${link}\n非本人操作请忽略。`).catch(() => {
+			const language = resolveCampEmailLanguage(headers?.['accept-language'], profile.lang);
+			const mail = locales[language]._campEmail;
+			await this.emailService.sendEmail(ps.email, mail.resetTitle,
+				`<p>${mail.resetIntro}</p><p><a href="${link}">${mail.resetAction}</a></p><p>${mail.ignore}</p>`,
+				`${mail.resetLink}${link}\n${mail.ignore}`, language).catch(() => {
 					handleVerificationError(new VerificationError('VERIFICATION_UNAVAILABLE'));
 				});
 		});

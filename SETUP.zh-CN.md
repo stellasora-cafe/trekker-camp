@@ -4,7 +4,7 @@
 
 - 仓库：[stellasora-cafe/trekker-camp](https://github.com/stellasora-cafe/trekker-camp)
 - 默认分支：`master`（本站日常开发与交付目标）
-- 版本锚点（以仓库文件为准）：`.node-version` → Node **26.13.1**，`package.json#packageManager` → **pnpm@12.17.0**（当前 `2026.11.0` / nasubi）。
+- 版本锚点（以仓库文件为准）：`.node-version` → Node **26.13.1**，`package.json#packageManager` → **pnpm@12.24.0**。营地服务端版本为 **0.2.0**，上游基线为 [Misskey 2026.12.0](https://github.com/misskey-dev/misskey/releases/tag/2026.12.0)（`94c43586`）。
 
 依赖中间件：**PostgreSQL**、**Redis**、**FFmpeg**。Meilisearch 可选（搜索功能和相关测试需要时启用）。
 
@@ -18,7 +18,7 @@ cd trekker-camp
 git checkout master
 
 # 使用 .node-version 指定的 Node，并安装匹配 packageManager 的 pnpm
-npm install -g pnpm@12.17.0
+npm install -g pnpm@12.24.0
 
 # 只起 Postgres + Redis（不要用这个 compose 起 Misskey 本体）
 cp .config/docker_example.env .config/docker.env   # 按需改密码

@@ -50,6 +50,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 
 			const history = ps.room ? await this.chatService.roomHistory(me.id, ps.limit, Boolean(token)) : await this.chatService.userHistory(me.id, ps.limit, Boolean(token));
 
+			if (history.length === 0) return [];
+
 			const packedMessages = await this.chatEntityService.packMessagesDetailed(history, me);
 
 			if (ps.room) {

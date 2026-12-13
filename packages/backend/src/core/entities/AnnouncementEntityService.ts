@@ -4,6 +4,7 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
+import { In } from 'typeorm';
 import { DI } from '@/di-symbols.js';
 import type { AnnouncementsRepository, AnnouncementReadsRepository, MiAnnouncement, MiUser } from '@/models/_.js';
 import type { Packed } from '@/misc/json-schema.js';
@@ -27,6 +28,7 @@ export class AnnouncementEntityService {
 	public async pack(
 		src: MiAnnouncement['id'] | MiAnnouncement & { isRead?: boolean | null },
 		me?: { id: MiUser['id'] } | null | undefined,
+		readIds?: ReadonlySet<MiAnnouncement['id']>,
 	): Promise<Packed<'Announcement'>> {
 		const announcement = typeof src === 'object'
 			? src
@@ -35,7 +37,7 @@ export class AnnouncementEntityService {
 			}) as MiAnnouncement & { isRead?: boolean | null };
 
 		if (me && announcement.isRead === undefined) {
-			announcement.isRead = await this.announcementReadsRepository
+			announcement.isRead = readIds?.has(announcement.id) ?? await this.announcementReadsRepository
 				.countBy({
 					announcementId: announcement.id,
 					userId: me.id,
@@ -64,7 +66,16 @@ export class AnnouncementEntityService {
 		announcements: (MiAnnouncement['id'] | MiAnnouncement & { isRead?: boolean | null } | MiAnnouncement)[],
 		me?: { id: MiUser['id'] } | null | undefined,
 	) : Promise<Packed<'Announcement'>[]> {
-		return (await Promise.allSettled(announcements.map(x => this.pack(x, me))))
+		if (announcements.length === 0) return [];
+		const pendingIds = me ? announcements.flatMap(announcement =>
+			typeof announcement === 'string' ? [announcement] : 'isRead' in announcement && announcement.isRead !== undefined ? [] : [announcement.id]) : [];
+		const readIds = me && pendingIds.length > 0
+			? await this.announcementReadsRepository.find({
+				select: { announcementId: true },
+				where: { userId: me.id, announcementId: In(pendingIds) },
+			}).then(reads => new Set(reads.map(read => read.announcementId)), () => undefined)
+			: undefined;
+		return (await Promise.allSettled(announcements.map(x => this.pack(x, me, readIds))))
 			.filter(result => result.status === 'fulfilled')
 			.map(result => (result as PromiseFulfilledResult<Packed<'Announcement'>>).value);
 	}

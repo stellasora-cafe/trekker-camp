@@ -177,6 +177,21 @@ describe('Desktop business API gate', () => {
 	it('keeps CORS preflight available without desktop credentials', async () => {
 		const response = await fastify.inject({ method: 'OPTIONS', url: '/api/client/i', headers: { origin: 'https://camp.example', 'access-control-request-method': 'POST' } });
 		expect(response.statusCode).toBe(204);
+		expect(response.headers['access-control-allow-methods']).toBe('GET,HEAD,POST');
+	});
+
+	it('allows browser preflight for the Agent API delete routes', async () => {
+		const response = await fastify.inject({
+			method: 'OPTIONS', url: '/api/agent/v1/posts/example',
+			headers: {
+				origin: 'https://camp.example',
+				'access-control-request-method': 'DELETE',
+				'access-control-request-headers': 'authorization,x-camp-client',
+			},
+		});
+		expect(response.statusCode).toBe(204);
+		expect(response.headers['access-control-allow-methods']).toContain('DELETE');
+		expect(response.headers['access-control-allow-headers']).toBe('authorization,x-camp-client');
 	});
 
 	it.each([

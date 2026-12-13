@@ -454,4 +454,111 @@ export class ChatClient {
 		return api<entities.ChatRoomsUpdateResponse>('chat/rooms/update', { roomId, metadataCiphertext: meta.cipher, metadataRecord: meta.record,
 			historyVisibleToNewMembers: input.historyVisibleToNewMembers, policyRecord: pack([body, deviceId, hl.hybridSign(account.origin, 'room-policy', body, sk)]) }, signal);
 	}
+
+	async inviteToRoom(roomId: string, inviteeId: string) {
+		const { api, account, signal } = this.directory;
+		const room = await api<entities.ChatRoomsShowResponse>('chat/rooms/show', { roomId }, signal);
+		if (room.protocolVersion !== 1) {
+			return api<entities.ChatRoomsInvitationsCreateResponse>('chat/rooms/invitations/create', { roomId, userId: inviteeId }, signal);
+		}
+		let inviteeDir: Directory | null = null;
+		try {
+			inviteeDir = await this.directory.get(inviteeId);
+		} catch (error) {
+			const code = errorCode(error, 'VERIFICATION_FAILED');
+			if (code !== 'UPGRADE_REQUIRED' && code !== 'HEARTLINK_ACCESS_DENIED' && code !== 'INVALID_HEARTLINK_REQUEST') throw error;
+		}
+		if (!inviteeDir) {
+			return api<entities.ChatRoomsInvitationsCreateResponse>('chat/rooms/invitations/create', { roomId, userId: inviteeId }, signal);
+		}
+		const [root] = await account.keys();
+		const inviteId = crypto.randomUUID().replaceAll('-', '').slice(0, 20);
+		const expiry = Date.now() + 7 * 24 * 60 * 60 * 1000;
+		const record = await roomOperations(account, this.conversations).signInvitation({
+			roomId,
+			inviteId,
+			invitee: [inviteeId, inviteeDir.identity.identityGen, pair(inviteeDir.identity.ik)],
+			ownerIdentityGen: root[0],
+			policyRev: room.policyRev ?? 1,
+			expiry,
+			metaRev: null,
+			previewEnvelope: null,
+		});
+		return api<entities.ChatRoomsInvitationsCreateResponse>('chat/rooms/invitations/create', { roomId, userId: inviteeId, record }, signal);
+	}
+
+	async joinRoom(roomId: string, inviteId?: string) {
+		const { api, account, signal } = this.directory;
+		const { origin, userId } = account;
+		let resolvedInviteId = inviteId;
+		if (!resolvedInviteId) {
+			const inbox = await api<entities.ChatRoomsInvitationsInboxResponse>('chat/rooms/invitations/inbox', { limit: 100 }, signal);
+			resolvedInviteId = inbox.find(item => item.room.id === roomId)?.id;
+		}
+		hl.requireValid(resolvedInviteId, 'HEARTLINK_ACCESS_DENIED');
+		const ctx = await api<entities.HeartlinkRoomsJoinContextResponse>('heartlink/rooms/join-context', { roomId, inviteId: resolvedInviteId }, signal);
+		const [root, , deviceId, , dk] = await account.keys();
+		const acceptFields = [roomId, resolvedInviteId, userId, hl.hashStructure(unpack(ctx.signedInvite)), hl.fromBase64Url(ctx.head.commitHash), ctx.rosterRev, ctx.policyRev];
+		const record = pack([acceptFields, deviceId, hl.hybridSign(origin, 'room-accept', acceptFields, dk)]);
+		const floorByUser = new Map<string, number>();
+		for (const bundle of ctx.bundles) floorByUser.set(bundle.userId, bundle.historyFloor);
+		floorByUser.set(userId, ctx.historyVisibleToNewMembers ? 1 : ctx.head.epoch + 1);
+		const ids = [...floorByUser.keys()].sort((a, b) => hl.compareBytes(hl.encodeCbor(a), hl.encodeCbor(b)));
+		const dirs = await Promise.all(ids.map(id => this.directory.get(id)));
+		const selfDir = dirs.find(d => d.identity.userId === userId);
+		hl.requireValid(selfDir && selfDir.identity.ik === pack(root[2]) && selfDir.identity.identityGen === root[0], 'IDENTITY_CHANGED');
+		const rosterHash = hl.computeRosterHash(origin, dirs.map(({ identity: i }) => [i.userId, i.identityGen, i.userId === ctx.ownerId ? 'owner' : 'member', floorByUser.get(i.userId)!]));
+		const directoryRev = dirs.map(({ identity: i }) => [i.userId, i.directoryRev] as const);
+		const recipients: Recipient[] = [];
+		const accounts = dirs.map(d => {
+			const i = d.identity;
+			const bundle = unpack(i.inboxBundle) as readonly hl.Cbor[];
+			hl.requireValid(d.activeInboxBundle === i.inboxBundle && Number(bundle[4]) <= Date.now() && Date.now() < Number(bundle[5]), 'REKEY_REQUIRED');
+			const key = bundle[3] as Uint8Array;
+			recipients.push({ kind: 'account', id: i.userId, gen: i.inboxGen, publicKey: key });
+			return [i.userId, i.identityGen, i.inboxGen, hl.sha384(key), i.securityRev, hl.T(origin, 'device', deviceRows(d))];
+		});
+		const authorization = [unpack(ctx.signedInvite), unpack(record)];
+		const created = await this.conversations.create({
+			convId: hl.fromBase64Url(ctx.convId),
+			epoch: ctx.head.epoch + 1,
+			parent: hl.fromBase64Url(ctx.head.commitHash),
+			rosterRev: ctx.rosterRev + 1,
+			reason: 'join',
+			directoryRev,
+			rosterHash,
+			accessHash: hl.computeAccessHash(origin, rosterHash, directoryRev, accounts, [], ctx.historyVisibleToNewMembers, 1),
+			operationProofHash: hl.hashStructure(authorization),
+			recipients,
+		});
+		return api<entities.ChatRoomsJoinResponse>('chat/rooms/join', {
+			roomId,
+			inviteId: resolvedInviteId,
+			record,
+			epochCommit: {
+				commit: created.commit,
+				envelopes: created.envelopes,
+				opId: crypto.randomUUID(),
+				expectedParent: ctx.head.commitHash,
+				expectedAccessRev: ctx.accessRev,
+			},
+		}, signal);
+	}
+
+	async leaveRoom(roomId: string) {
+		const { api, account, signal } = this.directory;
+		const { origin, userId } = account;
+		const room = await api<entities.ChatRoomsShowResponse>('chat/rooms/show', { roomId }, signal);
+		if (room.protocolVersion !== 1) {
+			await api('chat/rooms/leave', { roomId }, signal);
+			return;
+		}
+		hl.requireValid(room.rosterRev != null);
+		const head = await api<EpochPage>('heartlink/epochs/get', { convId: this.convId({ roomId }), limit: 1 }, signal);
+		const opId = crypto.randomUUID();
+		const [, , deviceId, , dk] = await account.keys();
+		const body = [roomId, userId, hl.fromBase64Url(head.headHash), room.rosterRev, opId];
+		const record = pack([body, deviceId, hl.hybridSign(origin, 'room-leave', body, dk)]);
+		await api('chat/rooms/leave', { roomId, opId, record }, signal);
+	}
 }

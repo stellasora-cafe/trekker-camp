@@ -14,7 +14,7 @@
 
 1. **产品文案源语言是简体中文 `locales/zh-CN.yml`**
    - AI 和开发者可以、也应当编辑 `locales/zh-CN.yml`。
-   - 禁止手动编辑其他语言 YAML（`en-US.yml`、`zh-TW.yml` 等；`ja-JP.yml` 仅用于上游同步），避免与上游或 Crowdin 同步相互覆盖。
+   - 禁止手动编辑其他语言 YAML（`en-US.yml`、`zh-TW.yml` 等；`ja-JP.yml` 用于营地日文本地化和上游同步），避免与上游或 Crowdin 同步相互覆盖。
    - 合入上游文案时，先合并 `ja-JP.yml`（上游源语言），再将旅人营地需要的键写入 `zh-CN.yml`。
    - 前端新增国际化键时，写入 `zh-CN.yml`，并通过实例配置或默认语言设置保证运行时默认使用简体中文。
 2. **默认不开展 Federation / ActivityPub / 联邦相关工作**
@@ -65,9 +65,9 @@
    - 执行一次 `node scripts/check-spdx.mjs`，缺失时使用 `--fix` 补齐。得到 `SPDX: OK` 后无需额外人工检查。
    - `packages/misskey-js` 是 MIT 许可证子包，不应统一添加 AGPL 头；遵循该子包的 `package.json`、`LICENSE` 和已有文件头。
 
-2. **禁止手动编辑 `locales/zh-CN.yml` 和用于上游同步的 `locales/ja-JP.yml` 之外的语言 YAML**
+2. **禁止手动编辑 `locales/zh-CN.yml` 和用于日文本地化的 `locales/ja-JP.yml` 之外的语言 YAML**
    - 旅人营地的产品文案源文件是 **`zh-CN.yml`**，AI 可以编辑。
-   - `ja-JP.yml` 保留为上游 Misskey 的同步入口；本 fork 默认关闭 Crowdin 流程。
+   - `ja-JP.yml` 同时是营地日文本地化和上游 Misskey 的同步入口；本 fork 默认关闭 Crowdin 流程。
    - 禁止手动编辑 `en-US.yml`、`zh-TW.yml` 等其他语言，避免同步覆盖和无关差异。
    - 上游依据见 [locales/README.md](locales/README.md) 和 [crowdin.yml](crowdin.yml)；本仓库以“旅人营地覆盖规则”为准。
 
@@ -98,7 +98,7 @@
 
 13. 编辑或添加 `packages/backend/` 下的文件前，必须阅读 `working-on-backend` 技能。
 14. 编辑或添加 `packages/frontend/` 下的文件前，必须阅读 `working-on-frontend` 技能。
-    - 技能与参考文档统一以 `zh-CN.yml` 为产品文案源语言，`ja-JP.yml` 仅用于上游同步。
+    - 技能与参考文档统一以 `zh-CN.yml` 为产品文案源语言，`ja-JP.yml` 用于营地日文本地化和上游同步。
 15. 提交、创建 PR 或将工作交还用户前，必须阅读 `shipping-misskey-change` 技能。
 16. 创建 Issue 或 PR 前，必须阅读 `creating-issues-and-prs` 技能，包括漏洞报告规则。
 
@@ -112,7 +112,7 @@
 2. **后端 API 修改**：执行 `pnpm build-misskey-js-with-types`，将 `packages/misskey-js/src/autogen/` 的差异一并提交。
 3. **实体或迁移修改**：`pnpm --filter backend check-migrations` 通过且待执行 DDL 为 0；新迁移已同时实现 `up()` 和 `down()`。
 4. **SPDX**：`node scripts/check-spdx.mjs` 返回 `SPDX: OK`。
-5. **语言文件安全**：改动集合中只允许出现 `locales/zh-CN.yml`，以及仅用于上游同步的 `locales/ja-JP.yml`；不混入其他语言 YAML 的差异。
+5. **语言文件安全**：改动集合中只允许出现 `locales/zh-CN.yml`，以及仅用于日文本地化的 `locales/ja-JP.yml`；不混入其他语言 YAML 的差异。
 6. **[CHANGELOG](.claude/skills/shipping-misskey-change/references/tasks/changelog-update.md)**：用户未明确要求时不编辑。存在用户可感知的修改时，在交接中提供一行候选条目。
 7. **素材分发**：`pnpm assets:check` 通过，确认私有素材和本地链接没有进入 Git 索引；该项已纳入 `node scripts/check-shipping.mjs`。
 

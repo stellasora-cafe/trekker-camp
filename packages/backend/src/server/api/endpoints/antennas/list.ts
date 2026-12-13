@@ -42,10 +42,11 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private antennaEntityService: AntennaEntityService,
 	) {
 		super(meta, paramDef, async (ps, me) => {
-			const antennas = await this.antennasRepository.findBy({
-				userId: me.id,
-			});
+			const antennas = await this.antennasRepository.createQueryBuilder('antenna')
+				.where('antenna.userId = :userId', { userId: me.id })
+				.getMany();
 
+			if (antennas.length === 0) return [];
 			return await Promise.all(antennas.map(x => this.antennaEntityService.pack(x)));
 		});
 	}

@@ -5,12 +5,13 @@
 
 import { Inject, Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { In } from 'typeorm';
+import { EntityNotFoundError, In } from 'typeorm';
 import { DI } from '@/di-symbols.js';
-import type { FollowRequestsRepository, NotesRepository, MiUser, UsersRepository } from '@/models/_.js';
+import type { FollowRequestsRepository, NotesRepository, UsersRepository } from '@/models/_.js';
+import { MiUser } from '@/models/User.js';
 import { awaitAll } from '@/misc/prelude/await-all.js';
 import type { MiGroupedNotification, MiNotification } from '@/models/Notification.js';
-import type { MiNote } from '@/models/Note.js';
+import { MiNote } from '@/models/Note.js';
 import type { Packed } from '@/misc/json-schema.js';
 import { bindThis } from '@/decorators.js';
 import { FilterUnionByProperty, groupedNotificationTypes } from '@/types.js';
@@ -273,7 +274,13 @@ export class NotificationEntityService implements OnModuleInit {
 			packedUsers: Map<MiUser['id'], Packed<'UserLite'>>;
 		},
 	): Promise<Packed<'Notification'> | null> {
-		return await this.#packInternal(src, meId, options, hint);
+		try {
+			return await this.#packInternal(src, meId, options, hint);
+		} catch (err) {
+			// A note or its author can disappear between notification creation and delivery.
+			if (err instanceof EntityNotFoundError && (err.entityClass === MiNote || err.entityClass === MiUser)) return null;
+			throw err;
+		}
 	}
 
 	@bindThis

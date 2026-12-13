@@ -9,7 +9,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	@dragover.stop="onDragover"
 	@drop.stop="onDrop"
 >
-	<div v-if="storageMode === 'memory_only'" :class="$style.memoryOnlyBanner">
+	<div v-if="!isPlainRoom && storageMode === 'memory_only'" :class="$style.memoryOnlyBanner">
 		<i class="ti ti-alert-triangle"></i>
 		<span>{{ i18n.ts._heartlink.memoryOnlyWarning }}</span>
 	</div>
@@ -50,7 +50,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	></textarea>
 	<footer :class="$style.footer">
 		<div v-if="selectedFileName" :class="$style.file" @click="clearFile">
-			<i class="ti ti-lock"></i> {{ selectedFileName }}
+			<i :class="isPlainRoom ? 'ti ti-file' : 'ti ti-lock'"></i> {{ selectedFileName }}
 		</div>
 		<div :class="$style.buttons">
 			<button class="_button" :class="$style.button" :disabled="readonlyReason != null" @click="chooseFile"><i class="ti ti-photo-plus"></i></button>
@@ -68,7 +68,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { onMounted, watch, ref, shallowRef, computed, nextTick, onBeforeUnmount } from 'vue';
 import * as Misskey from 'misskey-js';
 import { formatTimeString } from '@/utility/format-time-string.js';
-import { selectFile } from '@/utility/drive.js';
+import { selectFile, uploadFile } from '@/utility/drive.js';
 import * as os from '@/os.js';
 import { i18n } from '@/i18n.js';
 import { ensureSignin } from '@/i.js';
@@ -80,6 +80,8 @@ import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 
 const $i = ensureSignin();
+
+const emit = defineEmits<{ roomUpgraded: [] }>();
 
 const props = defineProps<{
 	user?: Misskey.entities.UserDetailed | null;
@@ -103,8 +105,10 @@ const legacyDraftAvailable = ref(false);
 
 const selectedFileName = computed(() => localFile.value?.name ?? driveFile.value?.name ?? null);
 const canSend = computed(() => (text.value != null && text.value !== '') || localFile.value != null || driveFile.value != null);
+const isPlainRoom = computed(() => props.room?.protocolVersion === 0);
 
 const readonlyReason = computed(() => {
+	if (isPlainRoom.value) return serverReadonly.value;
 	if (runtimeStatus.value === 'setup') return hasCloudIdentity.value && !hasPendingOnboarding.value ? 'need_unlock' : 'need_setup';
 	if (runtimeStatus.value === 'locked') return 'need_unlock';
 	return serverReadonly.value;
@@ -149,6 +153,9 @@ async function openPinModal(mode: 'setup' | 'unlock') {
 }
 
 watch([text, driveFile], saveDraft);
+watch(isPlainRoom, (plain, previous) => {
+	if (previous && !plain && serverReadonly.value === 'room_not_upgraded') serverReadonly.value = null;
+});
 
 function onPaste(ev: ClipboardEvent) {
 	if (readonlyReason.value != null || !ev.clipboardData) return;
@@ -281,6 +288,20 @@ async function send() {
 
 	sending.value = true;
 	try {
+		if (isPlainRoom.value && props.room) {
+			let fileId = driveFile.value?.id ?? null;
+			if (localFile.value) {
+				const uploaded = await uploadFile(localFile.value).filePromise;
+				fileId = uploaded.id;
+			}
+			await misskeyApi('chat/messages/create-to-room', {
+				toRoomId: props.room.id,
+				text: text.value ? text.value : undefined,
+				fileId: fileId ?? undefined,
+			});
+			clear();
+			return;
+		}
 		await heartlinkRuntime.sendEncryptedMessage(target, {
 			text: text.value ? text.value : undefined,
 			localFile: localFile.value,
@@ -291,6 +312,7 @@ async function send() {
 		const code = (err as { code?: string; message?: string })?.code ?? (err instanceof Error ? err.message : '');
 		if (code.includes('UPGRADE_REQUIRED')) {
 			serverReadonly.value = props.user ? 'peer_not_upgraded' : 'room_not_upgraded';
+			if (isPlainRoom.value) emit('roomUpgraded');
 		} else if (code.includes('REKEY_REQUIRED')) {
 			serverReadonly.value = 'rekey_pending';
 		} else {

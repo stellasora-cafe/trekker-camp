@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<div v-if="invitations.length > 0" class="_gaps_s">
 		<MkFolder v-for="invitation in invitations" :key="invitation.id" :defaultOpen="true">
 			<template #icon><i class="ti ti-users-group"></i></template>
-			<template #label>{{ invitation.room.name }}</template>
+			<template #label>{{ invitation.room.name || i18n.ts._chat.roomChat }}</template>
 			<template #suffix><MkTime :time="invitation.createdAt"/></template>
 			<template #footer>
 				<div class="_buttons">
@@ -34,13 +34,18 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { onMounted, ref } from 'vue';
+import { ensureHeartlinkUnlocked } from './unlock-heartlink.js';
 import * as Misskey from 'misskey-js';
 import MkButton from '@/components/MkButton.vue';
 import { i18n } from '@/i18n.js';
+import { ensureSignin } from '@/i.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { useRouter } from '@/router.js';
+import * as os from '@/os.js';
 import MkFolder from '@/components/MkFolder.vue';
+import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
 
+const $i = ensureSignin();
 const router = useRouter();
 
 const fetching = ref(true);
@@ -57,9 +62,20 @@ async function fetchInvitations() {
 }
 
 async function join(invitation: Misskey.entities.ChatRoomInvitation) {
-	await misskeyApi('chat/rooms/join', {
-		roomId: invitation.room.id,
-	});
+	if (invitation.room.protocolVersion === 1) {
+		if (!await ensureHeartlinkUnlocked($i.id)) return;
+		try {
+			await heartlinkRuntime.joinEncryptedRoom(invitation.room.id, invitation.id);
+		} catch (err) {
+			const text = err instanceof Error ? err.message : i18n.ts.somethingHappened;
+			os.alert({ type: 'error', text });
+			return;
+		}
+	} else {
+		await misskeyApi('chat/rooms/join', {
+			roomId: invitation.room.id,
+		});
+	}
 
 	router.push('/chat/room/:roomId', {
 		params: {

@@ -20,7 +20,15 @@ import type { MiAd } from '@/models/Ad.js';
 
 @Injectable()
 export class MetaEntityService {
-	private adsCache = new MemorySingleCache<MiAd[]>(15_000);
+	private readonly cacheEnabled = process.env.NODE_ENV !== 'test';
+	private readonly adsCache = new MemorySingleCache<MiAd[]>(15_000);
+	private readonly liteCache = new MemorySingleCache<{
+		instance: MiMeta;
+		policies: MiMeta['policies'];
+		ads: MiAd[];
+		packed: Packed<'MetaLite'>;
+	}>(1000);
+	private detailedCache: { lite: Packed<'MetaLite'>; cache: MemorySingleCache<Packed<'MetaDetailed'>> } | undefined;
 	private cachedLightTheme: { raw: string; parsed: string | null } | null = null;
 	private cachedDarkTheme: { raw: string; parsed: string | null } | null = null;
 	constructor(
@@ -38,28 +46,39 @@ export class MetaEntityService {
 
 	@bindThis
 	public async pack(meta?: MiMeta): Promise<Packed<'MetaLite'>> {
-		let instance = meta;
+		const instance = meta ?? this.meta;
+		if (!this.cacheEnabled) return this.packLite(instance, await this.fetchAds());
+		const defaultInstance = instance === this.meta;
+		const policies = instance.policies;
+		const ads = this.adsCache.get() ?? await this.adsCache.fetch(this.fetchAds);
+		const cached = defaultInstance ? this.getCachedLite(instance, ads) : undefined;
+		if (cached) return cached;
+		const packed = this.packLite(instance, ads);
+		if (defaultInstance && policies === instance.policies) this.liteCache.set({ instance, policies, ads, packed });
+		return packed;
+	}
 
-		if (!instance) {
-			instance = this.meta;
-		}
+	private getCachedLite(instance: MiMeta, ads: MiAd[] | undefined): Packed<'MetaLite'> | undefined {
+		const cached = this.liteCache.get();
+		// The shared meta provider applies Redis updates in place, replacing policies with the new snapshot.
+		return cached?.instance === instance && cached.policies === instance.policies && cached.ads === ads ? cached.packed : undefined;
+	}
 
-		const fetchAds = () => {
-			const now = new Date();
-			return this.adsRepository.createQueryBuilder('ads')
-				.where('ads.expiresAt > :now', { now })
-				.andWhere('ads.startsAt <= :now', { now })
-				.andWhere(new Brackets(qb => {
-					// 曜日のビットフラグを確認する
-					qb.where('ads.dayOfWeek & :dayOfWeek > 0', { dayOfWeek: 1 << now.getDay() })
-						.orWhere('ads.dayOfWeek = 0');
-				}))
-				.getMany();
-		};
-		const ads = process.env.NODE_ENV === 'test'
-			? await fetchAds()
-			: await this.adsCache.fetch(fetchAds);
+	@bindThis
+	private fetchAds(): Promise<MiAd[]> {
+		const now = new Date();
+		return this.adsRepository.createQueryBuilder('ads')
+			.where('ads.expiresAt > :now', { now })
+			.andWhere('ads.startsAt <= :now', { now })
+			.andWhere(new Brackets(qb => {
+				// 曜日のビットフラグを確認する
+				qb.where('ads.dayOfWeek & :dayOfWeek > 0', { dayOfWeek: 1 << now.getDay() })
+					.orWhere('ads.dayOfWeek = 0');
+			}))
+			.getMany();
+	}
 
+	private packLite(instance: MiMeta, ads: MiAd[]): Packed<'MetaLite'> {
 		// クライアントの手間を減らすためあらかじめJSONに変換しておく（生文字列が変わらない限り再パースしない）
 		let defaultLightTheme: string | null = null;
 		let defaultDarkTheme: string | null = null;
@@ -171,14 +190,21 @@ export class MetaEntityService {
 
 	@bindThis
 	public async packDetailed(meta?: MiMeta): Promise<Packed<'MetaDetailed'>> {
-		let instance = meta;
-
-		if (!instance) {
-			instance = this.meta;
+		const instance = meta ?? this.meta;
+		if (!this.cacheEnabled || instance !== this.meta) return this.packDetails(instance, await this.pack(instance));
+		const lite = this.getCachedLite(instance, this.adsCache.get());
+		if (lite && this.detailedCache?.lite === lite) {
+			const cached = this.detailedCache.cache.get();
+			if (cached) return cached;
 		}
+		const packed = lite ?? await this.pack(instance);
+		if (this.detailedCache?.lite !== packed) {
+			this.detailedCache = { lite: packed, cache: new MemorySingleCache(1000) };
+		}
+		return this.detailedCache.cache.fetch(() => this.packDetails(instance, packed));
+	}
 
-		const packed = await this.pack(instance);
-
+	private async packDetails(instance: MiMeta, packed: Packed<'MetaLite'>): Promise<Packed<'MetaDetailed'>> {
 		const proxyAccount = await this.systemAccountService.fetch('proxy');
 
 		const packDetailed: Packed<'MetaDetailed'> = {

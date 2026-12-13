@@ -62,6 +62,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 
 			const folders = await query.limit(ps.limit).getMany();
 
+			if (folders.length === 0) return [];
 			return await Promise.all(folders.map(folder => this.driveFolderEntityService.pack(folder)));
 		});
 	}

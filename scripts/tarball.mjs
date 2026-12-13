@@ -3,13 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { createWriteStream, promises as fsp } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { glob, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pipeline } from 'node:stream/promises';
 import walk from 'ignore-walk';
-import { Pack } from 'tar/pack';
+import { create } from 'tar';
 import meta from '../package.json' with { type: "json" };
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -26,21 +24,18 @@ const ignore = [
 
 export async function buildTarball(cwd = repoRoot) {
 	const mkdirPromise = mkdir(resolve(cwd, 'built', 'tarball'), { recursive: true });
-	const pack = new Pack({
-		cwd,
-		gzip: true,
-		// Pack also visits directory children; enforce exclusions at that boundary.
-		filter: path => !/^(private-assets|packages\/frontend\/assets\/camp)(\/|$)/.test(path.replaceAll('\\', '/')),
-	});
 	const patterns = await walk({ path: cwd, ignoreFiles: ['.gitignore'] });
-
-	for await (const entry of fsp.glob(patterns, { cwd, ignore, dot: true })) {
-		pack.add(entry);
+	const entries = [];
+	for await (const entry of glob(patterns, { cwd, ignore, dot: true })) {
+		entries.push(entry);
 	}
 
-	pack.end();
-
 	await mkdirPromise;
-
-	await pipeline(pack, createWriteStream(resolve(cwd, 'built', 'tarball', `misskey-${meta.version}.tar.gz`)));
+	await create({
+		cwd,
+		gzip: true,
+		file: resolve(cwd, 'built', 'tarball', `misskey-${meta.version}.tar.gz`),
+		// tar also visits directory children; apply the same exclusions there.
+		filter: path => !/^(private-assets|packages\/frontend\/assets\/camp)(\/|$)/.test(path.replaceAll('\\', '/')),
+	}, entries);
 }

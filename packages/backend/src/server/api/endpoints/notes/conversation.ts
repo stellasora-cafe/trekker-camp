@@ -4,12 +4,10 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
-import type { MiNote } from '@/models/Note.js';
 import type { MiMeta, NotesRepository } from '@/models/_.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { DI } from '@/di-symbols.js';
-import { GetterService } from '@/server/api/GetterService.js';
 import { ApiError } from '../../error.js';
 
 export const meta = {
@@ -56,42 +54,33 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private serverSettings: MiMeta,
 
 		private noteEntityService: NoteEntityService,
-		private getterService: GetterService,
 	) {
 		super(meta, paramDef, async (ps, me) => {
 			if (me == null && this.serverSettings.ugcVisibilityForVisitor === 'none') return [];
 
-			const note = await this.getterService.getNote(ps.noteId).catch(err => {
-				if (err.id === '9725d0ce-ba28-4dde-95a7-2cbb2c15de24') throw new ApiError(meta.errors.noSuchNote);
-				throw err;
-			});
+			const [note] = await this.notesRepository.query<{ id: string; userHost: string | null; replyId: string | null }[]>(
+				'SELECT id, "userHost", "replyId" FROM note WHERE id = $1', [ps.noteId],
+			);
+			if (!note || note.userHost != null) throw new ApiError(meta.errors.noSuchNote);
+			if (note.replyId == null) return [];
 
-			const conversation: MiNote[] = [];
-			let i = 0;
-
-			const get = async (id: any) => {
-				i++;
-				const p = await this.notesRepository.findOneBy({ id });
-				if (p == null) return;
-
-				if (i > ps.offset!) {
-					conversation.push(p);
-				}
-
-				if (conversation.length === ps.limit) {
-					return;
-				}
-
-				if (p.replyId) {
-					await get(p.replyId);
-				}
-			};
-
-			if (note.replyId) {
-				await get(note.replyId);
-			}
-
-			return await this.noteEntityService.packMany(conversation, me);
+			const offset = Math.max(0, ps.offset);
+			const conversation = await this.notesRepository.createQueryBuilder('note')
+				.addCommonTableExpression(`
+					SELECT ancestor.id, ancestor."replyId", 1 AS depth, ARRAY[CAST(:rootId AS text), ancestor.id::text] AS visited
+					FROM note ancestor
+					WHERE ancestor.id = :replyId AND ancestor.id <> :rootId
+					UNION ALL
+					SELECT ancestor.id, ancestor."replyId", chain.depth + 1, chain.visited || ancestor.id::text
+					FROM note ancestor
+					INNER JOIN conversation chain ON ancestor.id = chain."replyId"
+					WHERE chain.depth < CAST(:depthLimit AS numeric) AND NOT ancestor.id::text = ANY(chain.visited)
+				`, 'conversation', { recursive: true })
+				.innerJoin('conversation', 'chain', 'chain.id = note.id')
+				.setParameters({ rootId: note.id, replyId: note.replyId, depthLimit: offset + ps.limit })
+				.orderBy('chain.depth', 'ASC')
+				.getMany();
+			return this.noteEntityService.packMany(conversation.slice(offset, offset + ps.limit), me);
 		});
 	}
 }

@@ -42,6 +42,7 @@ import { mainRouter } from '@/router.js';
 import { DI } from '@/di.js';
 import MkButton from '@/components/MkButton.vue';
 import { desktopWindowMode } from '@/utility/desktop-window.js';
+import { VISITOR_SIDEBAR_MIN_WIDTH } from '@/utility/device-kind.js';
 
 const MkVisitorDashboard = defineAsyncComponent(() => import('@/components/MkVisitorDashboard.vue'));
 const windowMode = desktopWindowMode();
@@ -75,7 +76,7 @@ provideMetadataReceiver((metadataGetter) => {
 provideReactiveMetadata(pageMetadata);
 
 const isDesktop = ref(window.innerWidth >= DESKTOP_THRESHOLD);
-const narrow = ref(window.innerWidth < 1280);
+const narrow = ref(window.innerWidth < VISITOR_SIDEBAR_MIN_WIDTH);
 
 function goHome() {
 	mainRouter.push('/');

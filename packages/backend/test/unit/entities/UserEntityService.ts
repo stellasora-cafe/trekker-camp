@@ -4,7 +4,7 @@
  */
 
 import { Test, TestingModule } from '@nestjs/testing';
-import { describe, expect, beforeAll, afterAll, test } from 'vitest';
+import { describe, expect, beforeAll, afterAll, test, vi } from 'vitest';
 import type { MiUser } from '@/models/User.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { GlobalModule } from '@/GlobalModule.js';
@@ -200,6 +200,17 @@ describe('UserEntityService', () => {
 
 		afterAll(async () => {
 			await app.close();
+		});
+
+		test('empty detailed lists skip profile lookups even when requested IDs no longer exist', async () => {
+			const findProfiles = vi.spyOn(userProfileRepository, 'findBy');
+			try {
+				expect(await service.packMany([], null, { schema: 'UserDetailed' })).toEqual([]);
+				expect(await service.packMany(['missing-pack-many-user'], null, { schema: 'UserDetailed' })).toEqual([]);
+				expect(findProfiles).not.toHaveBeenCalled();
+			} finally {
+				findProfiles.mockRestore();
+			}
 		});
 
 		test('UserLite', async() => {

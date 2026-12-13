@@ -17,12 +17,13 @@ import { HeartlinkAbuseCase, HeartlinkCaseHold, HeartlinkBlob, HeartlinkConversa
 import type { MiLocalUser } from '@/models/User.js';
 import { ChatService } from '@/core/ChatService.js';
 import { QueryService } from '@/core/QueryService.js';
+import { encryptRoomTextAtRest } from '@/core/heartlink/room-at-rest.js';
 import { HeartlinkKeyService } from '@/core/heartlink/HeartlinkKeyService.js';
 import { HeartlinkRetentionService } from '@/core/heartlink/HeartlinkRetentionService.js';
 import { HeartlinkDmService } from '@/core/heartlink/HeartlinkDmService.js';
 import { HeartlinkRoomService } from '@/core/heartlink/HeartlinkRoomService.js';
 import { HeartlinkFileService } from '@/core/heartlink/HeartlinkFileService.js';
-import { ApiCallService } from '@/server/api/ApiCallService.js';
+import { ApiCallService, resolveApiEndpoint } from '@/server/api/ApiCallService.js';
 import RoomTimeline from '@/server/api/endpoints/chat/messages/room-timeline.js';
 import Download, { meta as downloadMeta, paramDef as downloadParams } from '@/server/api/endpoints/heartlink/files/download.js';
 import type { ChatEntityService } from '@/core/entities/ChatEntityService.js';
@@ -43,6 +44,7 @@ const keys = new HeartlinkKeyService({ ...config, url: origin });
 const events = { publishMainStream: vi.fn(), publishChatRoomStream: vi.fn() } as unknown as GlobalEventService;
 const roles = { isModerator: async (u: { id: string }) => u.id === 'moderator', getUserPolicies: async () => ({ driveCapacityMb: 2, maxFileSizeMb: 2, rateLimitFactor: 0 }) } as unknown as RoleService;
 const chat = Object.assign(Object.create(ChatService.prototype), {
+	config: { ...config, url: origin }, globalEventService: events, userEntityService: { pack: async (id: string) => ({ id }) },
 	chatMessagesRepository: db.getRepository(MiChatMessage), chatRoomsRepository: db.getRepository(MiChatRoom),
 	chatRoomMembershipsRepository: db.getRepository(MiChatRoomMembership), queryService: Object.create(QueryService.prototype),
 }) as ChatService;
@@ -142,10 +144,10 @@ async function download(actor: string, params: { convId: string; blobId: string;
 	const telemetry = { startSpan: async (_name: string, run: () => Promise<unknown>) => run() };
 	const api = new ApiCallService({} as never, { enableIpLogging: false } as never, config, {} as never, authenticate as never, {} as never, roles,
 		{ logger: {} } as never, telemetry as never, {} as never);
-	const endpoint = { name: 'heartlink/files/download', meta: downloadMeta, params: downloadParams, exec: new Download(files).exec };
+	const endpoint = resolveApiEndpoint({ name: 'heartlink/files/download', meta: downloadMeta, params: downloadParams, exec: new Download(files).exec });
 	try {
 		server.post<{ Body: Record<string, unknown>; Querystring: Record<string, unknown> }>('/api/heartlink/files/download', (req, reply) => api.handleRequest(endpoint, req, reply));
-		return await server.inject({ method: 'POST', url: '/api/heartlink/files/download', payload: params });
+		return await server.inject({ method: 'POST', url: '/api/heartlink/files/download', payload: params, headers: { authorization: 'Bearer test-token' } });
 	} finally {
 		await server.close();
 		api.onApplicationShutdown();
@@ -192,6 +194,38 @@ describe('Heartlink Stage 2', () => {
 		expect(await hl.unwrapKey(origin, bob.inbox.secretKey, bob.inbox.publicKey, [hl.fromBase64Url(envs[0].kemCt), unpack(envs[0].sealedKey) as hl.Sealed],
 			['history', roomId, receiptHash, 1])).toEqual(genesis.ek);
 		expect(events.publishMainStream).toHaveBeenCalledWith('bob', 'heartlinkEpochCommitted', { convId });
+	});
+
+	it('finds older server-encrypted messages in room and global searches without leaking to non-members', async () => {
+		const roomId = ids.gen();
+		await db.manager.insert(MiChatRoom, { id: roomId, ownerId: 'owner', name: 'managed', description: '' });
+		const encrypted = encryptRoomTextAtRest(origin, roomId, 'A very old MATCH');
+		await db.manager.insert(MiChatMessage, Array.from({ length: 501 }, (_, i) => ({
+			id: 'older' + String(i).padStart(4, '0'), fromUserId: 'owner', toRoomId: roomId, text: i === 0 ? encrypted : 'other',
+		})));
+		for (const params of [{ roomId }, {}]) {
+			const result = await chat.searchMessages('owner', 'old match', 1, params);
+			expect(result.map(m => m.id)).toEqual(['older0000']);
+			expect(result[0].text).toBe(encrypted);
+			expect(await chat.searchMessages('bob', 'old match', 1, params)).toEqual([]);
+		}
+		expect(await chat.searchMessages('owner', 'hl-srv-v1:', 1, {})).toEqual([]);
+	});
+
+	it('keeps simultaneous room reactions and broadcasts only actual changes', async () => {
+		const roomId = ids.gen();
+		const id = ids.gen();
+		await db.manager.insert(MiChatRoom, { id: roomId, ownerId: 'owner', name: 'reactions', description: '' });
+		await db.manager.insert(MiChatRoomMembership, { id: ids.gen(), roomId, userId: 'bob' });
+		await db.manager.insert(MiChatMessage, { id, fromUserId: 'owner', toRoomId: roomId, text: 'message' });
+		const message = await db.manager.findOneByOrFail(MiChatMessage, { id });
+		vi.mocked(events.publishChatRoomStream).mockClear();
+		await Promise.all(['owner', 'bob', 'bob'].map(userId => chat.reactToRoomMessage({ id: userId }, message, '👍')));
+		expect((await db.manager.findOneByOrFail(MiChatMessage, { id })).reactions.sort()).toEqual(['bob/👍', 'owner/👍']);
+		await Promise.all([1, 2].map(() => chat.unreactToRoomMessage({ id: 'bob' }, message, '👍')));
+		expect((await db.manager.findOneByOrFail(MiChatMessage, { id })).reactions).toEqual(['owner/👍']);
+		expect(events.publishChatRoomStream).toHaveBeenCalledTimes(3);
+		await expect(chat.reactToRoomMessage({ id: 'carol' }, message, '👍')).rejects.toMatchObject({ code: 'HEARTLINK_ACCESS_DENIED' });
 	});
 
 	it('upgrades the complete legacy roster in place and preserves its v0 history', async () => {

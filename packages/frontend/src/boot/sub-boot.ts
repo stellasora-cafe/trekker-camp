@@ -5,10 +5,9 @@
 
 import { common } from './common.js';
 import { emojiPicker } from '@/utility/emoji-picker.js';
-import UiMinimum from '@/ui/minimum.vue';
 
-export async function subBoot() {
-	await common(async () => UiMinimum);
+export async function subBoot(stylesReady: Promise<unknown>) {
+	await common(() => import('@/ui/minimum.vue').then(x => x.default), stylesReady);
 
 	emojiPicker.init();
 }

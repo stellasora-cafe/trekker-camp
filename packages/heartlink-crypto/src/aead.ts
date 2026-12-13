@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { deriveSealParameters, sealWithSalt } from './aead-internal.js';
+import { deriveSealParameters, isWebCryptoBuffer, sealWithSalt } from './aead-internal.js';
 import { bytes, constantTimeEqual, requireValid } from './cbor.js';
 import { randomBytes, sha384 } from './domain.js';
 import { xwingDecapsulate, xwingEncapsulate } from './pqc.js';
@@ -23,16 +23,15 @@ export async function open(secret: Uint8Array, origin: string, ctx: Cbor, sealed
 		bytes(expected, 32);
 		bytes(ciphertext);
 		const { commitment, key, params } = deriveSealParameters(secret, origin, ctx, salt);
-		let rawKey: Uint8Array<ArrayBuffer> | undefined;
+		let aes: CryptoKey;
 		try {
 			requireValid(constantTimeEqual(expected, commitment));
-			rawKey = Uint8Array.from(key);
-			const aes = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt']);
-			return new Uint8Array(await crypto.subtle.decrypt(params, aes, Uint8Array.from(ciphertext)));
+			aes = await crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['decrypt']);
 		} finally {
 			key.fill(0);
-			rawKey?.fill(0);
 		}
+		const input = isWebCryptoBuffer(ciphertext) ? ciphertext : new Uint8Array(ciphertext);
+		return new Uint8Array(await crypto.subtle.decrypt(params, aes, input));
 	} catch {
 		throw new Error('Opening failed');
 	}

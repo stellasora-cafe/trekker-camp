@@ -20,8 +20,14 @@ import type { MiUser } from '@/models/User.js';
 import type { MiChannel } from '@/models/Channel.js';
 import { bindThis } from '@/decorators.js';
 import { IdService } from '@/core/IdService.js';
+import { MAX_CHANNEL_PINNED_NOTES } from '@/const.js';
 import { DriveFileEntityService } from './DriveFileEntityService.js';
 import { NoteEntityService } from './NoteEntityService.js';
+
+function getPinnedNoteIds(channel: MiChannel): string[] {
+	// 上限の導入前に保存されたチャンネルでは、ピン留めされたノートの件数が上限を超えている場合がある。
+	return [...new Set(channel.pinnedNoteIds.slice(0, MAX_CHANNEL_PINNED_NOTES))];
+}
 
 @Injectable()
 export class ChannelEntityService {
@@ -91,16 +97,15 @@ export class ChannelEntityService {
 			});
 		}
 
-		const pinnedNotes = Array.of<MiNote>();
-		if (channel.pinnedNoteIds.length > 0) {
-			pinnedNotes.push(
-				...(
-					opts?.pinnedNotes
-						// eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-						? channel.pinnedNoteIds.map(it => opts.pinnedNotes!.get(it)).filter(it => it != null)
-						: await this.notesRepository.findBy({ id: In(channel.pinnedNoteIds) })
-				),
+		const pinnedNoteIds = getPinnedNoteIds(channel);
+		let pinnedNotes: Packed<'Note'>[] | undefined;
+		if (detailed) {
+			const notesById = opts?.pinnedNotes ?? new Map(
+				(pinnedNoteIds.length > 0 ? await this.notesRepository.findBy({ id: In(pinnedNoteIds) }) : [])
+					.map(note => [note.id, note]),
 			);
+			const orderedNotes = pinnedNoteIds.map(id => notesById.get(id)).filter(note => note != null);
+			pinnedNotes = await this.noteEntityService.packMany(orderedNotes, me);
 		}
 
 		return {
@@ -112,7 +117,7 @@ export class ChannelEntityService {
 			userId: channel.userId,
 			bannerUrl: bannerFile ? this.driveFileEntityService.getPublicUrl(bannerFile) : null,
 			bannerId: channel.bannerId,
-			pinnedNoteIds: channel.pinnedNoteIds,
+			pinnedNoteIds,
 			color: channel.color,
 			isArchived: channel.isArchived,
 			usersCount: channel.usersCount,
@@ -127,9 +132,7 @@ export class ChannelEntityService {
 				hasUnreadNote: false, // 後方互換性のため
 			} : {}),
 
-			...(detailed ? {
-				pinnedNotes: (await this.noteEntityService.packMany(pinnedNotes, me)).sort((a, b) => channel.pinnedNoteIds.indexOf(a.id) - channel.pinnedNoteIds.indexOf(b.id)),
-			} : {}),
+			...(pinnedNotes !== undefined ? { pinnedNotes } : {}),
 		};
 	}
 
@@ -138,58 +141,50 @@ export class ChannelEntityService {
 		src: MiChannel['id'][] | MiChannel[],
 		me?: { id: MiUser['id'] } | null | undefined,
 		detailed?: boolean,
+		options?: { preserveOrder?: boolean },
 	): Promise<Packed<'Channel'>[]> {
 		// IDのみの要素がある場合、DBからオブジェクトを取得して補う
 		const channels = src.filter(it => typeof it === 'object') as MiChannel[];
-		channels.push(
-			...(await this.channelsRepository.find({
-				where: {
-					id: In(src.filter(it => typeof it !== 'object') as MiChannel['id'][]),
-				},
-			})),
-		);
-		channels.sort((a, b) => a.id.localeCompare(b.id));
+		const ids = src.filter(it => typeof it === 'string') as MiChannel['id'][];
+		if (ids.length > 0) {
+			const loaded = await this.channelsRepository.findBy({ id: In(ids) });
+			if (options?.preserveOrder) {
+				const byId = new Map(loaded.map(channel => [channel.id, channel]));
+				for (const id of ids) {
+					const channel = byId.get(id);
+					if (channel) channels.push(channel);
+				}
+			} else {
+				channels.push(...loaded);
+			}
+		}
+		if (channels.length === 0) return [];
+		if (!options?.preserveOrder) channels.sort((a, b) => a.id.localeCompare(b.id));
 
-		const bannerFiles = await this.driveFilesRepository
-			.findBy({
-				id: In(channels.map(it => it.bannerId).filter(it => it != null)),
-			})
-			.then(it => new Map(it.map(it => [it.id, it])));
-
-		const followings = me
-			? await this.channelFollowingsRepository
-				.findBy({
-					followerId: me.id,
-					followeeId: In(channels.map(it => it.id)),
-				})
-				.then(it => new Set(it.map(it => it.followeeId)))
-			: new Set<MiChannel['id']>();
-
-		const favorites = me
-			? await this.channelFavoritesRepository
-				.findBy({
-					userId: me.id,
-					channelId: In(channels.map(it => it.id)),
-				})
-				.then(it => new Set(it.map(it => it.channelId)))
-			: new Set<MiChannel['id']>();
-
-		const muting = me
-			? await this.channelMutingRepository
-				.findBy({
-					userId: me.id,
-					channelId: In(channels.map(it => it.id)),
-				})
-				.then(it => new Set(it.map(it => it.channelId)))
-			: new Set<MiChannel['id']>();
-
-		const pinnedNotes = await this.notesRepository
-			.find({
-				where: {
-					id: In(channels.flatMap(it => it.pinnedNoteIds)),
-				},
-			})
-			.then(it => new Map(it.map(it => [it.id, it])));
+		const channelIds = me ? channels.map(channel => channel.id) : [];
+		const bannerIds = [...new Set(channels.flatMap(channel => channel.bannerId ? [channel.bannerId] : []))];
+		const pinnedNoteIds = detailed ? [...new Set(channels.flatMap(getPinnedNoteIds))] : [];
+		const [banners, followed, favorited, muted, pinned] = await Promise.all([
+			bannerIds.length > 0 ? this.driveFilesRepository.findBy({ id: In(bannerIds) }) : [],
+			me ? this.channelFollowingsRepository.find({
+				select: { followeeId: true },
+				where: { followerId: me.id, followeeId: In(channelIds) },
+			}) : [],
+			me ? this.channelFavoritesRepository.find({
+				select: { channelId: true },
+				where: { userId: me.id, channelId: In(channelIds) },
+			}) : [],
+			me ? this.channelMutingRepository.find({
+				select: { channelId: true },
+				where: { userId: me.id, channelId: In(channelIds) },
+			}) : [],
+			pinnedNoteIds.length > 0 ? this.notesRepository.find({ where: { id: In(pinnedNoteIds) } }) : [],
+		]);
+		const bannerFiles = new Map(banners.map(file => [file.id, file]));
+		const followings = new Set(followed.map(follow => follow.followeeId));
+		const favorites = new Set(favorited.map(favorite => favorite.channelId));
+		const muting = new Set(muted.map(mute => mute.channelId));
+		const pinnedNotes = new Map(pinned.map(note => [note.id, note]));
 
 		return Promise.all(channels.map(it => this.pack(it, me, detailed, {
 			bannerFiles,

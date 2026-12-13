@@ -32,14 +32,53 @@ import { ApiLoggerService } from './ApiLoggerService.js';
 import { AuthenticateService, AuthenticationError } from './AuthenticateService.js';
 import type { Readable } from 'node:stream';
 import type { FastifyRequest, FastifyReply } from 'fastify';
+import type { MultipartFile } from '@fastify/multipart';
 import type { OnApplicationShutdown } from '@nestjs/common';
-import type { IEndpointMeta, IEndpoint } from './endpoints.js';
+import type { IEndpoint } from './endpoints.js';
+
+type ApiEndpoint = IEndpoint & { exec: any };
+type ApiRequest = FastifyRequest<{ Body: Record<string, unknown> | undefined, Querystring: Record<string, unknown> }>;
+
+export function resolveApiEndpoint(endpoint: ApiEndpoint) {
+	const { name, meta } = endpoint;
+	const isHeartlinkNoStore = name === 'users/report-abuse' || name.startsWith('heartlink/') || name.startsWith('admin/heartlink/');
+	const isFederationDisabled = name.startsWith('ap/') || name.startsWith('federation/') ||
+		name.startsWith('admin/federation/') || name.startsWith('admin/relays/') ||
+		name === 'admin/emoji/copy' || name === 'admin/emoji/list-remote' || name === 'i/move';
+	return {
+		...endpoint,
+		spanName: 'API: ' + name,
+		rateLimit: meta.limit ? { ...meta.limit, key: meta.limit.key ?? name } : undefined,
+		cacheControl: meta.cacheSec ? 'public, max-age=' + meta.cacheSec : undefined,
+		isHeartlinkNoStore,
+		isHeartlinkErrorRedact: isHeartlinkNoStore || name.startsWith('chat/messages/') || name.startsWith('chat/rooms/'),
+		isFederationDisabled,
+		isGuestPing: name === 'ping' &&
+			!meta.requireFile && !meta.secure && !meta.limit && !meta.requireCredential &&
+			!meta.requireModerator && !meta.requireAdmin && meta.requiredRolePolicy == null,
+		isFileDownload: name === 'heartlink/files/download',
+	};
+}
+
+type ResolvedApiEndpoint = ReturnType<typeof resolveApiEndpoint>;
+
+/** IPの記録済みかどうかを覚えておくユーザー数の上限 */
+const MAX_USER_IP_HISTORIES = 10_000;
+/** 1ユーザーあたりに覚えておくIP数の上限 */
+const MAX_IPS_PER_USER = 32;
 
 const accessDenied = {
 	message: 'Access denied.',
 	code: 'ACCESS_DENIED',
 	id: '56f35758-7dd5-468b-8439-5d6fb8ec9b8e',
 };
+
+const MULTIPART_LIMIT_ERROR_CODES = new Set(['FST_PARTS_LIMIT', 'FST_FIELDS_LIMIT', 'FST_FILES_LIMIT']);
+
+function getMultipartErrorStatusCode(err: unknown): 400 | 413 {
+	const code = typeof err === 'object' && err != null && 'code' in err ? err.code : null;
+	return typeof code === 'string' && MULTIPART_LIMIT_ERROR_CODES.has(code) ? 413 : 400;
+}
 
 /**
  * multipartのpartを一時ファイルへ書き出す。
@@ -162,12 +201,12 @@ export class ApiCallService implements OnApplicationShutdown {
 		}
 	}
 
-	#onExecError(ep: IEndpoint, data: any, err: Error, userId?: MiUser['id']): void {
+	#onExecError(ep: ResolvedApiEndpoint, data: any, err: Error, userId?: MiUser['id']): never {
 		if (err instanceof ApiError || err instanceof AuthenticationError) {
 			throw err;
 		} else {
 			const errId = randomUUID();
-			if (ep.name === 'users/report-abuse' || ep.name.startsWith('admin/heartlink/') || ep.name.startsWith('heartlink/') || ep.name.startsWith('chat/messages/') || ep.name.startsWith('chat/rooms/')) {
+			if (ep.isHeartlinkErrorRedact) {
 				this.logger.write({ level: 'error', eventName: 'api.endpoint.failed', message: 'Heartlink request failed.',
 					attributes: { 'api.endpoint': ep.name, 'error.id': errId, 'error.type': err.name } });
 				throw new ApiError(null, { e: { id: errId } });
@@ -208,32 +247,55 @@ export class ApiCallService implements OnApplicationShutdown {
 		}
 	}
 
-	@bindThis
 	public handleRequest(
-		endpoint: IEndpoint & { exec: any },
-		request: FastifyRequest<{ Body: Record<string, unknown> | undefined, Querystring: Record<string, unknown> }>,
+		ep: ResolvedApiEndpoint,
+		request: ApiRequest,
 		reply: FastifyReply,
 		body = request.method === 'GET' ? request.query : request.body,
 		agentRequest = false,
-	): Promise<void> {
-		if (endpoint.name.startsWith('heartlink/') || endpoint.name.startsWith('admin/heartlink/') || endpoint.name === 'users/report-abuse') reply.header('Cache-Control', 'no-store');
+	): void | Promise<void> {
+		if (ep.isHeartlinkNoStore) reply.header('Cache-Control', 'no-store');
 		// https://datatracker.ietf.org/doc/html/rfc6750.html#section-2.1 (case sensitive)
 		const token = request.headers.authorization?.startsWith('Bearer ')
 			? request.headers.authorization.slice(7)
 			: body?.['i'];
 		if (token != null && typeof token !== 'string') {
-			reply.code(400);
-			return Promise.resolve();
+			reply.code(400).send();
+			return;
 		}
 
-		return this.telemetryService.startSpan('API: ' + endpoint.name, () => (agentRequest
+		const clientApi = request.url.startsWith('/api/client/');
+		if (token == null && !agentRequest && !clientApi) {
+			if ('x-camp-session-id' in request.headers) delete request.headers['x-camp-session-id'];
+			if (ep.isGuestPing && request.method === 'POST' && !this.telemetryService.tracingEnabled) {
+				return this.#handleGuestPing(ep, reply, body);
+			}
+			return this.#handleGuestRequest(ep, request, reply, body);
+		}
+		return this.#handleAuthenticatedRequest(ep, request, reply, body, token, agentRequest, clientApi);
+	}
+
+	#handleGuestRequest(ep: ResolvedApiEndpoint, request: ApiRequest, reply: FastifyReply, body: unknown): Promise<void> {
+		return this.telemetryService.startSpan(ep.spanName, async () => {
+			try {
+				const res = await this.call(ep, null, null, body, null, request);
+				this.#sendResult(ep, request, reply, res, true);
+			} catch (err) {
+				this.#sendGuestError(reply, err);
+			}
+		});
+	}
+
+	#handleAuthenticatedRequest(ep: ResolvedApiEndpoint, request: ApiRequest, reply: FastifyReply, body: unknown,
+		token: string | null | undefined, agentRequest: boolean, clientApi: boolean): Promise<void> {
+		return this.telemetryService.startSpan(ep.spanName, () => (agentRequest
 			? this.authenticateService.authenticateAgent(token)
-			: this.authenticateService.authenticate(token, request.headers['x-camp-client'] as string | undefined, request.url.startsWith('/api/client/'))
+			: this.authenticateService.authenticate(token, request.headers['x-camp-client'] as string | undefined, clientApi)
 		).then(async ([user, app, sessionId]) => {
 			if (agentRequest && user) {
 				const time = Date.now();
 				reply.raw.once('finish', () => {
-					void recordAgentUsage(this.redis, user.id, endpoint.name, reply.statusCode, time)
+					void recordAgentUsage(this.redis, user.id, ep.name, reply.statusCode, time)
 						.catch(err => this.logger.warn('Failed to record Agent usage: ' + err.message));
 				});
 				const limit = await this.rateLimiterService.limit({ key: 'agent-v1', max: 60, duration: 60000 }, user.id, 1, true);
@@ -245,20 +307,11 @@ export class ApiCallService implements OnApplicationShutdown {
 					return;
 				}
 			}
-			delete request.headers['x-camp-session-id'];
+			if ('x-camp-session-id' in request.headers) delete request.headers['x-camp-session-id'];
 			if (sessionId) request.headers['x-camp-session-id'] = sessionId;
-			const call = this.call(endpoint, user, app, body, null, request, agentRequest).then((res) => {
-				if (endpoint.name === 'heartlink/files/download') {
-					reply.type('application/octet-stream').send(Buffer.from(res, 'base64url'));
-					return;
-				}
-				if (request.method === 'GET' && endpoint.meta.cacheSec && !token && !user) {
-					reply.header('Cache-Control', `public, max-age=${endpoint.meta.cacheSec}`);
-				}
-				this.send(reply, res);
-			}).catch((err: ApiError) => {
-				this.#sendApiError(reply, err);
-			});
+			const call = this.call(ep, user, app, body, null, request, agentRequest)
+				.then(res => this.#sendResult(ep, request, reply, res, !token && !user))
+				.catch((err: ApiError) => this.#sendApiError(reply, err));
 
 			if (user) {
 				this.logIp(request, user);
@@ -270,20 +323,57 @@ export class ApiCallService implements OnApplicationShutdown {
 		}));
 	}
 
+	#sendResult(ep: ResolvedApiEndpoint, request: ApiRequest, reply: FastifyReply, res: any, isGuest: boolean): void {
+		if (ep.isFileDownload) {
+			reply.type('application/octet-stream').send(Buffer.from(res, 'base64url'));
+			return;
+		}
+		if (request.method === 'GET' && ep.cacheControl && isGuest) reply.header('Cache-Control', ep.cacheControl);
+		this.send(reply, res);
+	}
+
+	#handleGuestPing(ep: ResolvedApiEndpoint, reply: FastifyReply, body: unknown): void | Promise<void> {
+		try {
+			const result = ep.exec(body, null, null);
+			if (result instanceof Promise) {
+				return result.then(res => this.send(reply, res), (err: Error) => this.#onExecError(ep, body, err))
+					.catch(err => this.#sendGuestError(reply, err));
+			}
+			this.send(reply, result);
+		} catch (err) {
+			this.#sendGuestError(reply, err);
+		}
+	}
+
+	#sendGuestError(reply: FastifyReply, err: unknown): void {
+		try {
+			this.#sendApiError(reply, err as ApiError);
+		} catch (sendError) {
+			this.#sendAuthenticationError(reply, sendError);
+		}
+	}
+
 	@bindThis
 	public async handleMultipartRequest(
-		endpoint: IEndpoint & { exec: any },
+		ep: ResolvedApiEndpoint,
 		request: FastifyRequest<{ Body: Record<string, unknown>, Querystring: Record<string, unknown> }>,
 		reply: FastifyReply,
 	): Promise<void> {
-		const multipartData = await request.file().catch(() => {
-			/* Fastify throws if the remote didn't send multipart data. Return 400 below. */
-		});
-		if (multipartData == null) {
+		const files = request.files();
+		let first: IteratorResult<MultipartFile>;
+		try {
+			first = await files.next();
+		} catch (err) {
+			reply.code(getMultipartErrorStatusCode(err));
+			reply.send();
+			return;
+		}
+		if (first.done) {
 			reply.code(400);
 			reply.send();
 			return;
 		}
+		const multipartData = first.value;
 		const [path, cleanup] = await createTemp();
 
 		try {
@@ -306,6 +396,31 @@ export class ApiCallService implements OnApplicationShutdown {
 				return;
 			}
 
+			// ファイルの後に送られたフィールドも受信してから検査する
+			try {
+				const rest = await files.next();
+				if (!rest.done) {
+					rest.value.file.resume();
+					reply.code(413);
+					reply.send();
+					return;
+				}
+			} catch (err) {
+				reply.code(getMultipartErrorStatusCode(err));
+				reply.send();
+				return;
+			}
+
+			// フィールド名・値がサイズ制限を超えて切り詰められていた場合
+			const truncatedField = Object.values(multipartData.fields)
+				.flatMap(v => v == null ? [] : Array.isArray(v) ? v : [v])
+				.some(v => v.type === 'field' && (v.fieldnameTruncated || v.valueTruncated));
+			if (truncatedField) {
+				reply.code(413);
+				reply.send();
+				return;
+			}
+
 			const fields = {} as Record<string, unknown>;
 			for (const [k, v] of Object.entries(multipartData.fields)) {
 				fields[k] = typeof v === 'object' && 'value' in v ? v.value : undefined;
@@ -316,14 +431,14 @@ export class ApiCallService implements OnApplicationShutdown {
 				? request.headers.authorization.slice(7)
 				: fields['i'];
 			if (token != null && typeof token !== 'string') {
-				reply.code(400);
+				reply.code(400).send();
 				return;
 			}
 
-			return await this.telemetryService.startSpan('API: ' + endpoint.name, () => this.authenticateService.authenticate(token, request.headers['x-camp-client'] as string | undefined, request.url.startsWith('/api/client/')).then(([user, app, sessionId]) => {
-				delete request.headers['x-camp-session-id'];
+			return await this.telemetryService.startSpan(ep.spanName, () => this.authenticateService.authenticate(token, request.headers['x-camp-client'] as string | undefined, request.url.startsWith('/api/client/')).then(([user, app, sessionId]) => {
+				if ('x-camp-session-id' in request.headers) delete request.headers['x-camp-session-id'];
 				if (sessionId) request.headers['x-camp-session-id'] = sessionId;
-				const call = this.call(endpoint, user, app, fields, {
+				const call = this.call(ep, user, app, fields, {
 					name: multipartData.filename,
 					path: path,
 				}, request).then((res) => {
@@ -345,7 +460,6 @@ export class ApiCallService implements OnApplicationShutdown {
 		}
 	}
 
-	@bindThis
 	private send(reply: FastifyReply, x?: any, y?: ApiError) {
 		if (x == null) {
 			reply.code(204);
@@ -371,36 +485,37 @@ export class ApiCallService implements OnApplicationShutdown {
 	private logIp(request: FastifyRequest, user: MiLocalUser) {
 		if (!this.meta.enableIpLogging) return;
 		const ip = request.ip;
-		const ips = this.userIpHistories.get(user.id);
-		if (ips == null || !ips.has(ip)) {
-			if (ips == null) {
-				if (this.userIpHistories.size >= 10_000) {
-					const oldestUserId = this.userIpHistories.keys().next().value;
-					if (oldestUserId != null) this.userIpHistories.delete(oldestUserId);
-				}
-				this.userIpHistories.set(user.id, new Set([ip]));
-			} else {
-				if (ips.size >= 32) {
-					const oldestIp = ips.values().next().value;
-					if (oldestIp != null) ips.delete(oldestIp);
-				}
-				ips.add(ip);
-			}
+		let ips = this.userIpHistories.get(user.id);
+		if (ips?.has(ip)) return;
 
-			try {
-				this.userIpsRepository.createQueryBuilder().insert().values({
-					createdAt: new Date(),
-					userId: user.id,
-					ip: ip,
-				}).orIgnore(true).execute();
-			} catch {
+		// 1時間ごとに全てクリアするが、その間もアクティブなユーザー数やIP数に比例して増え続けないよう上限を設ける。
+		// (userId, ip) のユニーク制約とorIgnoreにより記録内容は重複しない
+		if (ips == null) {
+			if (this.userIpHistories.size >= MAX_USER_IP_HISTORIES) {
+				const oldest = this.userIpHistories.keys().next();
+				if (!oldest.done) this.userIpHistories.delete(oldest.value);
 			}
+			ips = new Set();
+			this.userIpHistories.set(user.id, ips);
+		} else if (ips.size >= MAX_IPS_PER_USER) {
+			const oldest = ips.values().next();
+			if (!oldest.done) ips.delete(oldest.value);
+		}
+		ips.add(ip);
+
+		try {
+			this.userIpsRepository.createQueryBuilder().insert().values({
+				createdAt: new Date(),
+				userId: user.id,
+				ip: ip,
+			}).orIgnore(true).execute();
+		} catch {
 		}
 	}
 
 	@bindThis
 	private async call(
-		ep: IEndpoint & { exec: any },
+		ep: ResolvedApiEndpoint,
 		user: MiLocalUser | null | undefined,
 		token: MiAccessToken | null | undefined,
 		data: any,
@@ -408,14 +523,11 @@ export class ApiCallService implements OnApplicationShutdown {
 			name: string;
 			path: string;
 		} | null,
-		request: FastifyRequest<{ Body: Record<string, unknown> | undefined, Querystring: Record<string, unknown> }>,
+		request: ApiRequest,
 		agentRequest = false,
 	) {
 		const isSecure = user != null && token == null;
-		if (ep.name.startsWith('ap/') || ep.name.startsWith('federation/') ||
-			ep.name.startsWith('admin/federation/') || ep.name.startsWith('admin/relays/') ||
-			ep.name === 'admin/emoji/copy' || ep.name === 'admin/emoji/list-remote' ||
-			ep.name === 'i/move' || (ep.name === 'i/update' && data.alsoKnownAs !== undefined)) {
+		if (ep.isFederationDisabled || (ep.name === 'i/update' && data.alsoKnownAs !== undefined)) {
 			throw new ApiError(federationDisabled);
 		}
 
@@ -431,7 +543,7 @@ export class ApiCallService implements OnApplicationShutdown {
 			throw new ApiError(accessDenied);
 		}
 
-		if (ep.meta.limit) {
+		if (ep.rateLimit) {
 			let limitActor: string | null = null;
 			if (user) {
 				limitActor = user.id;
@@ -443,18 +555,9 @@ export class ApiCallService implements OnApplicationShutdown {
 				limitActor = getIpHash(request.ip);
 			}
 
-			const limit = Object.assign({}, ep.meta.limit);
-
-			if (limit.key == null) {
-				(limit as any).key = ep.name;
-			}
-
-			// TODO: 毎リクエスト計算するのもあれだしキャッシュしたい
 			const factor = user ? (await this.roleService.getUserPolicies(user.id)).rateLimitFactor : 1;
-
 			if (limitActor != null && factor > 0) {
-				// Rate limit
-				const rateLimit = await this.rateLimiterService.limit(limit as IEndpointMeta['limit'] & { key: NonNullable<string> }, limitActor, factor);
+				const rateLimit = await this.rateLimiterService.limit(ep.rateLimit, limitActor, factor);
 				if (rateLimit != null) {
 					throw new ApiError({
 						message: 'Rate limit exceeded. Please try again later.',
@@ -575,8 +678,12 @@ export class ApiCallService implements OnApplicationShutdown {
 
 		// The API span starts in handleRequest/handleMultipartRequest so it also covers
 		// authentication, rate limiting, and parameter validation.
-		return await ep.exec(data, user, token, file, request.ip, request.headers)
-			.catch((err: Error) => this.#onExecError(ep, data, err, user?.id));
+		const result = ep.exec(data, user, token, file, request.ip, request.headers);
+		try {
+			return await result;
+		} catch (err) {
+			this.#onExecError(ep, data, err as Error, user?.id);
+		}
 	}
 
 	private async uploadAgentImage(request: FastifyRequest, save: (file: { name: string; path: string }) => Promise<unknown>) {

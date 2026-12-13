@@ -27,15 +27,20 @@ type File = {
 };
 
 // TODO: paramsの型をT['params']のスキーマ定義から推論する
+type EndpointResponse<T extends IEndpointMeta> = T['res'] extends undefined ? Response : SchemaType<NonNullable<T['res']>>;
+
 type Executor<T extends IEndpointMeta, Ps extends Schema> =
 	(params: SchemaType<Ps>, user: T['requireCredential'] extends true ? MiLocalUser : MiLocalUser | null, token: MiAccessToken | null, file?: File, cleanup?: () => any, ip?: string | null, headers?: Record<string, string> | null) =>
-		Promise<T['res'] extends undefined ? Response : SchemaType<NonNullable<T['res']>>>;
+		EndpointResponse<T> | Promise<EndpointResponse<T>>;
 
 export abstract class Endpoint<T extends IEndpointMeta, Ps extends Schema> {
-	public exec: (params: any, user: T['requireCredential'] extends true ? MiLocalUser : MiLocalUser | null, token: MiAccessToken | null, file?: File, ip?: string | null, headers?: Record<string, string> | null) => Promise<any>;
+	public exec: (params: any, user: T['requireCredential'] extends true ? MiLocalUser : MiLocalUser | null, token: MiAccessToken | null, file?: File, ip?: string | null, headers?: Record<string, string> | null) => EndpointResponse<T> | Promise<EndpointResponse<T>>;
 
 	constructor(meta: T, paramDef: Ps, cb: Executor<T, Ps>) {
 		const validate = ajv.compile(paramDef);
+		const acceptsAnyObject = paramDef.type === 'object' &&
+			paramDef.required?.length === 0 && paramDef.properties != null && Object.keys(paramDef.properties).length === 0 &&
+			Object.keys(paramDef).length === 3;
 
 		this.exec = (params: any, user: T['requireCredential'] extends true ? MiLocalUser : MiLocalUser | null, token: MiAccessToken | null, file?: File, ip?: string | null, headers?: Record<string, string> | null) => {
 			let cleanup: undefined | (() => void) = undefined;
@@ -52,7 +57,7 @@ export abstract class Endpoint<T extends IEndpointMeta, Ps extends Schema> {
 				}));
 			}
 
-			const valid = validate(params);
+			const valid = (acceptsAnyObject && params != null && typeof params === 'object' && !Array.isArray(params)) || validate(params);
 			if (!valid) {
 				if (file) cleanup!();
 
