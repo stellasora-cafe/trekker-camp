@@ -29,10 +29,12 @@ import { prefer } from '@/preferences.js';
 import { updateCurrentAccount } from '@/accounts.js';
 import { unisonReload } from '@/utility/unison-reload.js';
 import { isBirthday } from '@/utility/is-birthday.js';
-import { navbarItemDef } from '@/navbar.js';
 import { scheduleIdleRoutePrefetch } from '@/utility/navigation-prefetch.js';
+import { preloadResolvedRoute } from '@/utility/route-preload.js';
+import { desktopWindowMode } from '@/utility/desktop-window.js';
+import { VISITOR_SIDEBAR_MIN_WIDTH } from '@/utility/device-kind.js';
 
-export async function mainBoot() {
+export async function mainBoot(stylesReady: Promise<unknown>) {
 	await common(async () => {
 		let uiStyle = ui;
 		const searchParams = new URLSearchParams(window.location.search);
@@ -45,24 +47,37 @@ export async function mainBoot() {
 		if (searchParams.has('ui')) uiStyle = searchParams.get('ui');
 		if (window.document.documentElement.dataset.campDesktopWindow === 'tool') uiStyle = 'visitor';
 
-		let rootComponent: Component;
+		const windowMode = desktopWindowMode();
+		let rootComponent: Promise<Component>;
 		switch (uiStyle) {
 			case 'zen':
-				rootComponent = await import('@/ui/zen.vue').then(x => x.default);
+				rootComponent = import('@/ui/zen.vue').then(x => x.default);
 				break;
 			case 'deck':
-				rootComponent = await import('@/ui/deck.vue').then(x => x.default);
+				rootComponent = import('@/ui/deck.vue').then(x => x.default);
 				break;
 			case 'visitor':
-				rootComponent = await import('@/ui/visitor.vue').then(x => x.default);
+				if (windowMode === 'browser' && mainRouter.currentRoute.value.name !== 'index' && window.innerWidth >= VISITOR_SIDEBAR_MIN_WIDTH) {
+					const icon = window.document.createElement('link');
+					icon.rel = 'preload';
+					icon.as = 'image';
+					icon.href = instance.iconUrl || '/favicon.ico';
+					window.document.head.appendChild(icon);
+					void import('@/components/MkVisitorDashboard.vue').catch(() => {});
+				}
+				rootComponent = import('@/ui/visitor.vue').then(x => x.default);
 				break;
 			default:
-				rootComponent = await import('@/ui/universal.vue').then(x => x.default);
+				rootComponent = import('@/ui/universal.vue').then(x => x.default);
 				break;
 		}
 
+		if (mainRouter.currentRoute.value.name === 'note' && (uiStyle !== 'visitor' || windowMode !== 'main')) {
+			void preloadResolvedRoute(mainRouter.current);
+		}
+
 		return rootComponent;
-	});
+	}, stylesReady);
 
 	reactionPicker.init();
 	emojiPicker.init();
@@ -394,20 +409,14 @@ export async function mainBoot() {
 
 	initializeSw();
 
-	const idlePaths: string[] = [
-		'/notes/_',
-		'/@_',
-		'/search',
-		'/explore',
-		'/announcements',
-		'/channels',
-	];
-	if ($i) {
+	if ($i) scheduleIdleRoutePrefetch(mainRouter, async () => {
+		const { navbarItemDef } = await import('@/navbar.js');
+		const idlePaths = ['/notes/_', '/@_', '/search', '/explore', '/announcements', '/channels'];
 		for (const item of prefer.s.menu) {
 			const to = navbarItemDef[item]?.to;
 			if (to) idlePaths.push(to);
 		}
 		idlePaths.push('/my/notifications', '/settings', '/settings/profile');
-	}
-	scheduleIdleRoutePrefetch(mainRouter, idlePaths);
+		return idlePaths;
+	});
 }

@@ -10,8 +10,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<div :class="$style.shape1"></div>
 	<div :class="$style.shape2"></div>
 	<div :class="$style.logoWrapper">
-		<img v-if="!logoFailed" :src="'/client-assets/trekker-camp/branding/wordmark-light-v1.png'" :class="$style.logo" alt="旅人营地" @error="logoFailed = true"/>
-		<span v-else :class="$style.logoFallback">旅人营地</span>
+		<img v-if="!logoFailed" :src="'/client-assets/trekker-camp/branding/wordmark-light-v1.png'" :class="$style.logo" :alt="i18n.ts._aboutCamp.name" @error="logoFailed = true"/>
+		<span v-else :class="$style.logoFallback">{{ i18n.ts._aboutCamp.name }}</span>
 	</div>
 	<div :class="$style.contents">
 		<MkVisitorDashboard/>
@@ -37,6 +37,7 @@ import MkFeaturedPhotos from '@/components/MkFeaturedPhotos.vue';
 import { misskeyApiGet } from '@/utility/misskey-api.js';
 import MkVisitorDashboard from '@/components/MkVisitorDashboard.vue';
 import { getProxiedImageUrl } from '@/utility/media-proxy.js';
+import { i18n } from '@/i18n.js';
 import { instance as meta } from '@/instance.js';
 
 const instances = ref<Misskey.entities.FederationInstance[]>();

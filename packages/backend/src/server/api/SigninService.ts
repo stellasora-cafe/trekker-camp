@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import locales from 'i18n';
 import { Inject, Injectable } from '@nestjs/common';
 import * as Misskey from 'misskey-js';
 import { DI } from '@/di-symbols.js';
@@ -13,7 +14,7 @@ import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { SigninEntityService } from '@/core/entities/SigninEntityService.js';
 import { bindThis } from '@/decorators.js';
 import { ClientSessionService, clientDeviceFromHeaders } from '@/core/ClientSessionService.js';
-import { EmailService } from '@/core/EmailService.js';
+import { EmailService, resolveCampEmailLanguage } from '@/core/EmailService.js';
 import { NotificationService } from '@/core/NotificationService.js';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 
@@ -52,9 +53,9 @@ export class SigninService {
 
 			const profile = await this.userProfilesRepository.findOneByOrFail({ userId: user.id });
 			if (profile.email && profile.emailVerified) {
-				this.emailService.sendEmail(profile.email, '旅人营地账号登录提醒',
-					'<p>你的账号刚刚登录。非本人操作请立即修改密码。</p>',
-					'你的账号刚刚登录。非本人操作请立即修改密码。');
+				const language = resolveCampEmailLanguage(request.headers['accept-language'], profile.lang);
+				const mail = locales[language]._campEmail;
+				this.emailService.sendEmail(profile.email, mail.signinTitle, `<p>${mail.signinBody}</p>`, mail.signinBody, language);
 			}
 		});
 

@@ -171,6 +171,7 @@ type MinimumUser = {
 };
 
 type Option = {
+	preloadAuthor?: boolean;
 	createdAt?: Date | null;
 	name?: string | null;
 	text?: string | null;
@@ -300,6 +301,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 		apMentions?: MinimumUser[] | null;
 		apHashtags?: string[] | null;
 		apEmojis?: string[] | null;
+		preloadAuthor?: boolean;
 	}): Promise<MiNote> {
 		const visibleUsers = data.visibleUserIds.length > 0 ? await this.usersRepository.findBy({
 			id: In(data.visibleUserIds),
@@ -424,6 +426,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 		}
 
 		return this.create(user, {
+			preloadAuthor: data.preloadAuthor,
 			createdAt: data.createdAt,
 			files: files,
 			poll: data.poll,
@@ -648,6 +651,10 @@ export class NoteCreateService implements OnApplicationShutdown {
 		}
 
 		const note = await this.insertNote(user, data, tags, emojis, mentionedUsers);
+		if (data.preloadAuthor) {
+			// The HTTP response and the post-create broadcast pack the same new note.
+			note.user = await this.usersRepository.findOneBy({ id: user.id }).catch(() => null);
+		}
 
 		setImmediate('post created', { signal: this.#shutdownController.signal }).then(
 			() => this.postNoteCreated(note, user, data, silent, tags!, mentionedUsers!),

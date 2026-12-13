@@ -31,6 +31,7 @@ type TimelineOptions = {
 	allowPartial: boolean,
 	me?: { id: MiUser['id'] } | undefined | null,
 	useDbFallback: boolean,
+	relationsWereJoined?: boolean,
 	redisTimelines: FanoutTimelineName[],
 	noteFilter?: NoteFilter,
 	alwaysIncludeMyNotes?: boolean;
@@ -64,7 +65,7 @@ export class FanoutTimelineEndpointService {
 
 	@bindThis
 	async timeline(ps: TimelineOptions): Promise<Packed<'Note'>[]> {
-		return await this.noteEntityService.packMany(await this.getMiNotes(ps), ps.me);
+		return await this.noteEntityService.packMany(await this.getMiNotes(ps), ps.me, { relationsWereJoined: ps.relationsWereJoined });
 	}
 
 	@bindThis

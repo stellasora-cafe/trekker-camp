@@ -7,8 +7,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 <div v-if="meta" :class="$style.root">
 	<MkFeaturedPhotos :class="$style.bg"/>
 	<div :class="$style.logoWrapper">
-		<img v-if="!logoFailed" :key="logoUrl" :src="logoUrl" :class="$style.logo" alt="旅人营地" @error="logoFailed = true"/>
-		<span v-else :class="$style.logoFallback">旅人营地</span>
+		<img v-if="!logoFailed" :key="logoUrl" :src="logoUrl" :class="$style.logo" :alt="i18n.ts._aboutCamp.name" @error="logoFailed = true"/>
+		<span v-else :class="$style.logoFallback">{{ i18n.ts._aboutCamp.name }}</span>
 	</div>
 	<div :class="$style.contents">
 		<MkVisitorDashboard/>
@@ -20,6 +20,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed, ref } from 'vue';
 import MkFeaturedPhotos from '@/components/MkFeaturedPhotos.vue';
 import MkVisitorDashboard from '@/components/MkVisitorDashboard.vue';
+import { i18n } from '@/i18n.js';
 import { instance as meta } from '@/instance.js';
 import { store } from '@/store.js';
 

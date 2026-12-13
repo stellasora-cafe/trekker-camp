@@ -53,7 +53,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private metaService: MetaService,
 		private codes: VerificationCodeService,
 	) {
-		super(meta, paramDef, async (ps, me, _token, _file, _cleanup, ip) => {
+		super(meta, paramDef, async (ps, me, _token, _file, _cleanup, ip, headers) => {
 			try {
 				if (_token !== null) throw new VerificationError('AUTHENTICATION_FAILED');
 				if (ps.channel === 'sms') await this.codes.ensureSmsEnabled();
@@ -97,7 +97,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				}
 				// Uniform responses for unbound, suspended and already registered destinations.
 				if (!deliver) return { challengeId: randomUUID(), retryAfter: ps.channel === 'sms' ? settings.interval : 0 };
-				return await this.codes.send(ps.channel, ps.purpose, address, userId, Boolean(current?.phoneNumber));
+				return await this.codes.send(ps.channel, ps.purpose, address, userId, Boolean(current?.phoneNumber), headers?.['accept-language']);
 			} catch (err) {
 				handleVerificationError(err);
 			}

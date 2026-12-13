@@ -36,6 +36,7 @@ import type { CapWidget } from 'cap-widget';
 import capWasmUrl from '@cap.js/wasm/browser/cap_wasm_bg.wasm?url';
 import hashwxUrl from '@cap.js/wasm/browser/hashwx.wasm?url';
 import pakoUrl from 'pako/dist/pako_inflate.min.js?url';
+import { lang } from '@@/js/config.js';
 import { store } from '@/store.js';
 
 // APIs provided by Captcha services
@@ -195,7 +196,7 @@ async function requestRender() {
 		if (!captchaEl.value || capWidget) return;
 		capWidget = window.document.createElement('cap-widget');
 		capWidget.setAttribute('data-cap-api-endpoint', '/api/cap/');
-		capWidget.setAttribute('data-cap-lang', 'zh-CN');
+		capWidget.setAttribute('data-cap-lang', lang);
 		capWidget.addEventListener('solve', event => callback(event.detail.token));
 		capWidget.addEventListener('reset', () => callback(undefined));
 		capWidget.addEventListener('error', () => callback(undefined));

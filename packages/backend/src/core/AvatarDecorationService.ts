@@ -16,7 +16,7 @@ import { ModerationLogService } from '@/core/ModerationLogService.js';
 
 @Injectable()
 export class AvatarDecorationService implements OnApplicationShutdown {
-	public cache: MemorySingleCache<MiAvatarDecoration[]>;
+	public cache = new MemorySingleCache<MiAvatarDecoration[]>(30_000);
 
 	constructor(
 		@Inject(DI.redisForSub)
@@ -29,9 +29,12 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 		private moderationLogService: ModerationLogService,
 		private globalEventService: GlobalEventService,
 	) {
-		this.cache = new MemorySingleCache<MiAvatarDecoration[]>(1000 * 60 * 30); // 30s
-
 		this.redisForSub.on('message', this.onMessage);
+	}
+
+	private invalidateCache(): void {
+		// Reads already in flight may only repopulate the old snapshot.
+		this.cache = new MemorySingleCache<MiAvatarDecoration[]>(30_000);
 	}
 
 	@bindThis
@@ -44,7 +47,7 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 				case 'avatarDecorationCreated':
 				case 'avatarDecorationUpdated':
 				case 'avatarDecorationDeleted': {
-					this.cache.delete();
+					this.invalidateCache();
 					break;
 				}
 				default:
@@ -60,6 +63,7 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 			...options,
 		});
 
+		this.invalidateCache();
 		this.globalEventService.publishInternalEvent('avatarDecorationCreated', created);
 
 		if (moderator) {
@@ -83,6 +87,7 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 		});
 
 		const updated = await this.avatarDecorationsRepository.findOneByOrFail({ id: avatarDecoration.id });
+		this.invalidateCache();
 		this.globalEventService.publishInternalEvent('avatarDecorationUpdated', updated);
 
 		if (moderator) {
@@ -99,6 +104,7 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 		const avatarDecoration = await this.avatarDecorationsRepository.findOneByOrFail({ id });
 
 		await this.avatarDecorationsRepository.delete({ id: avatarDecoration.id });
+		this.invalidateCache();
 		this.globalEventService.publishInternalEvent('avatarDecorationDeleted', avatarDecoration);
 
 		if (moderator) {
@@ -112,7 +118,7 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 	@bindThis
 	public async getAll(noCache = false): Promise<MiAvatarDecoration[]> {
 		if (noCache) {
-			this.cache.delete();
+			this.invalidateCache();
 		}
 		return this.cache.fetch(() => this.avatarDecorationsRepository.find());
 	}

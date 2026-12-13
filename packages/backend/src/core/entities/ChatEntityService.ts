@@ -4,7 +4,9 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
+import type { Config } from '@/config.js';
 import { check, integer, tuple, unpack } from '@/core/heartlink/protocol.js';
+import { decryptRoomTextAtRest } from '@/core/heartlink/room-at-rest.js';
 import { DI } from '@/di-symbols.js';
 import type { MiUser, ChatMessagesRepository, MiChatMessage, ChatRoomsRepository, MiChatRoom, MiChatRoomInvitation, ChatRoomInvitationsRepository, MiChatRoomMembership, ChatRoomMembershipsRepository } from '@/models/_.js';
 import { awaitAll } from '@/misc/prelude/await-all.js';
@@ -19,7 +21,12 @@ import type { HeartlinkMessageTombstone } from '@/models/_.js';
 
 @Injectable()
 export class ChatEntityService {
+	private readonly origin: string;
+
 	constructor(
+		@Inject(DI.config)
+		config: Config,
+
 		@Inject(DI.chatMessagesRepository)
 		private chatMessagesRepository: ChatMessagesRepository,
 
@@ -39,6 +46,7 @@ export class ChatEntityService {
 		private driveFileEntityService: DriveFileEntityService,
 		private idService: IdService,
 	) {
+		this.origin = new URL(config.url).origin;
 	}
 
 	private async encryptionProjection(message: MiChatMessage) {
@@ -87,7 +95,7 @@ export class ChatEntityService {
 			...await this.encryptionProjection(message),
 			id: message.id,
 			createdAt: this.idService.parse(message.id).date.toISOString(),
-			text: message.encryptionVersion === 1 ? null : message.text,
+			text: message.encryptionVersion === 1 ? null : decryptRoomTextAtRest(this.origin, message.toRoomId, message.text),
 			fromUserId: message.fromUserId,
 			fromUser: packedUsers?.get(message.fromUserId) ?? (await this.userEntityService.pack(message.fromUser ?? message.fromUserId, me)),
 			toUserId: message.toUserId,
@@ -220,7 +228,7 @@ export class ChatEntityService {
 			...await this.encryptionProjection(message),
 			id: message.id,
 			createdAt: this.idService.parse(message.id).date.toISOString(),
-			text: message.encryptionVersion === 1 ? null : message.text,
+			text: message.encryptionVersion === 1 ? null : decryptRoomTextAtRest(this.origin, message.toRoomId, message.text),
 			fromUserId: message.fromUserId,
 			fromUser: packedUsers?.get(message.fromUserId) ?? (await this.userEntityService.pack(message.fromUser ?? message.fromUserId)),
 			toRoomId: message.toRoomId!,

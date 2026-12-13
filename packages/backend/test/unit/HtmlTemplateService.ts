@@ -47,6 +47,7 @@ describe('HtmlTemplateService', () => {
 		const metaEntityService = mockDeep<MetaEntityService>();
 		metaEntityService.packDetailed.mockResolvedValue({ name: 'Camp' } as Awaited<ReturnType<MetaEntityService['packDetailed']>>);
 
+		const meta = { name: 'Camp', federation: 'none', policies: {} } as MiMeta;
 		const service = new HtmlTemplateService(
 			{
 				rootDir: process.cwd(),
@@ -55,7 +56,7 @@ describe('HtmlTemplateService', () => {
 				frontendManifestExists: false,
 				frontendEmbedManifestExists: false,
 			} as Config,
-			{ name: 'Camp', federation: 'none' } as MiMeta,
+			meta,
 			metaEntityService,
 		);
 
@@ -69,5 +70,10 @@ describe('HtmlTemplateService', () => {
 		expect(second.metaJson).toBe(first.metaJson);
 		expect(third.metaJson).toBe(first.metaJson);
 		expect(metaEntityService.packDetailed).toHaveBeenCalledTimes(1);
+
+		meta.policies = { ltlAvailable: false };
+		expect(service.getFreshMetaJson()).toBeUndefined();
+		await service.getCommonData();
+		expect(metaEntityService.packDetailed).toHaveBeenCalledTimes(2);
 	});
 });

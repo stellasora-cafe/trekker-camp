@@ -20,6 +20,10 @@ on:
       - .github/misskey/test.yml
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.run_attempt == 1 && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   unit:
     name: Unit tests (backend)
@@ -91,6 +95,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Vitest resets the database between files. Give each shard its own services.
+        shard: [1, 2]
         node-version-file:
           - .node-version
           - .github/min.node-version
@@ -131,11 +137,12 @@ jobs:
       - name: Build
         run: pnpm build
       - name: Test
-        run: pnpm --filter backend ${{ matrix.coverage && 'test-and-coverage:e2e' || 'test:e2e' }}
+        run: pnpm --filter backend ${{ matrix.coverage && 'test-and-coverage:e2e' || 'test:e2e' }} --shard=${{ matrix.shard }}/2
       - name: Upload to Codecov
         if: ${{ matrix.coverage }}
         uses: codecov/codecov-action@v7
         with:
+          name: backend-e2e-${{ matrix.shard }}
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./packages/backend/coverage/coverage-final.json
 
@@ -163,9 +170,6 @@ jobs:
           submodules: true
       - name: Setup pnpm
         uses: pnpm/action-setup@v6.1.1
-      - name: Get current date
-        id: current-date
-        run: echo "today=$(date +'%Y-%m-%d')" >> $GITHUB_OUTPUT
       - name: Use Node.js
         uses: actions/setup-node@v7.1.0
         with:
@@ -176,8 +180,8 @@ jobs:
         run: git diff --exit-code pnpm-lock.yaml
       - name: Copy Configure
         run: cp .github/misskey/test.yml .config
-      - name: Build
-        run: pnpm build
+      - name: Build backend and dependencies
+        run: pnpm build-pre && pnpm --filter backend... run build
       - name: Run migrations
         run: MISSKEY_CONFIG_YML=test.yml pnpm --filter backend migrate
       - name: Check no migrations are remaining

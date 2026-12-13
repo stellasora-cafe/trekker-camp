@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { Session } from 'node:inspector';
 import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -112,8 +112,11 @@ async function collectServerCoverage(project: TestProject, provider: V8CoverageP
 	await mkdir(bundleProvider.coverageFilesDirectory, { recursive: true });
 
 	try {
+		// Vitest 5 reads each suite's V8 payload from a JSON file.
+		const coverageFile = resolve(bundleProvider.coverageFilesDirectory, 'server.json');
+		await writeFile(coverageFile, JSON.stringify({ result: chunks }));
 		bundleProvider.onAfterSuiteRun({
-			coverage: { result: chunks },
+			coverage: coverageFile,
 			environment: 'ssr',
 			projectName: project.name,
 			testFiles: ['test-server'],

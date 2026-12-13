@@ -110,7 +110,12 @@ jobs:
         env:
           FRONTEND_BUNDLE_VISUALIZER: 'true'
           FRONTEND_BUNDLE_VISUALIZER_FILE: ${{ runner.temp }}/frontend-diagnostics/base-bundle-stats.json
-        run: pnpm build
+        # Only head publishes desktop diagnostics. Base needs the server and
+        # web bundles used by the browser comparison, including embed and SW.
+        run: |
+          pnpm build-pre
+          pnpm --filter backend... --filter frontend... --filter frontend-embed... --filter sw... run build
+          pnpm build-assets
 
       - name: Install dependencies for head
         working-directory: head

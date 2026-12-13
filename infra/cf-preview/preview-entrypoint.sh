@@ -10,6 +10,7 @@ pg_bin=$(printf '%s\n' /usr/lib/postgresql/*/bin | sort -V | tail -n 1)
 app_pid=
 vault_pid=
 assets_pid=
+seed_pid=
 pg_started=0
 redis_started=0
 preview_lib=/usr/local/lib/camp-preview
@@ -22,6 +23,10 @@ assets_marker=/var/lib/camp-preview/assets-synced
 cleanup() {
     trap '' TERM INT
     rm -f "$ready"
+    if [ -n "$seed_pid" ]; then
+        kill -TERM "$seed_pid" 2>/dev/null || true
+        wait "$seed_pid" 2>/dev/null || true
+    fi
     if [ -n "$assets_pid" ]; then
         kill -TERM "$assets_pid" 2>/dev/null || true
         wait "$assets_pid" 2>/dev/null || true
@@ -197,6 +202,8 @@ app_pid=$!
 PREVIEW_EXISTING_ROOT_ID="$existing_root" node "$preview_lib/preview-admin.mjs"
 kill -0 "$app_pid" "$vault_pid"
 touch "$ready"
+node "$preview_lib/preview-admin.mjs" --seed-rest &
+seed_pid=$!
 
 status=0
 wait -n "$app_pid" "$vault_pid" || status=$?

@@ -13,7 +13,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<template #label>{{ i18n.ts.description }}</template>
 	</MkTextarea>
 
-	<MkSwitch v-if="isOwner" v-model="historyVisibleToNewMembers">
+	<MkSwitch v-if="isOwner && isEncryptedRoom" v-model="historyVisibleToNewMembers">
 		<template #label>{{ i18n.ts._heartlink.roomHistoryVisible }}</template>
 		<template #caption>{{ i18n.ts._heartlink.roomHistoryVisibleCaption }}</template>
 	</MkSwitch>
@@ -52,6 +52,10 @@ const props = defineProps<{
 
 const isOwner = computed(() => {
 	return props.room.ownerId === $i.id;
+});
+
+const isEncryptedRoom = computed(() => {
+	return ((props.room as Misskey.entities.ChatRoom & { protocolVersion?: number }).protocolVersion ?? 0) === 1;
 });
 
 const name_ = ref(props.room.name);

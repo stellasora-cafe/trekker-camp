@@ -14,6 +14,10 @@ on:
       - .github/workflows/backend-diagnostics.inspect.yml
       - .github/workflows/backend-diagnostics.comment.yml
 
+concurrency:
+  group: ${{ github.workflow }}-pr-${{ github.run_attempt == 1 && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   get-memory-usage:
     runs-on: ubuntu-latest

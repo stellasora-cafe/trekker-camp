@@ -210,6 +210,9 @@ export function operations({ account, store, search, pins }: WorkerSession, api:
 		createEncryptedRoom: chat.createRoom.bind(chat),
 		decryptRoomInfo: chat.decryptRoomInfo.bind(chat),
 		buildAndSubmitRoomUpdate: chat.updateRoom.bind(chat),
+		inviteToEncryptedRoom: chat.inviteToRoom.bind(chat),
+		joinEncryptedRoom: chat.joinRoom.bind(chat),
+		leaveEncryptedRoom: chat.leaveRoom.bind(chat),
 		prepareOAuthDelegationPayload,
 		signDelegation: (grant: AgentGrant) => delegation(grant, 1, Date.now()),
 		async prepareDelegation(grant: AgentGrant, missing: AgentEpoch[]) {

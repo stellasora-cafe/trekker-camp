@@ -27,6 +27,6 @@ export const paramDef = {
 @Injectable()
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
 	constructor(clientResourcesService: ClientResourcesService) {
-		super(meta, paramDef, async () => clientResourcesService.snapshot());
+		super(meta, paramDef, () => clientResourcesService.snapshot());
 	}
 }

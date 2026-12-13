@@ -18,7 +18,7 @@ import { ChatEntityService } from '@/core/entities/ChatEntityService.js';
 import { ApRendererService } from '@/core/activitypub/ApRendererService.js';
 import { PushNotificationService } from '@/core/PushNotificationService.js';
 import { bindThis } from '@/decorators.js';
-import type { ChatApprovalsRepository, ChatMessagesRepository, ChatRoomInvitationsRepository, ChatRoomMembershipsRepository, ChatRoomsRepository, MiChatMessage, MiUser, MutingsRepository, UsersRepository } from '@/models/_.js';
+import type { ChatApprovalsRepository, ChatMessagesRepository, ChatRoomInvitationsRepository, ChatRoomMembershipsRepository, ChatRoomsRepository, MiChatMessage, MiDriveFile, MiUser, MutingsRepository, UsersRepository } from '@/models/_.js';
 import { UserBlockingService } from '@/core/UserBlockingService.js';
 import { QueryService } from '@/core/QueryService.js';
 import { RoleService } from '@/core/RoleService.js';
@@ -31,6 +31,7 @@ import { NotificationService } from '@/core/NotificationService.js';
 import { ModerationLogService } from '@/core/ModerationLogService.js';
 
 import { visibleRoomMessage } from './heartlink/room-access.js';
+import { decryptRoomTextAtRest, encryptRoomTextAtRest, MAX_STORED_ROOM_TEXT_LENGTH } from './heartlink/room-at-rest.js';
 
 export const MAX_ROOM_MEMBERS = 50;
 @Injectable()
@@ -164,6 +165,101 @@ export class ChatService {
 		if (blocked) {
 			throw new ApiError(errors.denied);
 		}
+	}
+
+	@bindThis
+	public async createMessageToRoom(
+		fromUser: { id: MiUser['id'] },
+		room: MiChatRoom,
+		params: {
+			text?: string | null;
+			file?: MiDriveFile | null;
+		},
+	): Promise<MiChatMessage> {
+		await this.checkChatAvailability(fromUser.id, 'write');
+		check(room.protocolVersion === 0 && !room.terminatedAt && !room.isArchived, 'denied');
+		check(await this.isRoomMember(room, fromUser.id), 'denied');
+
+		const rawText = params.text?.trim() ? params.text : null;
+		const file = params.file ?? null;
+		check(rawText != null || file != null);
+
+		const origin = new URL(this.config.url).origin;
+		const storedText = encryptRoomTextAtRest(origin, room.id, rawText);
+		if (storedText != null && storedText.length > MAX_STORED_ROOM_TEXT_LENGTH) {
+			throw new ApiError(errors.invalid);
+		}
+
+		const id = this.idService.gen();
+		const inserted = await this.chatMessagesRepository.save(this.chatMessagesRepository.create({
+			id,
+			fromUserId: fromUser.id,
+			toUserId: null,
+			toRoomId: room.id,
+			text: storedText,
+			fileId: file?.id ?? null,
+			reads: [fromUser.id],
+			reactions: [],
+			encryptionVersion: 0,
+		}));
+
+		const packed = await this.chatEntityService.packMessageLiteForRoom(inserted);
+		this.globalEventService.publishChatRoomStream(room.id, 'message', packed);
+
+		const members = await this.chatRoomMembershipsRepository.findBy({ roomId: room.id });
+		for (const member of [...members, { userId: room.ownerId, isMuted: false }]) {
+			if (member.userId === fromUser.id) continue;
+			await this.redisClient.pipeline()
+				.set(`newRoomChatMessageExists:${member.userId}:${room.id}`, inserted.id)
+				.sadd(`newChatMessagesExists:${member.userId}`, `room:${room.id}`)
+				.exec();
+			const detailed = await this.chatEntityService.packMessageDetailed(inserted, { id: member.userId });
+			this.globalEventService.publishMainStream(member.userId, 'newChatMessage', detailed);
+		}
+
+		return inserted;
+	}
+
+	@bindThis
+	public async reactToRoomMessage(me: { id: MiUser['id'] }, message: MiChatMessage, reaction: string): Promise<void> {
+		await this.checkChatAvailability(me.id, 'write');
+		check(message.toRoomId != null && message.encryptionVersion === 0, 'upgrade');
+		check(await this.canReadRoomMessage(me.id, message.id), 'denied');
+		const clean = reaction.trim();
+		check(clean.length > 0 && clean.length <= 256);
+
+		const entry = `${me.id}/${clean}`;
+		if (message.reactions.includes(entry)) return;
+		const updated = [...message.reactions, entry];
+		await this.chatMessagesRepository.update(message.id, { reactions: updated });
+
+		const packedUser = await this.userEntityService.pack(me.id);
+		this.globalEventService.publishChatRoomStream(message.toRoomId, 'react', {
+			messageId: message.id,
+			reaction: clean,
+			user: packedUser,
+		});
+	}
+
+	@bindThis
+	public async unreactToRoomMessage(me: { id: MiUser['id'] }, message: MiChatMessage, reaction: string): Promise<void> {
+		await this.checkChatAvailability(me.id, 'write');
+		check(message.toRoomId != null && message.encryptionVersion === 0, 'upgrade');
+		check(await this.canReadRoomMessage(me.id, message.id), 'denied');
+		const clean = reaction.trim();
+		check(clean.length > 0 && clean.length <= 256);
+
+		const entry = `${me.id}/${clean}`;
+		if (!message.reactions.includes(entry)) return;
+		const updated = message.reactions.filter(r => r !== entry);
+		await this.chatMessagesRepository.update(message.id, { reactions: updated });
+
+		const packedUser = await this.userEntityService.pack(me.id);
+		this.globalEventService.publishChatRoomStream(message.toRoomId, 'unreact', {
+			messageId: message.id,
+			reaction: clean,
+			user: packedUser,
+		});
 	}
 
 	@bindThis
@@ -358,7 +454,7 @@ export class ChatService {
 
 			query.setParameters(mutingQuery.getParameters());
 
-			const message = await query.getOne();
+			const message = await query.limit(1).getOne();
 
 			if (message) {
 				history.push(message);
@@ -404,7 +500,7 @@ export class ChatService {
 				query.andWhere('message.toRoomId NOT IN (:...found)', { found: found });
 			}
 
-			const message = await query.getOne();
+			const message = await query.limit(1).getOne();
 
 			if (message) {
 				history.push(message);
@@ -775,13 +871,29 @@ export class ChatService {
 		}
 
 		q.andWhere('message.encryptionVersion = 0').andWhere('(message.toRoomId IS NULL OR ' + visibleRoomMessage + ')', { viewer: meId });
-		q.andWhere('LOWER(message.text) LIKE :q', { q: `%${ sqlLikeEscape(query.toLowerCase()) }%` });
 
 		q.leftJoinAndSelect('message.file', 'file');
 		q.leftJoinAndSelect('message.fromUser', 'fromUser');
 		q.leftJoinAndSelect('message.toUser', 'toUser');
 		q.leftJoinAndSelect('message.toRoom', 'toRoom');
 		q.leftJoinAndSelect('toRoom.owner', 'toRoomOwner');
+
+		if (params.roomId) {
+			const origin = new URL(this.config.url).origin;
+			const needle = query.toLowerCase();
+			const candidates = await q.orderBy('message.id', 'DESC').take(Math.max(limit * 10, 500)).getMany();
+			const matched: MiChatMessage[] = [];
+			for (const candidate of candidates) {
+				const plain = decryptRoomTextAtRest(origin, candidate.toRoomId, candidate.text);
+				if (plain != null && plain.toLowerCase().includes(needle)) {
+					matched.push(candidate);
+					if (matched.length >= limit) break;
+				}
+			}
+			return matched;
+		}
+
+		q.andWhere('LOWER(message.text) LIKE :q', { q: `%${ sqlLikeEscape(query.toLowerCase()) }%` });
 
 		const messages = await q.orderBy('message.id', 'DESC').take(limit).getMany();
 

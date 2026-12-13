@@ -33,9 +33,10 @@ import { definePage } from '@/page.js';
 import { i18n } from '@/i18n.js';
 import { $i } from '@/i.js';
 import { serverContext, assertServerContext } from '@/server-context.js';
-import { consumePrefetchedUser } from '@/utility/navigation-prefetch.js';
-import XHome from './home.vue';
+import { consumePrefetchedUser, getSeededUserLite, loadUserHome } from '@/utility/navigation-prefetch.js';
+import MkLoading from '@/components/global/MkLoading.vue';
 
+const XHome = defineAsyncComponent({ loader: loadUserHome, suspensible: false, loadingComponent: MkLoading });
 const XNotes = defineAsyncComponent(() => import('./notes.vue'));
 const XFiles = defineAsyncComponent(() => import('./files.vue'));
 const XActivity = defineAsyncComponent(() => import('./activity.vue'));
@@ -61,15 +62,22 @@ const props = withDefaults(defineProps<{
 const tab = ref(props.page);
 
 const user = ref<null | Misskey.entities.UserDetailed>(CTX_USER);
-const error = ref<any>(null);
+const seededUser = ref<Misskey.entities.UserLite | null>(null);
+const profileIdentity = computed(() => user.value ?? seededUser.value);
+const error = ref<unknown>(null);
 
 let fetchGeneration = 0;
+
+watch(tab, (selectedTab) => {
+	if (selectedTab === 'home') void loadUserHome().catch(() => {});
+}, { immediate: true });
 
 // 初回読込時専用（使える場合はサーバーコンテキストから取得する）
 function fetchUser(): void {
 	if (props.acct == null) return;
 	const generation = ++fetchGeneration;
 	error.value = null;
+	seededUser.value = null;
 
 	const { username, host } = Misskey.acct.parse(props.acct);
 
@@ -79,11 +87,14 @@ function fetchUser(): void {
 	}
 
 	user.value = null;
+	seededUser.value = getSeededUserLite(username, host);
 	consumePrefetchedUser(username, host).then(u => {
 		if (generation !== fetchGeneration) return;
 		user.value = u;
+		seededUser.value = null;
 	}).catch(err => {
 		if (generation !== fetchGeneration) return;
+		seededUser.value = null;
 		error.value = err;
 	});
 }
@@ -96,8 +107,10 @@ watch(() => props.acct, fetchUser, {
 async function refreshUser(): Promise<void> {
 	if (props.acct == null) return;
 
+	const generation = ++fetchGeneration;
 	const { username, host } = Misskey.acct.parse(props.acct);
-	user.value = await misskeyApi('users/show', { username, host });
+	const refreshedUser = await misskeyApi('users/show', { username, host });
+	if (generation === fetchGeneration) user.value = refreshedUser;
 }
 
 const headerActions = computed(() => []);
@@ -152,18 +165,21 @@ const headerTabs = computed(() => user.value ? [{
 	icon: 'ti ti-code',
 }] : []);
 
-definePage(() => ({
-	title: i18n.ts.user,
-	icon: 'ti ti-user',
-	...user.value ? {
-		title: user.value.name ? `${user.value.name} (@${user.value.username})` : `@${user.value.username}`,
-		subtitle: `@${getAcct(user.value)}`,
-		userName: user.value,
-		avatar: user.value,
-		path: `/@${user.value.username}`,
-		share: {
-			title: user.value.name,
-		},
-	} : {},
-}));
+definePage(() => {
+	const identity = profileIdentity.value;
+	return {
+		title: i18n.ts.user,
+		icon: 'ti ti-user',
+		...identity ? {
+			title: identity.name ? `${identity.name} (@${identity.username})` : `@${identity.username}`,
+			subtitle: `@${getAcct(identity)}`,
+			userName: identity,
+			avatar: identity,
+			path: `/@${identity.username}`,
+			share: {
+				title: identity.name,
+			},
+		} : {},
+	};
+});
 </script>

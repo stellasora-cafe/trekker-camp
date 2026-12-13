@@ -117,9 +117,9 @@ import { useStream } from '@/stream.js';
 import { i18n } from '@/i18n.js';
 import { prefer } from '@/preferences.js';
 import { globalEvents } from '@/events.js';
-import XNavbar from '@/ui/_common_/navbar.vue';
 import { hasDesktopWindowChrome } from '@/utility/desktop-window.js';
 
+const XNavbar = defineAsyncComponent(() => import('./navbar.vue'));
 const XWidgets = defineAsyncComponent(() => import('./widgets.vue'));
 
 const drawerMenuShowing = defineModel<boolean>('drawerMenuShowing');

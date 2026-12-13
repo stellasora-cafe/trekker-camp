@@ -23,7 +23,7 @@ export class HtmlTemplateService {
 	private frontendAssetsFetched = false;
 	private readonly frontendViteBuilt: string;
 	private readonly frontendEmbedViteBuilt: string;
-	private cachedMetaJson: { value: string; expiresAt: number } | null = null;
+	private cachedMetaJson: { value: string; expiresAt: number; policies: MiMeta['policies'] } | null = null;
 	private pendingMetaJson: Promise<string> | null = null;
 	public frontendViteFiles: ViteFiles | null = null;
 	public frontendBootloaderJs: string | null = null;
@@ -150,20 +150,24 @@ export class HtmlTemplateService {
 		}
 	}
 
+	public getFreshMetaJson(): string | undefined {
+		const cached = this.cachedMetaJson;
+		return cached && cached.policies === this.meta.policies && Date.now() < cached.expiresAt ? cached.value : undefined;
+	}
+
 	@bindThis
-	private async getCachedMetaJson(): Promise<string> {
-		const now = Date.now();
-		if (this.cachedMetaJson != null && now < this.cachedMetaJson.expiresAt) {
-			return this.cachedMetaJson.value;
-		}
-		if (this.pendingMetaJson != null) {
-			return this.pendingMetaJson;
-		}
+	private getCachedMetaJson(): string | Promise<string> {
+		const cached = this.getFreshMetaJson();
+		if (cached !== undefined) return cached;
+		if (this.pendingMetaJson != null) return this.pendingMetaJson;
+
+		const policies = this.meta.policies;
 		this.pendingMetaJson = this.metaEntityService.packDetailed(this.meta)
 			.then((packed) => {
 				const value = htmlSafeJsonStringify(packed);
 				this.cachedMetaJson = {
 					value,
+					policies,
 					expiresAt: Date.now() + HtmlTemplateService.META_CACHE_TTL_MS,
 				};
 				return value;

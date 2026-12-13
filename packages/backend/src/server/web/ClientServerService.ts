@@ -463,15 +463,41 @@ export class ClientServerService implements OnApplicationShutdown {
 
 		//#endregion
 
-		const renderBase = async (reply: FastifyReply, data: Partial<Parameters<typeof BasePage>[0]> = {}) => {
+		let cachedBase: { html: string; expires: number; metaJson: string | undefined } | undefined;
+		let pendingBase: { html: ReturnType<typeof BasePage>; metaJson: string | undefined } | undefined;
+		const renderBase = async (reply: FastifyReply, data?: Partial<Parameters<typeof BasePage>[0]>) => {
 			reply.header('Cache-Control', 'public, max-age=30');
-			return await HtmlTemplateService.replyHtml(reply, BasePage({
+			const cacheable = data == null && process.env.NODE_ENV === 'production';
+			if (cacheable && cachedBase && cachedBase.expires > Date.now() &&
+				cachedBase.metaJson === this.htmlTemplateService.getFreshMetaJson()) {
+				return reply.header('Content-Type', 'text/html; charset=utf-8').send(cachedBase.html);
+			}
+
+			const common = await this.htmlTemplateService.getCommonData();
+			if (cacheable && pendingBase && pendingBase.metaJson === common.metaJson) {
+				return HtmlTemplateService.replyHtml(reply, pendingBase.html);
+			}
+			if (cacheable && cachedBase && cachedBase.expires > Date.now() && cachedBase.metaJson === common.metaJson) {
+				return HtmlTemplateService.replyHtml(reply, cachedBase.html);
+			}
+			const html = BasePage({
 				img: this.meta.bannerUrl ?? undefined,
 				title: this.meta.name ?? 'Misskey',
 				desc: this.meta.description == null ? undefined : htmlToPlainText(this.meta.description),
-				...(await this.htmlTemplateService.getCommonData()),
+				...common,
 				...data,
-			}));
+			});
+			if (!cacheable) return HtmlTemplateService.replyHtml(reply, html);
+
+			const pending = { html, metaJson: common.metaJson };
+			pendingBase = pending;
+			try {
+				const rendered = await html;
+				if (pendingBase === pending) cachedBase = { html: rendered, metaJson: common.metaJson, expires: Date.now() + 1000 };
+				return HtmlTemplateService.replyHtml(reply, rendered);
+			} finally {
+				if (pendingBase === pending) pendingBase = undefined;
+			}
 		};
 
 		// URL preview endpoint

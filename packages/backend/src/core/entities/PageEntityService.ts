@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { In } from 'typeorm';
 import { Inject, Injectable } from '@nestjs/common';
 import { DI } from '@/di-symbols.js';
 import type { DriveFilesRepository, PagesRepository, PageLikesRepository } from '@/models/_.js';
@@ -40,7 +41,8 @@ export class PageEntityService {
 		src: MiPage['id'] | MiPage,
 		me?: { id: MiUser['id'] } | null | undefined,
 		hint?: {
-			packedUser?: Packed<'UserLite'>
+			packedUser?: Packed<'UserLite'>;
+			isLiked?: boolean;
 		},
 	): Promise<Packed<'Page'>> {
 		const meId = me ? me.id : null;
@@ -105,9 +107,9 @@ export class PageEntityService {
 			script: page.script,
 			eyeCatchingImageId: page.eyeCatchingImageId,
 			eyeCatchingImage: page.eyeCatchingImageId ? await this.driveFileEntityService.pack(page.eyeCatchingImageId) : null,
-			attachedFiles: this.driveFileEntityService.packMany((await Promise.all(attachedFiles)).filter(x => x != null)),
+			attachedFiles: attachedFiles.length === 0 ? [] : Promise.all(attachedFiles).then(files => this.driveFileEntityService.packMany(files.filter(file => file != null))),
 			likedCount: page.likedCount,
-			isLiked: meId ? await this.pageLikesRepository.exists({ where: { pageId: page.id, userId: meId } }) : undefined,
+			isLiked: meId ? hint?.isLiked ?? this.pageLikesRepository.exists({ where: { pageId: page.id, userId: meId } }) : undefined,
 		});
 	}
 
@@ -116,10 +118,23 @@ export class PageEntityService {
 		pages: MiPage[],
 		me?: { id: MiUser['id'] } | null | undefined,
 	) {
-		const _users = pages.map(({ user, userId }) => user ?? userId);
-		const _userMap = await this.userEntityService.packMany(_users, me)
-			.then(users => new Map(users.map(u => [u.id, u])));
-		return Promise.all(pages.map(page => this.pack(page, me, { packedUser: _userMap.get(page.userId) })));
+		if (pages.length === 0) return [];
+		const users = new Map<MiUser['id'], MiUser | MiUser['id']>();
+		for (const page of pages) {
+			if (page.user || !users.has(page.userId)) users.set(page.userId, page.user ?? page.userId);
+		}
+		const [packedUsers, likes] = await Promise.all([
+			this.userEntityService.packMany([...users.values()], me),
+			me ? this.pageLikesRepository.find({
+				select: { pageId: true },
+				where: { userId: me.id, pageId: In(pages.map(page => page.id)) },
+			}) : [],
+		]);
+		const packedById = new Map(packedUsers.map(user => [user.id, user]));
+		const likedIds = new Set(likes.map(like => like.pageId));
+		return Promise.all(pages.map(page => this.pack(page, me, {
+			packedUser: packedById.get(page.userId),
+			isLiked: likedIds.has(page.id),
+		})));
 	}
 }
-

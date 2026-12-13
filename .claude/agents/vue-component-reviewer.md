@@ -29,7 +29,7 @@ BASE=$(git merge-base origin/master HEAD)
 
 不要统一纳入所有 `.ts`，以免误报职责之外的组合函数、状态和服务层。以下文件单独列出用于辅助检查：
 
-- `locales/*.yml`，允许 `zh-CN.yml` 产品文案和 `ja-JP.yml` 上游同步，其他语言的手动改动按 Critical 处理。
+- `locales/*.yml`，允许 `zh-CN.yml` 产品文案和 `ja-JP.yml` 日文本地化和上游同步，其他语言的手动改动按 Critical 处理。
 - `packages/frontend/src/components/**/*.stories.impl.ts`。
 
 没有相关改动时，简短报告“没有需要审查的 Vue 组件改动”并结束。
@@ -55,7 +55,7 @@ BASE=$(git merge-base origin/master HEAD)
 - 无参数使用 `i18n.ts.<path>`，如 `i18n.ts.deleted`。
 - 有参数使用 `i18n.tsx.<path>(...)`，如 `i18n.tsx.takeOverConfirm({ name })`。
 - 产品文案新键仅添加到 `locales/zh-CN.yml`。
-- `ja-JP.yml` 仅用于上游同步，其余语言 YAML 禁止手动编辑。
+- `ja-JP.yml` 用于营地日文本地化和上游同步，其余语言 YAML 禁止手动编辑。
 
 ```bash
 BASE=$(git merge-base origin/master HEAD)

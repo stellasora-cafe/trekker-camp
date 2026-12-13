@@ -71,16 +71,33 @@ describe('Heartlink Stage 1', () => {
 		}
 	});
 
-	it('rejects plaintext writes and reactions while preserving legacy reads and owner deletes', async () => {
-		const message = { id: 'v0', fromUserId: native.id, encryptionVersion: 0, text: 'legacy' };
-		const legacyChat = { checkChatAvailability: vi.fn(), findMessageById: async () => message, findMyMessageById: async () => message,
-			deleteMessage: vi.fn() } as unknown as ChatService;
-		const entity = { packMessageDetailed: async () => message } as unknown as ChatEntityService;
+	it('rejects plaintext DM and v1 room writes while allowing server-managed v0 rooms and owner deletes', async () => {
+		const message = { id: 'v0', fromUserId: native.id, encryptionVersion: 0, text: 'legacy', toRoomId: null };
+		const roomMessage = { id: 'room-v0', fromUserId: native.id, encryptionVersion: 0, text: 'hello', toRoomId: 'plainroom', reactions: [] };
+		const legacyChat = {
+			checkChatAvailability: vi.fn(),
+			findMessageById: async (id: string) => id === 'room-v0' ? roomMessage : message,
+			findMyMessageById: async () => message,
+			findRoomById: async (id: string) => id === 'oldroom'
+				? { id, protocolVersion: 1 }
+				: { id, protocolVersion: 0, terminatedAt: null, isArchived: false },
+			createMessageToRoom: vi.fn(async () => roomMessage),
+			reactToRoomMessage: vi.fn(async () => {}),
+			unreactToRoomMessage: vi.fn(async () => {}),
+			deleteMessage: vi.fn(),
+		} as unknown as ChatService;
+		const driveRepo = { findOneBy: vi.fn() } as never;
+		const entity = { packMessageDetailed: async () => message, packMessageLiteForRoom: async () => roomMessage } as unknown as ChatEntityService;
 		await expect(new Create(dm, entity).exec({ toUserId: 'bob', text: 'hello' }, native, null)).rejects.toMatchObject({ code: 'UPGRADE_REQUIRED' });
 		await expect(new Create(dm, entity).exec({ toUserId: 'bob', encryptionVersion: 1, fileId: 'file' }, native, null)).rejects.toMatchObject({ code: 'UPGRADE_REQUIRED' });
-		await expect(new CreateToRoom(dm, entity).exec({ toRoomId: 'oldroom', text: 'hello' }, native, null)).rejects.toMatchObject({ code: 'UPGRADE_REQUIRED' });
-		await expect(new Unreact(dm).exec({ messageId: 'v0', reaction: 'x' }, native, null)).rejects.toMatchObject({ code: 'UPGRADE_REQUIRED' });
-		await expect(new React(dm).exec({ messageId: 'v0', reaction: 'x' }, native, null)).rejects.toMatchObject({ code: 'UPGRADE_REQUIRED' });
+		await expect(new CreateToRoom(dm, entity, legacyChat, driveRepo).exec({ toRoomId: 'oldroom', text: 'hello' }, native, null)).rejects.toMatchObject({ code: 'UPGRADE_REQUIRED' });
+		expect(await new CreateToRoom(dm, entity, legacyChat, driveRepo).exec({ toRoomId: 'plainroom', text: 'hello' }, native, null)).toBe(roomMessage);
+		await expect(new Unreact(dm, legacyChat).exec({ messageId: 'v0', reaction: 'x' }, native, null)).rejects.toMatchObject({ code: 'UPGRADE_REQUIRED' });
+		await expect(new React(dm, legacyChat).exec({ messageId: 'v0', reaction: 'x' }, native, null)).rejects.toMatchObject({ code: 'UPGRADE_REQUIRED' });
+		await new React(dm, legacyChat).exec({ messageId: 'room-v0', reaction: '👍' }, native, null);
+		await new Unreact(dm, legacyChat).exec({ messageId: 'room-v0', reaction: '👍' }, native, null);
+		expect(legacyChat.reactToRoomMessage).toHaveBeenCalledWith(native, roomMessage, '👍');
+		expect(legacyChat.unreactToRoomMessage).toHaveBeenCalledWith(native, roomMessage, '👍');
 		expect(await new Show(legacyChat, {} as RoleService, entity).exec({ messageId: 'v0' }, native, null)).toBe(message);
 		await new Delete(legacyChat, dm).exec({ messageId: 'v0' }, native, null);
 		expect(legacyChat.deleteMessage).toHaveBeenCalledWith(message);

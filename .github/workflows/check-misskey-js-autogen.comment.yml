@@ -10,7 +10,7 @@ jobs:
   comment-misskey-js-autogen:
     runs-on: ubuntu-latest
     # No code is cloned or executed here, so it is safe to hold pull-requests: write
-    if: ${{ github.event.workflow_run.event == 'pull_request' }}
+    if: ${{ github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'cancelled' }}
     permissions:
       actions: read
       pull-requests: write

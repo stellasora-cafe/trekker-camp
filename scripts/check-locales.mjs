@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_INTEGRATION_REFS, filterUnchangedRelocations, findClosestMergeBase, gitMergeBase, gitPaths } from './lib/git.mjs';
 
 /**
- * 允许修改营地简中文案及上游同步源，其余语言文件由上游维护。
+ * 允许修改营地简中文案及日文本地化，其余语言文件由上游维护。
  *
  * @param {string[]} changedFiles
  * @returns {0 | 1}

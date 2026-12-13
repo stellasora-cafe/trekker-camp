@@ -22,6 +22,11 @@ on:
       - packages/backend/**
       - .github/workflows/test-frontend.yml
       - .github/misskey/test.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.run_attempt == 1 && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   vitest:
     name: Unit tests (frontend)
@@ -43,8 +48,8 @@ jobs:
       run: git diff --exit-code pnpm-lock.yaml
     - name: Copy Configure
       run: cp .github/misskey/test.yml .config
-    - name: Build
-      run: pnpm build
+    - name: Build frontend dependencies
+      run: pnpm build-pre && pnpm --filter "frontend^..." run build
     - name: Playwright install
       working-directory: packages/frontend
       run: pnpm exec playwright install --with-deps chromium
@@ -87,8 +92,8 @@ jobs:
     - run: pnpm i --frozen-lockfile
     - name: Copy Configure
       env:
-        POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
-        REDIS_PORT: ${{ job.services.redis.ports[6379] }}
+        POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
+        REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
       run: |
         sed -e "s/port: 54312/port: ${POSTGRES_PORT}/" \
             -e "s/port: 56312/port: ${REDIS_PORT}/" \

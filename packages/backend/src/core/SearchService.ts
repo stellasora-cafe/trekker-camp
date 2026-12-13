@@ -217,11 +217,11 @@ export class SearchService {
 		}
 
 		query
-			.innerJoinAndSelect('note.user', 'user')
-			.leftJoinAndSelect('note.reply', 'reply')
-			.leftJoinAndSelect('note.renote', 'renote')
-			.leftJoinAndSelect('reply.user', 'replyUser')
-			.leftJoinAndSelect('renote.user', 'renoteUser');
+			.innerJoin('note.user', 'user')
+			.leftJoin('note.reply', 'reply')
+			.leftJoin('note.renote', 'renote')
+			.leftJoin('reply.user', 'replyUser')
+			.leftJoin('renote.user', 'renoteUser');
 
 		if (this.config.fulltextSearch?.provider === 'sqlPgroonga') {
 			query.andWhere('note.text &@~ :q', { q });
@@ -325,11 +325,16 @@ export class SearchService {
 			: [new Set<string>(), new Set<string>()];
 
 		const query = this.notesRepository.createQueryBuilder('note')
-			.innerJoinAndSelect('note.user', 'user')
-			.leftJoinAndSelect('note.reply', 'reply')
-			.leftJoinAndSelect('note.renote', 'renote')
-			.leftJoinAndSelect('reply.user', 'replyUser')
-			.leftJoinAndSelect('renote.user', 'renoteUser');
+			.innerJoin('note.user', 'user')
+			.leftJoin('note.reply', 'reply')
+			.leftJoin('note.renote', 'renote')
+			.leftJoin('reply.user', 'replyUser')
+			.leftJoin('renote.user', 'renoteUser');
+
+		// Legacy notes may lack denormalized reply/renote author IDs.
+		if (me && (userIdsWhoBlockingMe.size > 0 || userIdsWhoMeMuting.size > 0)) {
+			query.addSelect(['reply', 'renote']);
+		}
 
 		query.where('note.id IN (:...noteIds)', { noteIds: res.hits.map(x => x.id) });
 

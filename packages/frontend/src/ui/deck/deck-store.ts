@@ -6,9 +6,10 @@
 import { markRaw } from 'vue';
 import type { Column } from '@/deck.js';
 import { Pizzax } from '@/lib/pizzax.js';
+import { $i } from '@/i.js';
 
 // TODO: 消す(移行済みのため)
-export const deckStore = markRaw(new Pizzax('deck', {
+export const deckStore = $i ? markRaw(new Pizzax('deck', {
 	profile: {
 		where: 'deviceAccount',
 		default: 'default',
@@ -21,4 +22,4 @@ export const deckStore = markRaw(new Pizzax('deck', {
 		where: 'deviceAccount',
 		default: [] as Column['id'][][],
 	},
-}));
+})) : null;

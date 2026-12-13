@@ -4,10 +4,9 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
-import { Brackets } from 'typeorm';
+import { Brackets, In } from 'typeorm';
 import { DI } from '@/di-symbols.js';
 import type { RoleAssignmentsRepository, RolesRepository } from '@/models/_.js';
-import { awaitAll } from '@/misc/prelude/await-all.js';
 import type { MiUser } from '@/models/User.js';
 import type { MiRole } from '@/models/Role.js';
 import { bindThis } from '@/decorators.js';
@@ -44,6 +43,10 @@ export class RoleEntityService {
 			}))
 			.getCount();
 
+		return this.packRole(role, assignedCount);
+	}
+
+	private packRole(role: MiRole, assignedCount: number): Packed<'Role'> {
 		const policies = { ...role.policies };
 		for (const [k, v] of Object.entries(DEFAULT_POLICIES)) {
 			if (policies[k] == null) policies[k] = {
@@ -53,7 +56,7 @@ export class RoleEntityService {
 			};
 		}
 
-		return await awaitAll({
+		return {
 			id: role.id,
 			createdAt: this.idService.parse(role.id).date.toISOString(),
 			updatedAt: role.updatedAt.toISOString(),
@@ -73,15 +76,32 @@ export class RoleEntityService {
 			displayOrder: role.displayOrder,
 			policies: policies,
 			usersCount: assignedCount,
-		});
+		};
 	}
 
 	@bindThis
-	public packMany(
-		roles: any[],
+	public async packMany(
+		roles: (MiRole['id'] | MiRole)[],
 		me: { id: MiUser['id'] },
-	) {
-		return Promise.all(roles.map(x => this.pack(x, me)));
+	): Promise<Packed<'Role'>[]> {
+		if (roles.length === 0) return [];
+		const ids = roles.map(role => typeof role === 'string' ? role : role.id);
+		const unloadedIds = roles.filter(role => typeof role === 'string');
+		const [counts, loaded] = await Promise.all([
+			this.roleAssignmentsRepository.createQueryBuilder('assign')
+				.select('assign.roleId', 'roleId')
+				.addSelect('COUNT(*)', 'count')
+				.where('assign.roleId IN (:...ids)', { ids })
+				.andWhere('(assign.expiresAt IS NULL OR assign.expiresAt > :now)', { now: new Date() })
+				.groupBy('assign.roleId')
+				.getRawMany<{ roleId: string; count: string }>(),
+			unloadedIds.length > 0 ? this.rolesRepository.findBy({ id: In(unloadedIds) }) : [],
+		]);
+		const assignedCounts = new Map(counts.map(({ roleId, count }) => [roleId, Number(count)]));
+		const loadedById = new Map(loaded.map(role => [role.id, role]));
+		return await Promise.all(roles.map(role => {
+			const entity = typeof role === 'string' ? loadedById.get(role) : role;
+			return entity ? this.packRole(entity, assignedCounts.get(entity.id) ?? 0) : this.pack(role, me);
+		}));
 	}
 }
-

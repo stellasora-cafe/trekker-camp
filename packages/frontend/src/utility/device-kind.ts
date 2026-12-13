@@ -5,6 +5,8 @@
 
 export type DeviceKind = 'smartphone' | 'tablet' | 'desktop';
 
+export const VISITOR_SIDEBAR_MIN_WIDTH = 1280;
+
 const ua = navigator.userAgent.toLowerCase();
 const isTablet = /ipad/.test(ua) || (/mobile|iphone|android/.test(ua) && window.innerWidth > 700);
 const isSmartphone = !isTablet && /mobile|iphone|android/.test(ua);

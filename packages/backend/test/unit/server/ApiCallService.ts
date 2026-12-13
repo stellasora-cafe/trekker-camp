@@ -4,7 +4,8 @@
  */
 
 import { describe, expect, test, vi } from 'vitest';
-import { ApiCallService } from '@/server/api/ApiCallService.js';
+import { ApiCallService, resolveApiEndpoint } from '@/server/api/ApiCallService.js';
+import Ping, { meta as pingMeta, paramDef as pingParams } from '@/server/api/endpoints/ping.js';
 import Logger from '@/logger.js';
 import { envOption } from '@/env.js';
 import { logManager } from '@/logging/logging-runtime.js';
@@ -27,6 +28,7 @@ function createService() {
 		authenticate: vi.fn().mockResolvedValue([null, null]),
 	};
 	const telemetryService = {
+		tracingEnabled: false,
 		startSpan: vi.fn((_name: string, callback: () => unknown) => callback()),
 		captureMessage: vi.fn(),
 	};
@@ -44,7 +46,7 @@ function createService() {
 		telemetryService as never,
 		{} as never,
 	);
-	return { service, telemetryService };
+	return { service, telemetryService, authenticateService };
 }
 
 describe('ApiCallService structured error logging', () => {
@@ -56,12 +58,12 @@ describe('ApiCallService structured error logging', () => {
 		const { service, telemetryService } = createService();
 		try {
 			const reply = createReply();
-			const endpoint = {
+			const endpoint = resolveApiEndpoint({
 				name: 'notes/show',
 				meta: {},
-				params: {},
+				params: { type: 'object' },
 				exec: vi.fn().mockRejectedValue(new TypeError('broken endpoint')),
-			};
+			});
 			const request = {
 				method: 'POST',
 				url: '/api/notes/show',
@@ -75,7 +77,7 @@ describe('ApiCallService structured error logging', () => {
 				ip: '127.0.0.1',
 			};
 
-			await service.handleRequest(endpoint as never, request as never, reply as never);
+			await service.handleRequest(endpoint, request as never, reply as never);
 
 			const record = write.mock.calls[0][0] as LogRecord;
 			expect(record).toMatchObject({
@@ -98,4 +100,56 @@ describe('ApiCallService structured error logging', () => {
 			logManager.setBackend(new PrettyConsoleBackend({ output: () => undefined }));
 		}
 	});
+});
+
+test('a public POST keeps Ping validation and the tracing path', async () => {
+	const { service, telemetryService, authenticateService } = createService();
+	try {
+		const endpoint = resolveApiEndpoint({ name: 'ping', meta: pingMeta, params: pingParams, exec: new Ping().exec });
+		const request = { method: 'POST', url: '/api/ping', body: {}, headers: {}, ip: '127.0.0.1' };
+		const reply = createReply();
+
+		expect(service.handleRequest(endpoint, request as never, reply as never)).toBeUndefined();
+		expect(reply.send).toHaveBeenLastCalledWith({ pong: expect.any(Number) });
+		expect(authenticateService.authenticate).not.toHaveBeenCalled();
+		expect(telemetryService.startSpan).not.toHaveBeenCalled();
+
+		await service.handleRequest(endpoint, { ...request, body: [] } as never, reply as never);
+		expect(reply.code).toHaveBeenLastCalledWith(400);
+		expect(reply.send).toHaveBeenLastCalledWith({ error: expect.objectContaining({ code: 'INVALID_PARAM' }) });
+
+		telemetryService.tracingEnabled = true;
+		await service.handleRequest(endpoint, request as never, reply as never);
+		expect(telemetryService.startSpan).toHaveBeenCalledWith('API: ping', expect.any(Function));
+		expect(reply.send).toHaveBeenLastCalledWith({ pong: expect.any(Number) });
+	} finally {
+		service.dispose();
+	}
+});
+
+test('the guest API skips authentication but desktop requests still use protocol validation', async () => {
+	const { service, authenticateService } = createService();
+	try {
+		const reply = createReply();
+		const exec = vi.fn().mockResolvedValue({ pong: 1 });
+		const endpoint = resolveApiEndpoint({ name: 'ping', meta: { cacheSec: 60 }, params: { type: 'object' }, exec });
+		const request = {
+			method: 'GET',
+			url: '/api/ping',
+			query: {},
+			headers: { 'x-camp-session-id': 'untrusted' },
+			ip: '127.0.0.1',
+		};
+
+		await service.handleRequest(endpoint, request as never, reply as never);
+		expect(authenticateService.authenticate).not.toHaveBeenCalled();
+		expect(exec).toHaveBeenCalledWith({}, null, null, null, request.ip, {});
+		expect(reply.header).toHaveBeenCalledWith('Cache-Control', 'public, max-age=60');
+		expect(reply.send).toHaveBeenCalledWith({ pong: 1 });
+
+		await service.handleRequest(endpoint, { ...request, url: '/api/client/ping' } as never, reply as never);
+		expect(authenticateService.authenticate).toHaveBeenCalledWith(undefined, undefined, true);
+	} finally {
+		service.dispose();
+	}
 });

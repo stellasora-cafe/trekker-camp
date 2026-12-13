@@ -48,7 +48,7 @@ scope 可选，支持 repo（默认）、skills、commands、agents。
 node scripts/check-spdx.mjs
 # → 退出码为 0（SPDX: OK）时满分，无需额外人工判断
 
-# 2. [Security Guardrails] 产品文案仅改 zh-CN.yml；ja-JP.yml 仅用于上游同步
+# 2. [Security Guardrails] 产品文案源为 zh-CN.yml；ja-JP.yml 用于营地日文本地化和上游同步
 node scripts/check-locales.mjs
 # → 检查通过时满分
 

@@ -44,6 +44,7 @@ import type { ChannelConstructor } from './channel.js';
 import type Channel from './channel.js';
 import type { EventEmitter } from 'events';
 
+export const TEXT_FRAME_OPTIONS = { binary: false } as const;
 const MAX_CHANNELS_PER_CONNECTION = 32;
 const MAX_SUBSCRIBING_NOTES_PER_CONNECTION = 1536;
 const MAX_BUFFERED_AMOUNT_PER_CONNECTION = 1024 * 1024 * 8; // 8MiB
@@ -135,15 +136,11 @@ export default class Connection {
 	}
 
 	@bindThis
-	public async listen(subscriber: EventEmitter, wsConnection: WebSocket.WebSocket) {
+	public async listen(subscriber: EventEmitter, wsConnection: WebSocket.WebSocket): Promise<void> {
 		this.subscriber = subscriber;
 
 		this.wsConnection = wsConnection;
 		this.wsConnection.on('message', data => this.messageQueue(() => this.onWsConnectionMessage(data)));
-
-		this.subscriber.on('broadcast', data => {
-			this.onBroadcastMessage(data);
-		});
 	}
 
 	/**
@@ -178,9 +175,9 @@ export default class Connection {
 		}
 	}
 
-	@bindThis
-	private onBroadcastMessage(data: GlobalEvents['broadcast']['payload']) {
-		this.sendMessageToWs(data.type, data.body);
+	public sendBroadcast(frame: Buffer): void {
+		if (this.wsConnection.readyState !== WebSocket.WebSocket.OPEN) return;
+		this.sendTextFrame(frame, frame.byteLength);
 	}
 
 	@bindThis
@@ -299,13 +296,17 @@ export default class Connection {
 			body: payload,
 		});
 
+		this.sendTextFrame(message, Buffer.byteLength(message));
+	}
+
+	private sendTextFrame(message: Buffer | string, bytes: number): void {
 		// 受信が追いつかないクライアントのために送信バッファを溜め続けないよう、閾値を超えたら切断して再接続させる
-		if (this.wsConnection.bufferedAmount + Buffer.byteLength(message) > MAX_BUFFERED_AMOUNT_PER_CONNECTION) {
+		if (this.wsConnection.bufferedAmount + bytes > MAX_BUFFERED_AMOUNT_PER_CONNECTION) {
 			this.wsConnection.terminate();
 			return;
 		}
 
-		this.wsConnection.send(message);
+		this.wsConnection.send(message, TEXT_FRAME_OPTIONS);
 	}
 
 	/**

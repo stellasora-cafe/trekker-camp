@@ -95,6 +95,7 @@ describe('UserSearchService', () => {
 						provide: UserEntityService, useFactory: vi.fn(() => ({
 							// とりあえずIDが返れば確認が出来るので
 							packMany: (value: any) => value,
+							validateLocalUsername: () => true,
 						})),
 					},
 					IdService,
@@ -132,6 +133,18 @@ describe('UserSearchService', () => {
 
 	afterAll(async () => {
 		await app.close();
+	});
+
+	test('keeps name matches ahead of profile matches and retains a user matching both', async () => {
+		await userProfilesRepository.update(alice.id, { description: 'Alice' });
+		await userProfilesRepository.update(bob.id, { description: 'Alice' });
+		await usersRepository.update(alice.id, { updatedAt: new Date(Date.now() - 1000) });
+		await usersRepository.update(bob.id, { updatedAt: new Date() });
+
+		const results = await service.search('alice', null, { limit: 10 });
+		expect(results.map(user => user.id)).toEqual([alice.id, bob.id, alice.id]);
+		expect((await service.search('alice', null, { limit: 1 })).map(user => user.id)).toEqual([alice.id]);
+		expect((await service.search('alice', null, { limit: 1, offset: 1 })).map(user => user.id)).toEqual([alice.id]);
 	});
 
 	describe('searchByUsernameAndHost', () => {

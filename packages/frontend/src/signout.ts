@@ -12,9 +12,7 @@ import { clear } from '@/utility/idb-proxy.js';
 import { $i } from '@/i.js';
 import { encodePushSubscriptionKey } from '@/utility/encode-push-subscription-key.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
-import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
-
-import { pendingWipes } from '@/utility/heartlink/idb-store.js';
+import { pendingWipes, wipeAccountDatabase } from '@/utility/heartlink/idb-store.js';
 
 let signingOut: Promise<void> | null = null;
 
@@ -26,18 +24,28 @@ export function signout(options: { revoked?: boolean } = {}) {
 }
 
 async function performSignout(options: { revoked?: boolean }) {
-	const activeUserId = $i?.id ?? heartlinkRuntime.state.userId;
-	if (!$i) {
+	if ($i) waiting();
+	const runtime = await import('@/utility/heartlink/runtime.js').then(module => module.heartlinkRuntime, () => null);
+	const activeUserId = $i?.id ?? runtime?.state.userId;
+	if (runtime) {
 		if (activeUserId) {
-			await heartlinkRuntime.lockAndWipeForSignout(activeUserId).catch(() => heartlinkRuntime.lock());
+			await runtime.lockAndWipeForSignout(activeUserId).catch(() => runtime.lock());
 		} else {
-			heartlinkRuntime.lock();
+			runtime.lock();
 		}
-		return;
+	} else if (activeUserId) {
+		// The chat chunk can be unavailable on an offline tab that has never opened Heartlink.
+		try {
+			const channel = new BroadcastChannel('heartlink-session');
+			try {
+				channel.postMessage({ type: 'lock', userId: activeUserId });
+			} finally {
+				channel.close();
+			}
+		} catch { /* Local credential clearing also works without cross-tab messaging. */ }
+		await wipeAccountDatabase(window.location.origin, activeUserId);
 	}
-
-	waiting();
-	await heartlinkRuntime.lockAndWipeForSignout($i.id).catch(() => heartlinkRuntime.lock());
+	if (!$i) return;
 
 	if (!options.revoked && store.s.enablePreferencesAutoCloudBackup) {
 		await cloudBackup().catch(() => {});

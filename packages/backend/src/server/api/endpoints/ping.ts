@@ -33,7 +33,7 @@ export const paramDef = {
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
 	constructor(
 	) {
-		super(meta, paramDef, async () => {
+		super(meta, paramDef, () => {
 			return {
 				pong: Date.now(),
 			};

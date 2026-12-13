@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import locales from 'i18n';
 import { Inject, Injectable } from '@nestjs/common';
 import ms from 'ms';
 import bcrypt from 'bcryptjs';
@@ -11,7 +12,7 @@ import type { MiMeta, UserProfilesRepository } from '@/models/_.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { normalizeEmail } from '@/core/VerificationCodeService.js';
 import { verificationErrors, handleVerificationError } from '@/server/api/verification-errors.js';
-import { EmailService } from '@/core/EmailService.js';
+import { EmailService, resolveCampEmailLanguage } from '@/core/EmailService.js';
 import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
@@ -79,7 +80,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private userAuthService: UserAuthService,
 		private globalEventService: GlobalEventService,
 	) {
-		super(meta, paramDef, async (ps, me) => {
+		super(meta, paramDef, async (ps, me, _token, _file, _cleanup, _ip, headers) => {
 			const token = ps.token;
 			const profile = await this.userProfilesRepository.findOneByOrFail({ userId: me.id });
 
@@ -130,9 +131,11 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			if (ps.email != null) {
 				const link = `${this.config.url}/verify-email/${code}`;
 
-				await this.emailService.sendEmail(ps.email, '旅人营地邮箱验证',
-					`<p>点击下方链接验证邮箱。</p><p><a href="${link}">验证邮箱</a></p><p>非本人操作请忽略。</p>`,
-					`验证邮箱：${link}\n非本人操作请忽略。`).catch(() => {
+				const language = resolveCampEmailLanguage(headers?.['accept-language'], profile.lang);
+				const mail = locales[language]._campEmail;
+				await this.emailService.sendEmail(ps.email, mail.verifyTitle,
+					`<p>${mail.verifyIntro}</p><p><a href="${link}">${mail.verifyAction}</a></p><p>${mail.ignore}</p>`,
+					`${mail.verifyAction + '：'}${link}\n${mail.ignore}`, language).catch(() => {
 					throw new ApiError(verificationErrors.unavailable);
 				});
 			}
