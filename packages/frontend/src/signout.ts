@@ -14,17 +14,19 @@ import { encodePushSubscriptionKey } from '@/utility/encode-push-subscription-ke
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { pendingWipes, wipeAccountDatabase } from '@/utility/heartlink/idb-store.js';
 
+type SignoutOptions = { revoked?: boolean; showWaiting?: boolean };
+
 let signingOut: Promise<void> | null = null;
 
-export function signout(options: { revoked?: boolean } = {}) {
+export function signout(options: SignoutOptions = {}) {
 	return signingOut ??= performSignout(options).catch(error => {
 		signingOut = null;
 		throw error;
 	});
 }
 
-async function performSignout(options: { revoked?: boolean }) {
-	if ($i) waiting();
+async function performSignout(options: SignoutOptions) {
+	if ($i && options.showWaiting !== false) waiting();
 	const runtime = await import('@/utility/heartlink/runtime.js').then(module => module.heartlinkRuntime, () => null);
 	const activeUserId = $i?.id ?? runtime?.state.userId;
 	if (runtime) {

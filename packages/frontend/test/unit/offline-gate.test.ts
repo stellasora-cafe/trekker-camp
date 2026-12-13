@@ -153,7 +153,7 @@ describe('desktop offline gate', () => {
 		await nextTick();
 		const popup = view.container.querySelector<HTMLElement>('#popup')!;
 		popup.style.zIndex = '1000';
-		const original = focusTrap(popup);
+		const original = focusTrap(popup, { zIndex: 1000 });
 		releases.push(original.release);
 		const input = view.getByRole('textbox', { name: 'Popup field' });
 		input.focus();
@@ -162,7 +162,7 @@ describe('desktop offline gate', () => {
 		const late = document.createElement('div');
 		late.style.zIndex = '2000';
 		view.container.querySelector('main')!.append(late);
-		const lateTrap = focusTrap(late);
+		const lateTrap = focusTrap(late, { zIndex: 2000 });
 		expect(view.dialog.inert).toBe(false);
 		expect((view.container as HTMLElement).inert).toBe(false);
 		lateTrap.release();

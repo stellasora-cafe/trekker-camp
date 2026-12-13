@@ -81,6 +81,8 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 
 const $i = ensureSignin();
 
+const emit = defineEmits<{ roomUpgraded: [] }>();
+
 const props = defineProps<{
 	user?: Misskey.entities.UserDetailed | null;
 	room?: Misskey.entities.ChatRoom | null;
@@ -103,10 +105,10 @@ const legacyDraftAvailable = ref(false);
 
 const selectedFileName = computed(() => localFile.value?.name ?? driveFile.value?.name ?? null);
 const canSend = computed(() => (text.value != null && text.value !== '') || localFile.value != null || driveFile.value != null);
-const isPlainRoom = computed(() => props.room != null && ((props.room as Misskey.entities.ChatRoom & { protocolVersion?: number }).protocolVersion ?? 0) === 0);
+const isPlainRoom = computed(() => props.room?.protocolVersion === 0);
 
 const readonlyReason = computed(() => {
-	if (isPlainRoom.value) return null;
+	if (isPlainRoom.value) return serverReadonly.value;
 	if (runtimeStatus.value === 'setup') return hasCloudIdentity.value && !hasPendingOnboarding.value ? 'need_unlock' : 'need_setup';
 	if (runtimeStatus.value === 'locked') return 'need_unlock';
 	return serverReadonly.value;
@@ -151,6 +153,9 @@ async function openPinModal(mode: 'setup' | 'unlock') {
 }
 
 watch([text, driveFile], saveDraft);
+watch(isPlainRoom, (plain, previous) => {
+	if (previous && !plain && serverReadonly.value === 'room_not_upgraded') serverReadonly.value = null;
+});
 
 function onPaste(ev: ClipboardEvent) {
 	if (readonlyReason.value != null || !ev.clipboardData) return;
@@ -307,6 +312,7 @@ async function send() {
 		const code = (err as { code?: string; message?: string })?.code ?? (err instanceof Error ? err.message : '');
 		if (code.includes('UPGRADE_REQUIRED')) {
 			serverReadonly.value = props.user ? 'peer_not_upgraded' : 'room_not_upgraded';
+			if (isPlainRoom.value) emit('roomUpgraded');
 		} else if (code.includes('REKEY_REQUIRED')) {
 			serverReadonly.value = 'rekey_pending';
 		} else {

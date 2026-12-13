@@ -70,7 +70,7 @@ async function search() {
 
 	const gen = ++searchGeneration;
 	needUnlock.value = false;
-	if (props.roomId && (props.roomProtocolVersion ?? 0) === 0) {
+	if (props.roomId && props.roomProtocolVersion === 0) {
 		const found = await misskeyApi('chat/messages/search', {
 			query,
 			roomId: props.roomId,

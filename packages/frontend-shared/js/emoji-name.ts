@@ -59,3 +59,13 @@ export function getCampEmojiAssetPath(imageUrl: string, name: string, origin: st
 	if (image.origin !== origin || (image.pathname !== `${path}.png` && image.pathname !== `${path}.gif`)) return null;
 	return image.pathname;
 }
+
+// パストラバーサルを受け付けないようにする
+const customEmojiImagePathRegex = /^\/emoji\/[\w+\-.@]+\.webp$/;
+
+/**
+ * `getCustomEmojiImagePath` が生成する形式の (自サーバーの `/emoji/` エンドポイントを指す) パスかどうかを判定する
+ */
+export function isCustomEmojiImagePath(url: string): boolean {
+	return customEmojiImagePathRegex.test(url);
+}

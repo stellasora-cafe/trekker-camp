@@ -7,7 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <div :class="$style.root">
 	<MkNote :note="comment" hideReplyTo/>
 	<div v-if="replies.length > 0" :class="$style.replies">
-		<div v-for="reply in visibleReplies" :key="reply.id" :class="$style.reply">
+		<div v-for="reply in visibleReplies" :key="reply.id">
 			<div v-if="reply.replyId !== comment.id && reply.reply != null" :class="$style.replyTarget">
 				<i class="ti ti-arrow-back-up"></i>
 				<I18n :src="i18n.ts._noteComments.replyTo" tag="span">

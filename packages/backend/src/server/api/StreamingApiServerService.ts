@@ -20,82 +20,13 @@ import { UserService } from '@/core/UserService.js';
 import { ClientSessionService } from '@/core/ClientSessionService.js';
 import { AuthenticateService, AuthenticationError } from './AuthenticateService.js';
 import MainStreamConnection, { ConnectionRequest, TEXT_FRAME_OPTIONS } from './stream/Connection.js';
+import { StreamingChannelFanout } from './stream/StreamingChannelFanout.js';
 import type * as http from 'node:http';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 
 const HEARTBEAT_INTERVAL_MS = 1000 * 30;
 const HEARTBEAT_TIMEOUT_MS = 1000 * 90;
 const SESSION_REVOKED_FRAME = JSON.stringify({ type: 'clientSessionRevoked', body: {} });
-
-/**
- * 接続ごとのチャンネル購読を共有 hub に直接登録し、切断時に漏れなく解除する軽量エミッター。
- * 全接続への O(N) ブロードキャストを避け、購読中チャンネルのみに O(購読者数) で配送する。
- */
-class ScopedChannelEmitter extends EventEmitter {
-	private readonly subscriptions = new Map<string | symbol, Set<(...args: any[]) => void>>();
-
-	constructor(private readonly hub: EventEmitter) {
-		super();
-		this.setMaxListeners(0);
-	}
-
-	public override on(eventName: string | symbol, listener: (...args: any[]) => void): this {
-		let set = this.subscriptions.get(eventName);
-		if (!set) {
-			set = new Set();
-			this.subscriptions.set(eventName, set);
-		}
-		set.add(listener);
-		this.hub.on(eventName, listener);
-		return this;
-	}
-
-	public override addListener(eventName: string | symbol, listener: (...args: any[]) => void): this {
-		return this.on(eventName, listener);
-	}
-
-	public override once(eventName: string | symbol, listener: (...args: any[]) => void): this {
-		const wrapped = (...args: any[]) => {
-			this.off(eventName, wrapped);
-			listener(...args);
-		};
-		return this.on(eventName, wrapped);
-	}
-
-	public override off(eventName: string | symbol, listener: (...args: any[]) => void): this {
-		const set = this.subscriptions.get(eventName);
-		if (set) {
-			set.delete(listener);
-			if (set.size === 0) this.subscriptions.delete(eventName);
-		}
-		this.hub.off(eventName, listener);
-		return this;
-	}
-
-	public override removeListener(eventName: string | symbol, listener: (...args: any[]) => void): this {
-		return this.off(eventName, listener);
-	}
-
-	public override removeAllListeners(eventName?: string | symbol): this {
-		if (eventName !== undefined) {
-			const set = this.subscriptions.get(eventName);
-			if (set) {
-				for (const listener of set) {
-					this.hub.off(eventName, listener);
-				}
-				this.subscriptions.delete(eventName);
-			}
-		} else {
-			for (const [name, set] of this.subscriptions.entries()) {
-				for (const listener of set) {
-					this.hub.off(name, listener);
-				}
-			}
-			this.subscriptions.clear();
-		}
-		return this;
-	}
-}
 
 @Injectable()
 export class StreamingApiServerService {
@@ -130,8 +61,7 @@ export class StreamingApiServerService {
 
 		const globalEv = new EventEmitter();
 		globalEv.setMaxListeners(0);
-		const channelHub = new EventEmitter();
-		channelHub.setMaxListeners(0);
+		const fanout = new StreamingChannelFanout();
 		const broadcastStreams = new Set<MainStreamConnection>();
 
 		server.on('upgrade', async (request, socket, head) => {
@@ -274,7 +204,7 @@ export class StreamingApiServerService {
 					for (const stream of broadcastStreams) stream.sendBroadcast(frame);
 				}
 			} else if (parsed.channel != null) {
-				channelHub.emit(parsed.channel, parsed.message);
+				fanout.dispatch(parsed.channel, parsed.message);
 			}
 			if (globalEv.listenerCount('message') > 0) {
 				globalEv.emit('message', parsed);
@@ -290,7 +220,8 @@ export class StreamingApiServerService {
 		}) => {
 			const { stream, user } = ctx;
 
-			const ev = new ScopedChannelEmitter(channelHub);
+			const ev = new EventEmitter();
+			const detachFromFanout = fanout.attach(ev);
 			let counted = false;
 			const revoked = () => {
 				if (connection.readyState !== WebSocket.WebSocket.OPEN) return;
@@ -319,6 +250,7 @@ export class StreamingApiServerService {
 
 			connection.once('close', () => {
 				broadcastStreams.delete(stream);
+				detachFromFanout();
 				ev.removeAllListeners();
 				stream.dispose();
 				if (user && ctx.sessionId) {

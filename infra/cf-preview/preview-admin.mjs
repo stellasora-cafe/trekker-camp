@@ -66,7 +66,7 @@ const SEED_CONCURRENCY = 4;
 
 async function ensureAdminRoleId(token) {
 	const roles = await requireApi('admin/roles/list', { i: token });
-	const existing = Array.isArray(roles) ? roles.find(role => role?.isAdministrator === true) : null;
+	const existing = Array.isArray(roles) ? roles.find(role => role?.name === 'Preview Admin' && role.isAdministrator === true) : null;
 	if (existing?.id) return existing.id;
 	const created = await requireApi('admin/roles/create', {
 		i: token,
@@ -90,16 +90,15 @@ async function ensureAdminRoleId(token) {
 
 async function ensureAccount(token, username, password, adminRoleId = null) {
 	const { response, data } = await api('users/show', { username });
-	let userId = response.ok ? data?.id : null;
-	if (!userId) {
-		if (data?.error?.code !== 'NO_SUCH_USER') {
-			throw new Error(`Preview user lookup failed for ${username} (HTTP ${response.status}).`);
-		}
-		const created = await requireApi('admin/accounts/create', { i: token, username, password });
-		userId = created?.id;
+	// Only a newly created preview account may receive an administrator role.
+	if (response.ok && data?.id) return;
+	if (data?.error?.code !== 'NO_SUCH_USER') {
+		throw new Error(`Preview user lookup failed for ${username} (HTTP ${response.status}).`);
 	}
-	if (adminRoleId && userId) {
-		await requireApi('admin/roles/assign', { i: token, roleId: adminRoleId, userId, expiresAt: null });
+	const created = await requireApi('admin/accounts/create', { i: token, username, password });
+	if (!created?.id) throw new Error(`Preview account creation did not return an ID for ${username}.`);
+	if (adminRoleId) {
+		await requireApi('admin/roles/assign', { i: token, roleId: adminRoleId, userId: created.id, expiresAt: null });
 	}
 }
 
@@ -125,26 +124,13 @@ function seedTargets(range) {
 	return list;
 }
 
-async function seedAccounts(token, password, range) {
-	if (env.PREVIEW_SEED_TEST_USERS === 'false') return;
-	const targets = seedTargets(range);
-	if (targets.length === 0) return;
-	const adminRoleId = targets.some(t => t.isAdmin) ? await ensureAdminRoleId(token) : null;
-	await runPool(targets, SEED_CONCURRENCY, item => ensureAccount(token, item.username, password, item.isAdmin ? adminRoleId : null));
+async function seedAccounts(token, password, adminRoleId, range) {
+	await runPool(seedTargets(range), SEED_CONCURRENCY, item => ensureAccount(token, item.username, password, item.isAdmin ? adminRoleId : null));
 }
 
-async function bootstrap() {
+export async function bootstrap(ready) {
 	const username = env.PREVIEW_ADMIN_USERNAME || 'camp_preview_admin';
 	const password = adminPassword();
-	if (process.argv.includes('--seed-rest')) {
-		if (env.PREVIEW_SEED_TEST_USERS === 'false') return;
-		const account = await requireApi('signin-flow', { username, password });
-		if (account?.finished !== true || typeof account.i !== 'string') {
-			throw new Error('Preview background seeding could not sign in as root admin.');
-		}
-		await seedAccounts(account.i, password, 'rest');
-		return;
-	}
 	await waitForServices();
 	let token;
 	if (env.PREVIEW_EXISTING_ROOT_ID) {
@@ -163,11 +149,20 @@ async function bootstrap() {
 	const name = pr ? `旅人营地 Preview (PR #${pr})` : '旅人营地 Preview';
 	const disableRegistration = env.PREVIEW_ALLOW_REGISTRATION !== 'true';
 	await requireApi('admin/update-meta', { i: token, name, disableRegistration });
-	await seedAccounts(token, password, 'initial');
+	const adminRoleId = env.PREVIEW_SEED_TEST_USERS === 'false' ? null : await ensureAdminRoleId(token);
+	if (adminRoleId) await seedAccounts(token, password, adminRoleId, 'initial');
 	const meta = await requireApi('meta', { detail: true });
 	if (meta?.disableRegistration !== disableRegistration || meta.name !== name) {
 		throw new Error('Preview registration policy or name was not applied.');
 	}
+
+	// Make the preview available after the first accounts, then reuse the same session.
+	ready();
+	if (adminRoleId) {
+		await seedAccounts(token, password, adminRoleId, 'rest').catch(error => {
+			console.error('Preview background seeding failed.', error.message);
+		});
+	}
 }
 
-await bootstrap();
+if (import.meta.main) await bootstrap(() => writeFileSync('/run/camp-preview/ready', ''));

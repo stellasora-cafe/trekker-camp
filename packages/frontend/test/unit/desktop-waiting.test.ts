@@ -50,7 +50,7 @@ function modal(zIndex: number) {
 	const element = document.createElement('div');
 	element.style.zIndex = String(zIndex);
 	overlays.append(element);
-	const trap = focusTrap(element);
+	const trap = focusTrap(element, { zIndex });
 	releases.push(trap.release);
 	return { element, release: trap.release };
 }

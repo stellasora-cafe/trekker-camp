@@ -389,5 +389,7 @@ function convertRedisOptions(options: RedisOptionsSource, host: string): RedisOp
 		keepAlive: options.keepAlive ?? 10_000,
 		connectTimeout: options.connectTimeout ?? 10_000,
 		retryStrategy: options.retryStrategy ?? ((times: number) => Math.min(times * 100, 3_000)),
+		// ioredis v6 の既定 (RESP3) ではなく、v5 と同じ RESP2 を既定にする
+		protocol: options.protocol ?? 2,
 	};
 }

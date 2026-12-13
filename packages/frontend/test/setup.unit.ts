@@ -37,7 +37,7 @@ vi.stubGlobal('localStorage', localStorageMock);
 // 中でlocalStorageを使うので上と順番を変えてはいけない
 const { default: locales } = await import('i18n');
 
-fetchMocker.mockIf(/^\/assets\/locales\/.*\.json$/, async () => {
+fetchMocker.mockIf(request => new URL(request.url, window.location.origin).pathname.startsWith('/assets/locales/'), async () => {
 	return {
 		status: 200,
 		body: JSON.stringify(locales['zh-CN']),

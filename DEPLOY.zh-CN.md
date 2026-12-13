@@ -87,7 +87,7 @@ bash /tmp/camp-deploy.sh install --url https://camp.example.com --data-dir /srv/
 
 ## 服务端自动构建
 
-每次 PR 合并到 `master` 后，`.github/workflows/server-release.yml` 自动构建 amd64 / arm64 应用与 Caddy 镜像，最后上传 Actions artifact `camp-server`。服务端不需要 tag 或 Release；应用版本为 `0.1.0`，每次部署通过 Actions 构建编号和完整提交号区分。
+每次 PR 合并到 `master` 后，`.github/workflows/server-release.yml` 自动构建 linux/amd64 应用与 Caddy 镜像，最后上传 Actions artifact `camp-server`。服务端不需要 tag 或 Release。应用版本为 `0.2.0`，每次部署通过 Actions 构建编号和完整提交号区分。
 
 `camp-server.tar.gz` 仅含部署 CLI、Compose、示例配置和 `RELEASE.json`。镜像在 `compose.release.yml` 中固定到 digest，不依赖可变标签。对应源码可通过清单中的提交号和应用内源码下载获取。构建产物保留 90 天；若所有成功产物均已过期，可在 `master` 上手动运行该工作流重新生成。
 
@@ -144,6 +144,8 @@ sudo camp autostart             # 查看 Docker 和各服务的开机自启状�
 使用 `always` 时，`camp stop` 停止本次运行，Docker 或 VPS 重启后会再次启动；需要跨重启保持停站时，先执行 `camp autostart off`，再执行 `camp stop`。R2 定时备份的开关独立管理，关闭站点自启不会关闭备份任务；应用和数据库停止期间备份任务将因数据库未运行而报错。
 
 ### 更新应用与素材
+
+升级至 0.2.0 前，核对数据目录 `.config/docker.env` 中的 `HEARTLINK_DELIVERY_SEED`。普通心链房间的新文本使用此密钥和站点来源加密存储，密钥须为 64 字节的 Base64URL 编码。备份时保留原密钥和站点 URL，恢复时一并还原。缺少有效密钥时新文本写入会失败，旧明文消息仍可读取。仅在确认已安排密钥和数据迁移后才更改密钥或站点来源。
 
 `update` 获取独占锁后立即停止旧应用并进入维护状态，再读取凭据、下载最新成功构建的精简部署包、拉取和验证固定摘要镜像、同步素材、备份数据库及执行迁移。新应用启动自检期间仍不开放页面、API 或实时连接；CLI 更新、旧源码归档和 HTTPS 检查完成后才解除维护状态。素材清单中的新增表情会在应用启动时自动注册。数据库、上传文件、配置和证书持续保存在原有目录 / Docker 卷中。
 

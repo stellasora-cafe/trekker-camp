@@ -28,6 +28,9 @@ import { clientSessionErrors } from './client-session-errors.js';
 import { SigninApiService } from './SigninApiService.js';
 import type { FastifyInstance, FastifyPluginOptions, FastifyRequest, FastifyReply, FastifySchema } from 'fastify';
 
+const MULTIPART_MAX_FIELDS = 16;
+const MULTIPART_MAX_FIELD_SIZE = 16 * 1024;
+
 @Injectable()
 export class ApiServerService {
 	constructor(
@@ -58,6 +61,9 @@ export class ApiServerService {
 			limits: {
 				fileSize: this.config.maxFileSize,
 				files: 1,
+				fields: MULTIPART_MAX_FIELDS,
+				fieldSize: MULTIPART_MAX_FIELD_SIZE,
+				parts: MULTIPART_MAX_FIELDS + 1,
 			},
 		});
 
@@ -76,7 +82,7 @@ export class ApiServerService {
 					reply.code(400).type('text/plain').send('Invalid Preflight Request');
 					return;
 				}
-				reply.header('access-control-allow-methods', 'GET,HEAD,POST');
+				reply.header('access-control-allow-methods', request.url.startsWith('/api/agent/v1/') ? 'GET,POST,DELETE' : 'GET,HEAD,POST');
 				reply.header('vary', 'Access-Control-Request-Headers');
 				const requestedHeaders = headers['access-control-request-headers'];
 				if (requestedHeaders !== undefined) reply.header('access-control-allow-headers', requestedHeaders);
@@ -126,7 +132,7 @@ export class ApiServerService {
 			const isReportAbuse = ep.name === 'users/report-abuse';
 			const isCaseCandidate = isCaseEndpoint(ep.name, { encryptionVersion: 1 });
 			const handler = (request: FastifyRequest<ApiRequest>, reply: FastifyReply) => {
-				if (request.method === 'GET' && !allowGet) {
+				if ((request.method === 'GET' || request.method === 'HEAD') && !allowGet) {
 					reply.code(405).send();
 					return;
 				}
@@ -136,25 +142,33 @@ export class ApiServerService {
 			};
 			handlers.set(ep.name, handler);
 			const evidence = isReportAbuse || ep.name === 'heartlink/abuse-appeals/submit';
-			fastify.all<ApiRequest>('/' + ep.name, {
+			fastify.route<ApiRequest>({
+				method: ['GET', 'POST'],
+				url: '/' + ep.name,
+				handler,
 				bodyLimit: evidence ? 3 * 1024 * 1024 : 1024 * 1024,
 				schema: ep.name === 'ping' ? { response: { 200: ep.meta.res } } : undefined,
-			}, handler);
-			if (evidence) fastify.all<ApiRequest>('/client/' + ep.name, { bodyLimit: 3 * 1024 * 1024 }, handler);
+			});
+			if (evidence) fastify.route<ApiRequest>({ method: ['GET', 'POST'], url: '/client/' + ep.name, bodyLimit: 3 * 1024 * 1024, handler });
 		}
 
 		// Share endpoint handlers without duplicating the full Fastify route tree.
 		// Keep the original URL so protocol, session and version checks remain intact.
-		fastify.all<ApiRequest & { Params: { '*': string } }>('/client/*', { bodyLimit: 1024 * 1024 }, (request, reply) => {
-			const handler = handlers.get(request.params['*']);
-			if (!handler) {
-				reply.code(404).send({ error: {
-					message: 'Unknown API endpoint.', code: 'UNKNOWN_API_ENDPOINT',
-					id: '2ca3b769-540a-4f08-9dd5-b5a825b6d0f1', kind: 'client',
-				} });
-				return;
-			}
-			return handler(request, reply);
+		fastify.route<ApiRequest & { Params: { '*': string } }>({
+			method: ['GET', 'POST'],
+			url: '/client/*',
+			bodyLimit: 1024 * 1024,
+			handler: (request, reply) => {
+				const handler = handlers.get(request.params['*']);
+				if (!handler) {
+					reply.code(404).send({ error: {
+						message: 'Unknown API endpoint.', code: 'UNKNOWN_API_ENDPOINT',
+						id: '2ca3b769-540a-4f08-9dd5-b5a825b6d0f1', kind: 'client',
+					} });
+					return;
+				}
+				return handler(request, reply);
+			},
 		});
 
 		for (const apiPrefix of ['', '/client']) {
@@ -244,15 +258,19 @@ export class ApiServerService {
 			}
 		});
 
-		fastify.all('/clear-browser-cache', (request, reply) => {
-			if (['GET', 'POST'].includes(request.method)) {
-				reply.header('Clear-Site-Data', '"cache", "prefetchCache", "prerenderCache", "executionContexts"');
-				reply.code(204);
-				reply.send();
-			} else {
-				reply.code(405);
-				reply.send();
-			}
+		fastify.route({
+			method: ['GET', 'POST'],
+			url: '/clear-browser-cache',
+			handler: (request, reply) => {
+				if (['GET', 'POST'].includes(request.method)) {
+					reply.header('Clear-Site-Data', '"cache", "prefetchCache", "prerenderCache", "executionContexts"');
+					reply.code(204);
+					reply.send();
+				} else {
+					reply.code(405);
+					reply.send();
+				}
+			},
 		});
 
 		// Make sure any unknown path under /api returns HTTP 404 Not Found,

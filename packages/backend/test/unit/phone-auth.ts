@@ -321,8 +321,7 @@ describe('Phone and email verification', () => {
 	test('returns the remaining cooldown in API errors', async () => {
 		const request = { channel: 'sms', purpose: 'signup', address: '13800138000' } as const;
 		await send.exec(request, null, null, undefined, '192.0.2.1');
-		const error = await send.exec(request, null, null, undefined, '192.0.2.1').catch((err: unknown) => err);
-		expect(error).toMatchObject({ code: 'RATE_LIMIT_EXCEEDED', httpStatusCode: 429, info: { retryAfter: 60, resetMs: expect.any(Number) } });
+		await expect(Promise.resolve(send.exec(request, null, null, undefined, '192.0.2.1'))).rejects.toMatchObject({ code: 'RATE_LIMIT_EXCEEDED', httpStatusCode: 429, info: { retryAfter: 60, resetMs: expect.any(Number) } });
 		expect(http.send).toHaveBeenCalledTimes(1);
 	});
 

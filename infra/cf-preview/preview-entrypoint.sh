@@ -199,11 +199,11 @@ setpriv --reuid=misskey --regid=misskey --init-groups \
     env -u PREVIEW_ADMIN_PASSWORD -u CAMP_PREVIEW_SETUP_PASSWORD -u CAMP_PREVIEW_HEARTLINK_SEED \
     HOME=/misskey USER=misskey LOGNAME=misskey node scripts/start.mjs --migrate &
 app_pid=$!
-PREVIEW_EXISTING_ROOT_ID="$existing_root" node "$preview_lib/preview-admin.mjs"
-kill -0 "$app_pid" "$vault_pid"
-touch "$ready"
-node "$preview_lib/preview-admin.mjs" --seed-rest &
+PREVIEW_EXISTING_ROOT_ID="$existing_root" node "$preview_lib/preview-admin.mjs" &
 seed_pid=$!
+wait "$seed_pid"
+seed_pid=
+kill -0 "$app_pid" "$vault_pid"
 
 status=0
 wait -n "$app_pid" "$vault_pid" || status=$?

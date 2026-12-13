@@ -41,7 +41,7 @@ function transferredBytes(dir, entries, locale) {
 const before = closure(baseline);
 const after = closure(candidate);
 assert.equal(after.length, before.length);
-for (const locale of ['scripts', 'zh-CN', 'zh-TW']) {
+for (const locale of ['scripts', 'zh-CN', 'zh-TW', 'ja-JP']) {
 	const previous = transferredBytes(baseline, before, locale);
 	const current = transferredBytes(candidate, after, locale);
 	assert.equal(current, previous, locale);

@@ -34,6 +34,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { onMounted, ref } from 'vue';
+import { ensureHeartlinkUnlocked } from './unlock-heartlink.js';
 import * as Misskey from 'misskey-js';
 import MkButton from '@/components/MkButton.vue';
 import { i18n } from '@/i18n.js';
@@ -61,23 +62,8 @@ async function fetchInvitations() {
 }
 
 async function join(invitation: Misskey.entities.ChatRoomInvitation) {
-	if ((invitation.room as Misskey.entities.ChatRoom & { protocolVersion?: number }).protocolVersion === 1) {
-		await heartlinkRuntime.unlock($i.id).catch(() => {});
-		if (heartlinkRuntime.state.status !== 'unlocked') {
-			const hasCloud = await misskeyApi('heartlink/directory/get', { userId: $i.id }).then(() => true).catch(() => false);
-			const unlocked = await new Promise<boolean>((resolve) => {
-				void os.popupAsyncWithDialog(import('@/components/HeartlinkPinModal.vue').then(x => x.default), {
-					mode: hasCloud && !heartlinkRuntime.state.hasPendingOnboarding ? 'unlock' : 'setup',
-				}, {
-					done: () => resolve(true),
-					canceled: () => resolve(false),
-					closed: () => resolve(heartlinkRuntime.state.status === 'unlocked'),
-				}).then(({ dispose }) => {
-					void dispose;
-				});
-			});
-			if (!unlocked) return;
-		}
+	if (invitation.room.protocolVersion === 1) {
+		if (!await ensureHeartlinkUnlocked($i.id)) return;
 		try {
 			await heartlinkRuntime.joinEncryptedRoom(invitation.room.id, invitation.id);
 		} catch (err) {

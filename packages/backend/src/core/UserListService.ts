@@ -6,6 +6,7 @@
 import { Inject, Injectable, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import * as Redis from 'ioredis';
 import { ModuleRef } from '@nestjs/core';
+import { In } from 'typeorm';
 import type { UserListMembershipsRepository } from '@/models/_.js';
 import type { MiUser } from '@/models/User.js';
 import type { MiUserList } from '@/models/UserList.js';
@@ -71,20 +72,9 @@ export class UserListService implements OnApplicationShutdown, OnModuleInit {
 		if (obj.channel === 'internal') {
 			const { type, body } = obj.message as GlobalEvents['internal']['payload'];
 			switch (type) {
-				case 'userListMemberAdded': {
-					const { userListId, memberId } = body;
-					const members = await this.membersCache.get(userListId);
-					if (members) {
-						members.add(memberId);
-					}
-					break;
-				}
+				case 'userListMemberAdded':
 				case 'userListMemberRemoved': {
-					const { userListId, memberId } = body;
-					const members = await this.membersCache.get(userListId);
-					if (members) {
-						members.delete(memberId);
-					}
+					await this.membersCache.delete(body.userListId);
 					break;
 				}
 				default:
@@ -111,6 +101,7 @@ export class UserListService implements OnApplicationShutdown, OnModuleInit {
 		} as MiUserListMembership);
 
 		this.globalEventService.publishInternalEvent('userListMemberAdded', { userListId: list.id, memberId: target.id });
+		this.globalEventService.publishUserListStream(list.id, 'internalMembershipUpdated', { userId: target.id });
 		this.globalEventService.publishUserListStream(list.id, 'userAdded', await this.userEntityService.pack(target));
 
 		// このインスタンス内にこのリモートユーザーをフォローしているユーザーがいなくても投稿を受け取るためにダミーのユーザーがフォローしたということにする
@@ -128,6 +119,7 @@ export class UserListService implements OnApplicationShutdown, OnModuleInit {
 		});
 
 		this.globalEventService.publishInternalEvent('userListMemberRemoved', { userListId: list.id, memberId: target.id });
+		this.globalEventService.publishUserListStream(list.id, 'internalMembershipUpdated', { userId: target.id });
 		this.globalEventService.publishUserListStream(list.id, 'userRemoved', await this.userEntityService.pack(target));
 	}
 
@@ -147,8 +139,42 @@ export class UserListService implements OnApplicationShutdown, OnModuleInit {
 		}, {
 			withReplies: options.withReplies,
 		});
+
+		this.globalEventService.publishUserListStream(list.id, 'internalMembershipUpdated', { userId: target.id });
 	}
 
+	@bindThis
+	public async removeMemberFromAllLists(listOwner: { id: MiUser['id'] }, target: MiUser, options: { notifyClients?: boolean } = {}) {
+		const removed = await this.userListMembershipsRepository.createQueryBuilder()
+			.delete()
+			.where({
+				userId: target.id,
+				userListUserId: listOwner.id,
+			})
+			.returning(['userListId'])
+			.execute()
+			.then(result => result.raw as Pick<MiUserListMembership, 'userListId'>[]);
+
+		if (removed.length === 0) return;
+
+		for (const { userListId } of removed) {
+			this.globalEventService.publishInternalEvent('userListMemberRemoved', { userListId, memberId: target.id });
+			this.globalEventService.publishUserListStream(userListId, 'internalMembershipUpdated', { userId: target.id });
+		}
+
+		if (!(options.notifyClients ?? true)) return;
+
+		const packedTarget = await this.userEntityService.pack(target);
+		for (const { userListId } of removed) {
+			this.globalEventService.publishUserListStream(userListId, 'userRemoved', packedTarget);
+		}
+	}
+
+	/**
+	 * src が入っているリストに dst を追加する (アカウント移行用)
+	 * - src はリストから外さない
+	 * - リストのメンバー数の上限は確認しない
+	 */
 	@bindThis
 	public dispose(): void {
 		this.redisForSub.off('message', this.onMessage);

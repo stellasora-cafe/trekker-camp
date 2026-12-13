@@ -121,7 +121,7 @@ describe('desktop window controls', () => {
 		const modal = document.createElement('div');
 		page.append(modal);
 		view.container.append(page);
-		const trap = focusTrap(modal);
+		const trap = focusTrap(modal, { zIndex: 1000 });
 		expect(view.container.querySelector<HTMLElement>('[data-camp-window-titlebar]')?.inert).toBe(false);
 		expect(view.getByRole('button', { name: i18n.ts._desktop.closeWindow })).toBeTruthy();
 		trap.release();

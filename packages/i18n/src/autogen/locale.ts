@@ -713,7 +713,7 @@ export interface Locale extends ILocale {
      */
     "cacheRemoteFiles": string;
     /**
-     * 启用此设定时，将在此服务器上缓存远程文件。虽然可以加快图片显示的速度，但是相对的会消耗大量的服务器存储空间。用户角色内的网盘容量决定了这个远程用户能在服务器上保留多少缓存。当超出了这个限制时，旧的文件将从缓存中被删除，成为链接。当禁用此设定时，则是从一开始就将远程文件保留为链接。此时推荐将  的 proxyRemoteFiles 设置为 true 以优化缩略图生成及保护用户隐私。
+     * 启用此设定时，将在此服务器上缓存远程文件。虽然可以加快图片显示的速度，但是相对的会消耗大量的服务器存储空间。用户角色内的网盘容量决定了这个远程用户能在服务器上保留多少缓存。当超出了这个限制时，旧的文件将从缓存中被删除，成为链接。当禁用此设定时，则是从一开始就将远程文件保留为链接。
      */
     "cacheRemoteFilesDescription": string;
     /**
@@ -1445,6 +1445,10 @@ export interface Locale extends ILocale {
      */
     "hasChildFilesOrFolders": string;
     /**
+     * 此目录已指定为默认上传目录。删除后文件将被上传至根目录。
+     */
+    "uploadFolderDeletionConfirm": string;
+    /**
      * 复制链接
      */
     "copyUrl": string;
@@ -1766,7 +1770,7 @@ export interface Locale extends ILocale {
      */
     "withReplies": string;
     /**
-     * 您的账号已连到接以下第三方账号
+     * 您的账号已连接到以下第三方账号
      */
     "connectedTo": string;
     /**
@@ -2816,7 +2820,7 @@ export interface Locale extends ILocale {
      */
     "smtpPass": string;
     /**
-     * 用户名和密码留空可以禁用 SMTP 验证
+     * 将用户名和密码留空可以禁用 SMTP 验证
      */
     "emptyToDisableSmtpAuth": string;
     /**
@@ -3644,7 +3648,7 @@ export interface Locale extends ILocale {
      */
     "customCss": string;
     /**
-     * 这些设置必须有相关的基础知识，不当的配置可能导致客户端无法正常使用。
+     * 进行这些设置必须具备相关的基础知识，不当的配置可能导致客户端无法正常使用。
      */
     "customCssWarn": string;
     /**
@@ -4107,6 +4111,10 @@ export interface Locale extends ILocale {
      * 因文件类型被禁止而无法上传。
      */
     "cannotUploadBecauseUnallowedFileType": string;
+    /**
+     * 无法上传到目标目录。请确认默认上传目录的设置。
+     */
+    "cannotUploadBecauseNoSuchFolder": string;
     /**
      * 测试
      */
@@ -5260,6 +5268,10 @@ export interface Locale extends ILocale {
      */
     "noDescription": string;
     /**
+     * 一次最多可选择 {max} 个文件
+     */
+    "driveFileSelectionLimitReached": ParameterizedString<"max">;
+    /**
      * 在关注时始终确认
      */
     "alwaysConfirmFollow": string;
@@ -5851,6 +5863,10 @@ export interface Locale extends ILocale {
          * 边框宽度
          */
         "borderThickness": string;
+        /**
+         * 圆角半径
+         */
+        "borderRadius": string;
         /**
          * 标签宽度
          */
@@ -6866,6 +6882,10 @@ export interface Locale extends ILocale {
          * 自动播放链接预览中的嵌入式播放器
          */
         "autoplayEmbededPlayerOfUrlPreview": string;
+        /**
+         * 自动展开链接预览
+         */
+        "expandUrlPreviewAutomatically": string;
         "_chat": {
             /**
              * 显示发送者的名字
@@ -14045,6 +14065,14 @@ export interface Locale extends ILocale {
              */
             "pixelate": string;
             /**
+             * 晕影
+             */
+            "vignette": string;
+            /**
+             * 泛光
+             */
+            "bloom": string;
+            /**
              * 色彩校正
              */
             "colorAdjust": string;
@@ -14126,6 +14154,10 @@ export interface Locale extends ILocale {
              * 不透明度
              */
             "opacity": string;
+            /**
+             * 叠加混合
+             */
+            "additiveBlend": string;
             /**
              * 标准化
              */

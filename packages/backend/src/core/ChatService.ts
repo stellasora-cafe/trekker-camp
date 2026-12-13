@@ -31,7 +31,7 @@ import { NotificationService } from '@/core/NotificationService.js';
 import { ModerationLogService } from '@/core/ModerationLogService.js';
 
 import { visibleRoomMessage } from './heartlink/room-access.js';
-import { decryptRoomTextAtRest, encryptRoomTextAtRest, MAX_STORED_ROOM_TEXT_LENGTH } from './heartlink/room-at-rest.js';
+import { encryptRoomTextAtRest, findRoomTextMatches, MAX_STORED_ROOM_TEXT_LENGTH } from './heartlink/room-at-rest.js';
 
 export const MAX_ROOM_MEMBERS = 50;
 @Injectable()
@@ -226,12 +226,16 @@ export class ChatService {
 		check(message.toRoomId != null && message.encryptionVersion === 0, 'upgrade');
 		check(await this.canReadRoomMessage(me.id, message.id), 'denied');
 		const clean = reaction.trim();
-		check(clean.length > 0 && clean.length <= 256);
+		check(clean.length > 0 && clean.length <= 256 && !clean.includes('/'));
 
 		const entry = `${me.id}/${clean}`;
-		if (message.reactions.includes(entry)) return;
-		const updated = [...message.reactions, entry];
-		await this.chatMessagesRepository.update(message.id, { reactions: updated });
+		const result = await this.chatMessagesRepository.createQueryBuilder()
+			.update()
+			.set({ reactions: () => 'array_append("reactions", CAST(:entry AS varchar))' })
+			.where({ id: message.id, encryptionVersion: 0 })
+			.andWhere('NOT (:entry = ANY("reactions"))', { entry })
+			.execute();
+		if (!result.affected) return;
 
 		const packedUser = await this.userEntityService.pack(me.id);
 		this.globalEventService.publishChatRoomStream(message.toRoomId, 'react', {
@@ -247,12 +251,16 @@ export class ChatService {
 		check(message.toRoomId != null && message.encryptionVersion === 0, 'upgrade');
 		check(await this.canReadRoomMessage(me.id, message.id), 'denied');
 		const clean = reaction.trim();
-		check(clean.length > 0 && clean.length <= 256);
+		check(clean.length > 0 && clean.length <= 256 && !clean.includes('/'));
 
 		const entry = `${me.id}/${clean}`;
-		if (!message.reactions.includes(entry)) return;
-		const updated = message.reactions.filter(r => r !== entry);
-		await this.chatMessagesRepository.update(message.id, { reactions: updated });
+		const result = await this.chatMessagesRepository.createQueryBuilder()
+			.update()
+			.set({ reactions: () => 'array_remove("reactions", CAST(:entry AS varchar))' })
+			.where({ id: message.id, encryptionVersion: 0 })
+			.andWhere('(:entry = ANY("reactions"))', { entry })
+			.execute();
+		if (!result.affected) return;
 
 		const packedUser = await this.userEntityService.pack(me.id);
 		this.globalEventService.publishChatRoomStream(message.toRoomId, 'unreact', {
@@ -671,12 +679,7 @@ export class ChatService {
 			this.userBlockingService.checkBlocked(inviteeId, inviterId),
 			this.userBlockingService.checkBlocked(inviterId, inviteeId),
 		]);
-		if (blocked) {
-			throw new Error('blocked');
-		}
-		if (blocking) {
-			throw new Error('blocking');
-		}
+		check(!blocked && !blocking, 'denied');
 	}
 
 	@bindThis
@@ -692,19 +695,13 @@ export class ChatService {
 
 		const room = await this.chatRoomsRepository.findOneByOrFail({ id: roomId, ownerId: inviterId });
 
-		if (await this.isRoomMember(room, inviteeId)) {
-			throw new Error('already member');
-		}
+		check(!await this.isRoomMember(room, inviteeId), 'conflict');
 
 		const existingInvitation = await this.chatRoomInvitationsRepository.findOneBy({ roomId, userId: inviteeId });
-		if (existingInvitation) {
-			throw new Error('already invited');
-		}
+		check(!existingInvitation, 'conflict');
 
 		const membershipsCount = await this.chatRoomMembershipsRepository.countBy({ roomId });
-		if (membershipsCount >= MAX_ROOM_MEMBERS) {
-			throw new Error('room is full');
-		}
+		check(membershipsCount < MAX_ROOM_MEMBERS, 'conflict');
 
 		await this.checkRoomInvitationBlocks(inviterId, inviteeId);
 
@@ -757,7 +754,8 @@ export class ChatService {
 		await this.chatRoomsRepository.manager.transaction(async tx => {
 			const room = await tx.findOne(MiChatRoom, { where: { id: roomId }, lock: { mode: 'pessimistic_write' } });
 			check(room?.protocolVersion === 0, 'conflict');
-			const invitation = await tx.findOneByOrFail(MiChatRoomInvitation, { roomId, userId, ignored: false });
+			const invitation = await tx.findOneBy(MiChatRoomInvitation, { roomId, userId, ignored: false });
+			check(invitation, 'denied');
 			const membershipsCount = await tx.countBy(MiChatRoomMembership, { roomId });
 			check(membershipsCount < MAX_ROOM_MEMBERS, 'conflict');
 
@@ -872,32 +870,37 @@ export class ChatService {
 
 		q.andWhere('message.encryptionVersion = 0').andWhere('(message.toRoomId IS NULL OR ' + visibleRoomMessage + ')', { viewer: meId });
 
-		q.leftJoinAndSelect('message.file', 'file');
-		q.leftJoinAndSelect('message.fromUser', 'fromUser');
-		q.leftJoinAndSelect('message.toUser', 'toUser');
-		q.leftJoinAndSelect('message.toRoom', 'toRoom');
-		q.leftJoinAndSelect('toRoom.owner', 'toRoomOwner');
-
-		if (params.roomId) {
+		const needle = query.toLowerCase();
+		if (params.userId) {
+			q.andWhere('LOWER(message.text) LIKE :q', { q: `%${sqlLikeEscape(needle)}%` });
+		} else {
+			// Search visible v0 text in bounded batches, including older rows and searches across rooms.
+			// Hydrate only the matches, rechecking membership and history floors in the final query.
 			const origin = new URL(this.config.url).origin;
-			const needle = query.toLowerCase();
-			const candidates = await q.orderBy('message.id', 'DESC').take(Math.max(limit * 10, 500)).getMany();
-			const matched: MiChatMessage[] = [];
-			for (const candidate of candidates) {
-				const plain = decryptRoomTextAtRest(origin, candidate.toRoomId, candidate.text);
-				if (plain != null && plain.toLowerCase().includes(needle)) {
-					matched.push(candidate);
-					if (matched.length >= limit) break;
-				}
+			const matches: string[] = [];
+			const batchSize = 500;
+			const scan = q.clone().select(['message.id', 'message.toRoomId', 'message.text'])
+				.andWhere('message.text IS NOT NULL')
+				.orderBy('message.id', 'DESC').take(batchSize);
+			let before: string | undefined;
+			while (matches.length < limit) {
+				const batch = scan.clone();
+				if (before != null) batch.andWhere('message.id < :before', { before });
+				const rows = await batch.getMany();
+				matches.push(...findRoomTextMatches(origin, rows, needle, limit - matches.length));
+				if (rows.length < batchSize) break;
+				before = rows[rows.length - 1].id;
 			}
-			return matched;
+			if (matches.length === 0) return [];
+			q.andWhere('message.id IN (:...matches)', { matches });
 		}
 
-		q.andWhere('LOWER(message.text) LIKE :q', { q: `%${ sqlLikeEscape(query.toLowerCase()) }%` });
-
-		const messages = await q.orderBy('message.id', 'DESC').take(limit).getMany();
-
-		return messages;
+		return q.leftJoinAndSelect('message.file', 'file')
+			.leftJoinAndSelect('message.fromUser', 'fromUser')
+			.leftJoinAndSelect('message.toUser', 'toUser')
+			.leftJoinAndSelect('message.toRoom', 'toRoom')
+			.leftJoinAndSelect('toRoom.owner', 'toRoomOwner')
+			.orderBy('message.id', 'DESC').take(limit).getMany();
 	}
 
 	@bindThis

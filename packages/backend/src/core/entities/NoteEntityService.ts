@@ -4,6 +4,7 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
+import { limitUserEmojis } from '@/misc/extract-custom-emojis-from-mfm.js';
 import { EntityNotFoundError, In } from 'typeorm';
 import { ModuleRef } from '@nestjs/core';
 import { DI } from '@/di-symbols.js';
@@ -667,23 +668,34 @@ export class NoteEntityService implements OnModuleInit {
 
 	@bindThis
 	public aggregateNoteEmojis(notes: MiNote[]) {
-		let emojis: { name: string | null; host: string | null; }[] = [];
+		const emojis: { name: string | null; host: string | null; }[] = [];
+		const pushEmojis = (names: string[], host: string | null) => {
+			for (const name of names) {
+				emojis.push(this.customEmojiService.parseEmojiStr(name, host));
+			}
+		};
+
+		const processedUserIds = new Set<MiUser['id']>();
+		const pushUserEmojis = (user: MiUser, host: string | null) => {
+			if (processedUserIds.has(user.id)) return;
+			processedUserIds.add(user.id);
+			pushEmojis(limitUserEmojis(user.emojis), host);
+		};
+
 		for (const note of notes) {
-			emojis = emojis.concat(note.emojis
-				.map(e => this.customEmojiService.parseEmojiStr(e, note.userHost)));
+			pushEmojis(note.emojis, note.userHost);
 			if (note.renote) {
-				emojis = emojis.concat(note.renote.emojis
-					.map(e => this.customEmojiService.parseEmojiStr(e, note.renote!.userHost)));
+				pushEmojis(note.renote.emojis, note.renote.userHost);
 				if (note.renote.user) {
-					emojis = emojis.concat(note.renote.user.emojis
-						.map(e => this.customEmojiService.parseEmojiStr(e, note.renote!.userHost)));
+					pushUserEmojis(note.renote.user, note.renote.userHost);
 				}
 			}
-			const customReactions = Object.keys(note.reactions).map(x => this.reactionService.decodeReaction(x)).filter(x => x.name != null) as typeof emojis;
-			emojis = emojis.concat(customReactions);
+			for (const reaction of Object.keys(note.reactions)) {
+				const decoded = this.reactionService.decodeReaction(reaction);
+				if (decoded.name != null) emojis.push({ name: decoded.name, host: decoded.host ?? null });
+			}
 			if (note.user) {
-				emojis = emojis.concat(note.user.emojis
-					.map(e => this.customEmojiService.parseEmojiStr(e, note.userHost)));
+				pushUserEmojis(note.user, note.userHost);
 			}
 		}
 		return emojis.filter(x => x.name != null && x.host != null) as { name: string; host: string; }[];
