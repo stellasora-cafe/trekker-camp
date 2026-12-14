@@ -6127,11 +6127,11 @@ export interface Locale extends ILocale {
          */
         "thisUserNotAllowedChatAnyone": string;
         /**
-         * 谁可以发起心链
+         * 谁可以向我发起私信请求
          */
         "chatAllowedUsers": string;
         /**
-         * 主动发起心链时，对方将不受此设置限制。
+         * 新私信会先放在「私信请求」里，回复后才会进入会话列表。你主动联系过的人仍可以回复你。
          */
         "chatAllowedUsers_note": string;
         "_chatAllowedUsers": {
@@ -6159,11 +6159,51 @@ export interface Locale extends ILocale {
     };
     "_heartlink": {
         /**
+         * 私信请求
+         */
+        "dmRequests": string;
+        /**
+         * 未加密
+         */
+        "dmPlain": string;
+        /**
+         * 已启用端到端加密
+         */
+        "dmEncrypted": string;
+        /**
+         * 对方回复前，消息和附件未加密，服务器可以读取。请勿发送敏感信息。
+         */
+        "dmRequestNotice": string;
+        /**
+         * 从你的第一条回复起，此对话将启用端到端加密。此前的消息仍未加密。
+         */
+        "dmReplyNotice": string;
+        /**
+         * 未加密私信最多 3036 字节，约 1012 个汉字。请分条发送。
+         */
+        "dmRequestTooLong": string;
+        /**
+         * 这份草稿原本要加密发送。现在发送将作为未加密的私信请求，服务器可以读取。仍要发送吗？
+         */
+        "dmDraftConfirm": string;
+        /**
+         * 发送时对话状态已变化，附件原件已上传至网盘，尚未发送给对方。请检查草稿后再发送。
+         */
+        "dmUploadChanged": string;
+        /**
+         * 发送时对话状态已变化，未加密的请求没有送达。服务器已收到这次请求，请检查草稿后再发送。
+         */
+        "dmRequestChanged": string;
+        /**
+         * 暂时无法确认私信的加密状态，请重试。
+         */
+        "dmStatusFailed": string;
+        /**
          * 验证联系人
          */
         "verifyContact": string;
         /**
-         * 核对双方的公开验证码或当面扫码，确认心链端到端加密身份未被替换。
+         * 请通过可信渠道与对方核对双人核对码，或互相复制并粘贴核验数据。
          */
         "verifyContactDescription": string;
         /**
@@ -6175,7 +6215,7 @@ export interface Locale extends ILocale {
          */
         "bilateralCode": string;
         /**
-         * 双人核对二维码
+         * 复制核验数据
          */
         "bilateralQr": string;
         /**
@@ -6211,7 +6251,7 @@ export interface Locale extends ILocale {
          */
         "codeCopied": string;
         /**
-         * 核对通过，已将此联系人标记为已验证并同步至您的设备。
+         * 核对通过，已在这台设备上将此联系人标记为已验证。
          */
         "qrVerifySuccess": string;
         /**
@@ -6223,7 +6263,7 @@ export interface Locale extends ILocale {
          */
         "pinSetupTitle": string;
         /**
-         * 心链使用后量子端到端加密保护私聊与群聊。6 位数字密码仅用于在换新设备登录时恢复云端聊天记录，日常打开完全无感、无需重复输入。
+         * 设置 6 位数字密码后即可发私信，换设备时用它恢复加密记录。私信从收件人首次回复起启用端到端加密，之前的消息未加密。
          */
         "pinSetupDescription": string;
         /**
@@ -6231,7 +6271,7 @@ export interface Locale extends ILocale {
          */
         "pinUnlockTitle": string;
         /**
-         * 检测到新设备登录。输入一次 6 位密码即可同步并解密您的全部云端心链历史。
+         * 输入之前设置的 6 位心链密码，在此设备上恢复加密记录。
          */
         "pinUnlockDescription": string;
         /**
@@ -6263,7 +6303,7 @@ export interface Locale extends ILocale {
          */
         "pinConfirmPlaceholder": string;
         /**
-         * 请输入当前账号登录密码以核验身份
+         * 当前账号的登录密码
          */
         "accountPasswordPlaceholder": string;
         /**
@@ -6303,9 +6343,77 @@ export interface Locale extends ILocale {
          */
         "pinProcessing": string;
         /**
+         * 上次设置尚未完成。继续后仍使用上次设置的心链密码。如需更换，可在解锁后前往「设置 → 安全」。
+         */
+        "pinResume": string;
+        /**
+         * 密钥已在本机恢复。请继续完成设备登记。
+         */
+        "recoveryResume": string;
+        /**
+         * 继续上次重置
+         */
+        "pinResumeReset": string;
+        /**
+         * 继续上次操作
+         */
+        "pinResumeSubmit": string;
+        /**
+         * 此账号使用 6 位心链密码。请切换到数字密码解锁。
+         */
+        "pinRequired": string;
+        /**
+         * 此账号使用后备恢复码。请切换到恢复码解锁。
+         */
+        "recoveryRequired": string;
+        /**
+         * 暂时无法核验心链密钥目录，请稍后重试。无需重置密码。
+         */
+        "witnessUnavailable": string;
+        /**
+         * 无法核验加密数据，请重试或在已解锁的设备上检查心链设置。
+         */
+        "verificationFailed": string;
+        /**
+         * 当前无法发送，请检查双方的心链权限和关注关系。
+         */
+        "accessDenied": string;
+        /**
+         * 当前设备的心链授权已失效，请重新解锁。
+         */
+        "deviceRevoked": string;
+        /**
+         * 心链加密服务未能启动，请重试或刷新页面。
+         */
+        "workerFailed": string;
+        /**
+         * 心链状态已更新，请重试。
+         */
+        "stateChanged": string;
+        /**
+         * 请先切换到要授权的账号，再打开此授权页面。
+         */
+        "switchAccount": string;
+        /**
+         * 解锁后查看加密消息
+         */
+        "lockedMessage": string;
+        /**
+         * 加密消息
+         */
+        "encryptedMessage": string;
+        /**
+         * 附件加载失败
+         */
+        "attachmentFailed": string;
+        /**
          * 密码错误次数已达上限，当前金库槽已锁定。请使用已登录设备更换密码或使用 256 位后备恢复码。
          */
         "pinLocked": string;
+        /**
+         * 请稍等片刻再试。本次未扣除密码尝试次数。
+         */
+        "pinCooldown": string;
         /**
          * 心链金库暂不可用，请稍后重试。
          */
@@ -6375,11 +6483,35 @@ export interface Locale extends ILocale {
          */
         "securityRotatePin": string;
         /**
-         * 已成功修改 6 位心链密码，新设备将使用新密码恢复历史记录。
+         * 检查收件密钥
+         */
+        "checkInbox": string;
+        /**
+         * 更新收件密钥
+         */
+        "renewInbox": string;
+        /**
+         * 收件密钥仍然有效，无需更新。
+         */
+        "inboxValid": string;
+        /**
+         * 收件密钥已过期。请在这里或「设置 → 安全 → 加密心链」中更新。
+         */
+        "inboxExpired": string;
+        /**
+         * 有成员的收件密钥已过期，请对方在「设置 → 安全 → 加密心链」中检查收件密钥后重试。
+         */
+        "peerInboxExpired": string;
+        /**
+         * 更新收件密钥会保留聊天记录和心链密码。已授权的心链智能体将停止访问，需要重新授权。确认更新吗？
+         */
+        "renewInboxWarning": string;
+        /**
+         * 心链恢复方式已更新。请妥善保管新的密码或后备恢复码。
          */
         "securityRotateSuccess": string;
         /**
-         * 已重置加密心链并启用新的 6 位密码。
+         * 已重置加密心链，新的密钥已生效。
          */
         "securityResetSuccess": string;
         /**
@@ -6399,11 +6531,11 @@ export interface Locale extends ILocale {
          */
         "bilateralCodeHint": string;
         /**
-         * 256 位后备恢复码（可选）
+         * 请保存 256 位恢复码
          */
         "recoveryCodeTitle": string;
         /**
-         * 您也可以在设置中随时生成并离线保存 256 位后备恢复码，用于遗忘 6 位密码时的兜底找回。
+         * 当前未配置密码金库，换设备时需要这份恢复码。请立即复制并离线保存，切勿转发给他人。
          */
         "recoveryCodeDescription": string;
         /**
@@ -6415,11 +6547,15 @@ export interface Locale extends ILocale {
          */
         "copyRecoveryCode": string;
         /**
+         * 浏览器未能复制恢复码，请手动选中并保存后再关闭。
+         */
+        "copyRecoveryFailed": string;
+        /**
          * 后备恢复码已复制，请妥善离线保存。
          */
         "recoveryCodeCopied": string;
         /**
-         * 心链已升级为端到端加密，当前会话为只读。设置 6 位密码后即可继续发送消息。
+         * 设置心链密码后才能发送消息。
          */
         "readonlyNeedSelfSetup": string;
         /**
@@ -6427,7 +6563,7 @@ export interface Locale extends ILocale {
          */
         "readonlySetupNow": string;
         /**
-         * 当前设备尚未解锁心链加密密钥，解锁后即可查看并发送加密消息。
+         * 解锁心链后即可查看和发送加密消息。
          */
         "readonlyNeedUnlock": string;
         /**
@@ -6435,7 +6571,7 @@ export interface Locale extends ILocale {
          */
         "readonlyUnlockNow": string;
         /**
-         * 对方尚未启用加密心链，当前旧会话为只读（仍可查看与删除历史记录）。
+         * 对方暂时无法接收加密消息，请稍后重试。
          */
         "readonlyPeerNotUpgraded": string;
         /**
@@ -6459,9 +6595,25 @@ export interface Locale extends ILocale {
          */
         "legacyDraftClear": string;
         /**
+         * 草稿中的网盘文件加载失败，请重试或移除附件。
+         */
+        "draftFileUnavailable": string;
+        /**
          * 新成员可见历史消息
          */
         "roomHistoryVisible": string;
+        /**
+         * 请在设置好心链密码后，联系群主重新发送加密邀请。
+         */
+        "inviteReissueRequired": string;
+        /**
+         * 对方还没有设置心链密码。等对方设置好后，请再次发出邀请。
+         */
+        "invitePendingSetup": string;
+        /**
+         * 部分群聊密钥尚未同步，请重试。
+         */
+        "historySyncFailed": string;
         /**
          * 开启后（默认），新加入的成员可查看入群前的群聊历史；关闭后仅可查看入群后的消息。
          */
@@ -6479,9 +6631,25 @@ export interface Locale extends ILocale {
          */
         "unableToDecrypt": string;
         /**
+         * 这条消息使用重置前的密钥加密，当前身份无法解密。
+         */
+        "beforeReset": string;
+        /**
          * 正在后台同步并检索更早的加密消息…
          */
         "searchingOlderEncrypted": string;
+        /**
+         * 在本机搜索私信和加密房间消息
+         */
+        "searchEncrypted": string;
+        /**
+         * 加密群聊
+         */
+        "encryptedRoom": string;
+        /**
+         * 部分加密消息暂时无法读取。请稍后重新搜索。
+         */
+        "searchIncomplete": string;
         /**
          * 已在本地完成安全检索
          */

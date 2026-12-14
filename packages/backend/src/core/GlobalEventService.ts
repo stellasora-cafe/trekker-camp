@@ -76,6 +76,7 @@ export interface MainEventTypes {
 	heartlinkDelegationRevoked: { delegationId: string };
 	heartlinkAppealNotice: { reportId: string; appealId: string; convId: string; accusedConvSeqs: string[]; allowedWindow: string[]; maxAppealMessages: number; deadlineAt: string | null };
 	heartlinkVaultUpdated: { objectId: string };
+	chatHistoryChanged: { userId: string; hasUnread?: boolean };
 	newChatMessage: Packed<'ChatMessage'>;
 	readAllAnnouncements: undefined;
 	myTokenRegenerated: undefined;

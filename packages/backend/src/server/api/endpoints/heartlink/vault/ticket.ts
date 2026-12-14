@@ -5,7 +5,7 @@
 
 import { Injectable } from '@nestjs/common';
 import { Endpoint } from '@/server/api/endpoint-base.js';
-import { HeartlinkKeyService } from '@/core/heartlink/HeartlinkKeyService.js';
+import { HeartlinkVaultService } from '@/core/heartlink/HeartlinkVaultService.js';
 import { ticketResponse } from '@/core/heartlink/api-schemas.js';
 import { errors } from '@/core/heartlink/protocol.js';
 
@@ -19,6 +19,7 @@ export const meta = {
 export const paramDef = {
 	type: 'object',
 	properties: {
+		clientHello: { type: 'string', minLength: 1, maxLength: 1024 },
 		nodeId: { type: 'string', enum: ['vps', 'cf', 'vercel'] },
 		op: { type: 'string', enum: ['register', 'replace', 'activate', 'destroy', 'eval', 'confirm', 'status', 'manifest-head'] },
 	},
@@ -27,9 +28,9 @@ export const paramDef = {
 
 @Injectable()
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
-	constructor(key: HeartlinkKeyService) {
+	constructor(vault: HeartlinkVaultService) {
 		super(meta, paramDef, async (ps, me) => {
-			return { ticket: key.signVaultTicket(me.id, ps.op, ps.nodeId) };
+			return vault.ticket(me.id, ps.op, ps.nodeId, ps.clientHello);
 		});
 	}
 }

@@ -42,7 +42,8 @@ export class MainChannel extends Channel {
 	private async onData(data: EventTypesToEventPayload<MainEventTypes>) {
 		if (this.connection.token && (data.type === 'heartlinkEpochCommitted' || data.type === 'heartlinkSecurityChanged' ||
 			data.type === 'heartlinkVaultUpdated' || data.type === 'heartlinkAppealNotice' ||
-			(data.type === 'newChatMessage' && data.body.encryptionVersion === 1))) return;
+			data.type === 'chatHistoryChanged' ||
+			(data.type === 'newChatMessage' && (data.body.encryptionVersion === 1 || !this.connection.token.permission.includes('read:chat'))))) return;
 		if (data.type === 'newChatMessage' && data.body.toRoomId && !await this.chat.canReadRoomMessage(this.user!.id, data.body.id)) return;
 		switch (data.type) {
 			case 'notification': {

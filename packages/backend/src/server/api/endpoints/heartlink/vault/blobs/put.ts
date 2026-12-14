@@ -15,7 +15,13 @@ export const meta = {
 	tags: ['chat'], requireCredential: true, secure: true, kind: 'write:chat',
 	limit: { duration: 60000, max: 240 },
 	errors,
-	res: blobResponse,
+	res: {
+		...blobResponse,
+		properties: {
+			...blobResponse.properties,
+			pinReceipts: { type: 'string', optional: true, nullable: false },
+		},
+	},
 } as const;
 
 export const paramDef = {
@@ -30,6 +36,7 @@ export const paramDef = {
 		blob: { type: 'string', pattern: '^[A-Za-z0-9_-]+$', maxLength: 900000 },
 		signature: { type: 'string', minLength: 1, maxLength: 65536 },
 		opId: { type: 'string', minLength: 1, maxLength: 128 },
+		pinRelay: { type: 'string', pattern: '^[A-Za-z0-9_-]+$', maxLength: 131072 },
 		password: { type: 'string', minLength: 1, maxLength: 1024 },
 		token: { type: 'string', minLength: 1, maxLength: 256 },
 	},

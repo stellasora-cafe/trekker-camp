@@ -13,7 +13,7 @@ import { parseHead } from './manifest.js';
 import type { Head } from './manifest.js';
 import { binary, id, integer, nodes, pair, prefix, readBody, tuple } from './protocol.js';
 import type { Operation } from './protocol.js';
-import { checkReceipt } from './slots.js';
+import { checkReceipt, parseBinding } from './slots.js';
 import type { Binding } from './slots.js';
 import { verifySth } from './witness-engine.js';
 import type { SignedSth, WitnessConfig } from './witness-engine.js';
@@ -24,11 +24,13 @@ export interface ClientConfig {
 	providerId: string;
 	profileId: string;
 	nodeKeys: Record<NodeId, HybridPair>;
-	ticket(node: NodeId, op: Operation): Promise<Cbor>;
+	// A site relay can forward the public client hello with its one-use ticket.
+	ticket(node: NodeId, op: Operation, clientHello: Cbor): Promise<Cbor | { hello: ServerHello }>;
 	transport?: typeof fetch;
 	timeoutMs?: number;
 }
 export interface Signer { keyId: string; secret: HybridPair }
+interface EvalState { node: NodeId; locked: boolean; remaining: number; nextAllowedAt: number; latency: number }
 
 async function requireEveryNode<T>(requests: Promise<T>[]) {
 	const results = await Promise.allSettled(requests);
@@ -36,6 +38,22 @@ async function requireEveryNode<T>(requests: Promise<T>[]) {
 		if (result.status === 'rejected') throw result.reason;
 		return result.value;
 	});
+}
+
+// Ticket issuance can include the node handshake. Count it against the same
+// deadline as the read even for an RPC transport that is still awaiting HTTP.
+async function beforeDeadline<T>(task: Promise<T>, signal: AbortSignal) {
+	let abort!: () => void;
+	const timeout = new Promise<never>((_, reject) => {
+		abort = () => reject(signal.reason);
+		if (signal.aborted) abort();
+		else signal.addEventListener('abort', abort, { once: true });
+	});
+	try {
+		return await Promise.race([task, timeout]);
+	} finally {
+		signal.removeEventListener('abort', abort);
+	}
 }
 
 export interface PinRegistration {
@@ -55,6 +73,8 @@ export interface PinChange {
 	// on the trusted device, and discard immediately after activation.
 	localJournal: Sealed;
 }
+// Null asks the client to finish the committed backup directly on the three nodes.
+export type RegisterBatch = (registration: PinRegistration, sealed: readonly Cbor[]) => Promise<Cbor>;
 interface ChangeOptions {
 	pin: string;
 	bk: Uint8Array;
@@ -76,66 +96,171 @@ export interface FreshnessOptions extends Pick<WitnessConfig, 'logId' | 'keyId' 
 	now?: number;
 }
 export class ThresholdVaultClient {
+	private attemptSnapshot?: { binding: readonly Cbor[]; states: EvalState[]; time: number };
+	private prepared?: Awaited<ReturnType<ThresholdVaultClient['deriveRegistration']>>;
+	private readonly ready: Awaited<ReturnType<ThresholdVaultClient['openChannel']>>[] = [];
 	constructor(readonly config: ClientConfig) {}
-	private async send(node: NodeId, action: string, body?: Cbor) {
+
+	// Handshakes are independent of the PIN. Never send a share or an evaluation here.
+	async warmup(operation: 'eval' | 'register' | 'replace' | 'status' | 'manifest-head') {
+		const results = await Promise.allSettled(nodes.map(node => this.openChannel(node, operation)));
+		for (const result of results) if (result.status === 'fulfilled') this.ready.push(result.value);
+	}
+
+	takeWarmup(source: ThresholdVaultClient) {
+		requireValid(source.config.origin === this.config.origin && source.config.userId === this.config.userId &&
+			source.config.profileId === this.config.profileId && source.config.providerId === this.config.providerId &&
+			nodes.every(node => sameCbor(source.config.nodeKeys[node], this.config.nodeKeys[node])));
+		this.ready.push(...source.ready.splice(0));
+		this.attemptSnapshot = source.attemptSnapshot;
+		source.attemptSnapshot = undefined;
+		this.prepared?.clear();
+		this.prepared = source.prepared;
+		source.prepared = undefined;
+	}
+
+	close() {
+		this.attemptSnapshot = undefined;
+		this.prepared?.clear();
+		this.prepared = undefined;
+		for (const channel of this.ready.splice(0)) channel.close();
+	}
+
+	private async send(node: NodeId, action: string, body?: Cbor, deadline?: AbortSignal) {
 		const cfg = this.config;
 		const request = new Request(new URL(prefix + node + '/' + action, cfg.origin), {
 			method: body === undefined ? 'GET' : 'POST', headers: { 'x-heartlink-user': cfg.userId, 'content-type': 'application/cbor' },
-			body: body === undefined ? undefined : encodeCbor(body), redirect: 'error', signal: AbortSignal.timeout(cfg.timeoutMs ?? 20000),
+			body: body === undefined ? undefined : encodeCbor(body), redirect: 'error', signal: deadline ?? AbortSignal.timeout(cfg.timeoutMs ?? 20000),
 		});
 		const response = await (cfg.transport ?? fetch)(request);
 		requireValid(response.ok, 'Vault node unavailable');
 		return readBody(response);
 	}
-	async channel(node: NodeId, operation: Operation) {
+	async channel(node: NodeId, operation: Operation, deadline?: AbortSignal) {
+		const index = this.ready.findIndex(ch => ch.node === node && ch.operation === operation);
+		if (index >= 0) {
+			const [cached] = this.ready.splice(index, 1);
+			if (cached.expires > Date.now() + 5000) return cached;
+			cached.close();
+		}
+		return this.openChannel(node, operation, deadline);
+	}
+
+	private async openChannel(node: NodeId, operation: Operation, deadline?: AbortSignal) {
 		const cfg = this.config;
 		const client = createVaultClientHello(cfg.userId, node, cfg.providerId, cfg.profileId);
-		const ticket = await cfg.ticket(node, operation);
-		const hello = await this.send(node, 'hello', [operation, ticket, client]) as ServerHello;
+		const handshake = deadline ?? AbortSignal.timeout(cfg.timeoutMs ?? 8000);
+		const ticket = await beforeDeadline(cfg.ticket(node, operation, client), handshake);
+		const hello = ticket && typeof ticket === 'object' && 'hello' in ticket
+			? ticket.hello : await this.send(node, 'hello', [operation, ticket, client], handshake) as ServerHello;
 		requireValid(hello[0][6] <= Date.now() + 120000);
 		const { ciphertext, session } = establishVaultClientSession(cfg.origin, client, hello, cfg.nodeKeys[node]);
 		let kem: Uint8Array | null = ciphertext;
-		return {
-			close: () => session.close(),
-			call: async (action: Operation, payload: Cbor) => {
-				const outbound = await session.encrypt(action, encodeCbor(payload));
-				const envelope = [hello[0][4], kem, outbound];
+		const wrap = async (action: Operation, payload: Cbor) => {
+			const clear = encodeCbor(payload);
+			try {
+				const outbound = await session.encrypt(action, clear);
+				const envelope = [hello[0][4], kem, outbound] as const;
 				kem = null;
-				const response = await this.send(node, action, envelope);
-				const clear = await session.decrypt(action, response as VaultRecord);
-				try {
-					const result = decodeCbor(clear);
-					requireValid(!(result instanceof Map && result.has('error')), 'Vault operation rejected');
-					return result;
-				} finally {
-					clear.fill(0);
-				}
+				return envelope;
+			} finally {
+				clear.fill(0);
+			}
+		};
+		const unwrap = async (action: Operation, response: Cbor) => {
+			const clear = await session.decrypt(action, response as VaultRecord);
+			try {
+				const result = decodeCbor(clear);
+				requireValid(!(result instanceof Map && result.has('error')), 'Vault operation rejected');
+				return result;
+			} finally {
+				clear.fill(0);
+			}
+		};
+		return {
+			node, operation, expires: hello[0][6], wrap, unwrap, close: () => session.close(),
+			call: async (action: Operation, payload: Cbor, limit = deadline) => {
+				const envelope = await wrap(action, payload);
+				return unwrap(action, await this.send(node, action, envelope, limit));
 			},
 		};
 	}
 	async call(node: NodeId, action: Operation, payload: Cbor) {
-		const channel = await this.channel(node, action);
+		const readOnly = action === 'status' || (action === 'manifest-head' && Array.isArray(payload) && payload[0] === 'read');
+		const channel = await this.channel(node, action, readOnly ? AbortSignal.timeout(this.config.timeoutMs ?? 8000) : undefined);
 		try {
 			return await channel.call(action, payload);
 		} finally {
 			channel.close();
 		}
 	}
-	registerPin(opts: ChangeOptions) {
-		return this.change(0, opts);
+	// Compute only local, single-use key material while the user confirms a new PIN.
+	// Never persist it or send an evaluation. Recheck the final PIN before using it.
+	async prepareRegistration(pin: string, generation = 1) {
+		this.prepared?.clear();
+		this.prepared = await this.deriveRegistration(pin, generation, true);
 	}
-	rotatePin(expectedActiveGen: number, opts: ChangeOptions) {
+
+	private async deriveRegistration(pin: string, gen: number, cache = false) {
+		const cfg = this.config;
+		const { secret, shares } = splitOprfSecret();
+		const slotId = id();
+		let y: Uint8Array | undefined;
+		let derived: Awaited<ReturnType<typeof deriveVaultPinKeys>> | undefined;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const clear = () => {
+			clearTimeout(timer);
+			timer = undefined;
+			secret.fill(0);
+			y?.fill(0);
+			derived?.wrappingKey.fill(0);
+			derived?.resetAuthKeys.forEach(k => k.fill(0));
+			shares.forEach(s => s.secretShare.fill(0));
+		};
+		try {
+			y = registrationPinOutput(pin, secret);
+			derived = await deriveVaultPinKeys(y, cfg.origin, cfg.userId, slotId, gen, cfg.providerId, nodes);
+			if (cache) timer = setTimeout(clear, 25000);
+			const take = (value: string, generation: number) => {
+				if (!timer || !y || generation !== gen) return false;
+				clearTimeout(timer);
+				timer = undefined;
+				let candidate: Uint8Array | undefined;
+				try {
+					candidate = registrationPinOutput(value, secret);
+					return sameCbor(candidate, y);
+				} catch (err) {
+					clear();
+					throw err;
+				} finally {
+					candidate?.fill(0);
+				}
+			};
+			return { slotId, shares, ...derived, take, clear };
+		} catch (err) {
+			clear();
+			throw err;
+		}
+	}
+
+	registerPin(opts: ChangeOptions, register?: RegisterBatch) {
+		return this.change(0, opts, register);
+	}
+	rotatePin(expectedActiveGen: number, opts: ChangeOptions, register?: RegisterBatch) {
 		requireValid(expectedActiveGen > 0);
-		return this.change(expectedActiveGen, opts);
+		return this.change(expectedActiveGen, opts, register);
 	}
-	private async change(expected: number, opts: ChangeOptions) {
+	private async change(expected: number, opts: ChangeOptions, register?: RegisterBatch) {
 		const cfg = this.config;
 		requireValid(typeof opts.savePending === 'function', 'Durable PIN journal required');
-		const { secret, shares } = splitOprfSecret();
-		const y = registrationPinOutput(opts.pin, secret);
 		const gen = expected + 1;
-		const slotId = id();
-		const { wrappingKey: key, resetAuthKeys } = await deriveVaultPinKeys(y, cfg.origin, cfg.userId, slotId, gen, cfg.providerId, nodes);
+		let plan = this.prepared;
+		this.prepared = undefined;
+		if (!plan || !plan.take(opts.pin, gen)) {
+			plan?.clear();
+			plan = await this.deriveRegistration(opts.pin, gen);
+		}
+		const { slotId, shares, wrappingKey: key, resetAuthKeys } = plan;
 		let change: PinChange;
 		try {
 			const wrappedBK = await seal(key, cfg.origin, ['pin-slot', cfg.userId, slotId, gen, cfg.providerId], binary(opts.bk, 32));
@@ -152,16 +277,12 @@ export class ThresholdVaultClient {
 				clear.fill(0);
 			}
 		} finally {
-			secret.fill(0);
-			y.fill(0);
-			key.fill(0);
-			resetAuthKeys.forEach(k => k.fill(0));
-			shares.forEach(s => s.secretShare.fill(0));
+			plan.clear();
 		}
 		await opts.savePending(change);
-		return this.resumePinChange(opts.bk, change);
+		return this.resumePinChange(opts.bk, change, register);
 	}
-	async resumePinChange(bk: Uint8Array, change: PinChange) {
+	async resumePinChange(bk: Uint8Array, change: PinChange, register?: RegisterBatch) {
 		const cfg = this.config;
 		const meta = change.registration;
 		const { binding } = meta;
@@ -172,60 +293,231 @@ export class ThresholdVaultClient {
 		const action = binding[2] === 0 ? 'register' : 'replace';
 		// Refresh time-bound rejoin evidence on every journal replay.
 		let attestations: Cbor[] = [];
-		const prepare = async (node: NodeId, i: number) => {
+		const requestFor = (i: number) => {
 			const [share, reset, auth] = shards[i];
 			const request: Cbor[] = [binding, share, meta.commitments, reset, slotBody(cfg, meta, binding[3]), auth];
 			if (action === 'replace' && attestations[i] === null) request.push(attestations.filter((_, j) => j !== i));
-			const receipt = await this.call(node, action, request);
+			return request;
+		};
+		const prepare = async (node: NodeId, i: number) => {
+			const receipt = await this.call(node, action, requestFor(i));
 			checkReceipt(cfg, receipt, binding, node, 'prepared');
 			return receipt;
 		};
 		try {
+			if (register) {
+				const channels = await Promise.allSettled(nodes.map(node => this.channel(node, action)));
+				try {
+					const sealed = await requireEveryNode(channels.map(async (ch, i) => {
+						if (ch.status === 'rejected') throw ch.reason;
+						return ch.value.wrap(action, [...requestFor(i), 'receipt']);
+					}));
+					const batch = await register(meta, sealed);
+					if (batch !== null) {
+						const [results, decisions, confirmations] = tuple(batch, 3).map(row => tuple(row, 3));
+						for (const [i, ch] of channels.entries()) {
+							requireValid(ch.status === 'fulfilled');
+							// A relay in a rolling upgrade can forward the detached receipt along with the record.
+							const reply = tuple(results[i], 2);
+							const sealedReply = Array.isArray(reply[0]) ? reply[0] : reply;
+							checkReceipt(cfg, await ch.value.unwrap(action, sealedReply), binding, nodes[i], 'prepared');
+							checkReceipt(cfg, decisions[i], binding, nodes[i], 'activation-ready');
+							checkReceipt(cfg, confirmations[i], binding, nodes[i], 'active');
+						}
+						return meta;
+					}
+				} finally {
+					for (const ch of channels) if (ch.status === 'fulfilled') ch.value.close();
+				}
+			}
 			if (action === 'replace') attestations = await requireEveryNode(nodes.map(node => this.call(node, 'status', ['attest-active', 1, binding[1]])));
 			const first = await prepare('vps', 0);
-			const receipts = [first, ...await requireEveryNode([prepare('cf', 1), prepare('vercel', 2)])];
-			const decisions = await requireEveryNode(nodes.map(async node => {
-				const receipt = await this.call(node, 'activate', [binding, receipts]);
-				checkReceipt(cfg, receipt, binding, node, 'activation-ready');
-				return receipt;
-			}));
-			await requireEveryNode(nodes.map(async node => {
-				const receipt = await this.call(node, 'activate', [binding, decisions, 'finalize']);
-				checkReceipt(cfg, receipt, binding, node, 'active');
-			}));
+			let pending = requireEveryNode([Promise.resolve(first), prepare('cf', 1), prepare('vercel', 2)]);
+			for (const finalizing of [false, true]) {
+				// Overlap only the one-use handshakes. Each write still needs all three verified receipts.
+				const [previous, ...channels] = await Promise.allSettled([pending, ...nodes.map(node => this.channel(node, 'activate'))] as const);
+				const failed = channels.find(r => r.status === 'rejected');
+				if (previous.status === 'rejected' || failed) {
+					for (const r of channels) if (r.status === 'fulfilled') r.value.close();
+					throw previous.status === 'rejected' ? previous.reason : failed?.reason;
+				}
+				const payload: Cbor[] = [binding, previous.value];
+				if (finalizing) payload.push('finalize');
+				pending = requireEveryNode(channels.map(async (result, i) => {
+					requireValid(result.status === 'fulfilled');
+					try {
+						const receipt = await result.value.call('activate', payload);
+						checkReceipt(cfg, receipt, binding, nodes[i], finalizing ? 'active' : 'activation-ready');
+						return receipt;
+					} finally {
+						result.value.close();
+					}
+				}));
+			}
+			await pending;
 			return meta;
 		} finally {
 			shards.forEach(([share]) => binary(share).fill(0));
 		}
 	}
-	private async evalStates() {
-		const results = await Promise.allSettled(nodes.map(async node => {
-			const reply = await this.call(node, 'status', ['eval-state', 1]);
-			if (!Array.isArray(reply) || reply.length !== 3) return null;
-			return { node, locked: Boolean(reply[0]), remaining: Number(reply[1]), nextAllowedAt: Number(reply[2]) };
-		}));
-		return results.flatMap(r => r.status === 'fulfilled' && r.value ? [r.value] : []);
+	// A relay can sequence sealed writes using the public, signed status receipts.
+	// Only the originating client can open the registration replies.
+	async relayRegistration(rawBinding: Cbor, records: readonly Cbor[]) {
+		const cfg = this.config;
+		const binding = parseBinding(rawBinding);
+		requireValid(binding[0] === cfg.userId && records.length === nodes.length);
+		const action = binding[2] === 0 ? 'register' : 'replace';
+		const replies: Cbor[] = [];
+		const prepare = async (i: number) => {
+			const node = nodes[i];
+			const result = tuple(await this.send(node, action, tuple(records[i], 3)), 2);
+			// Legacy nodes send just the sealed record [sequence, ciphertext].
+			const detached = Array.isArray(result[0]);
+			replies[i] = detached ? result[0] : result;
+			const receipt = detached ? result[1] : await this.call(node, 'status', [binding[1]]);
+			if (!detached) {
+				// On replay, a legacy status lookup yields the latest phase. Only the
+				// browser can read its original prepare receipt inside the sealed record.
+				const phase = tuple(tuple(receipt, 2)[0], 3)[2];
+				if (phase === 'activation-ready' || phase === 'active') {
+					checkReceipt(cfg, receipt, binding, node, phase);
+					return null;
+				}
+			}
+			checkReceipt(cfg, receipt, binding, node, 'prepared');
+			return receipt;
+		};
+		const first = prepare(0);
+		const ready = nodes.map(node => this.channel(node, 'activate'));
+		const finalize = nodes.map(node => this.channel(node, 'activate'));
+		const all = Promise.allSettled([...ready, ...finalize]);
+		try {
+			const primary = await first;
+			if (primary === null) return null;
+			const receipts = [primary, ...await requireEveryNode([prepare(1), prepare(2)])];
+			if (receipts.includes(null)) return null;
+			const decisions = await requireEveryNode(ready.map(async (ch, i) => {
+				const receipt = await (await ch).call('activate', [binding, receipts]);
+				checkReceipt(cfg, receipt, binding, nodes[i], 'activation-ready');
+				return receipt;
+			}));
+			const confirmations = await requireEveryNode(finalize.map(async (ch, i) => {
+				const receipt = await (await ch).call('activate', [binding, decisions, 'finalize']);
+				checkReceipt(cfg, receipt, binding, nodes[i], 'active');
+				return receipt;
+			}));
+			return [replies, decisions, confirmations];
+		} finally {
+			for (const ch of await all) if (ch.status === 'fulfilled') ch.value.close();
+		}
 	}
-	async recoverWithPin(pin: string, meta: PinRegistration, order?: readonly NodeId[]) {
+
+	private async evalState(node: NodeId, start: number, supplied?: Cbor): Promise<EvalState> {
+		const reply = supplied ?? await this.call(node, 'status', ['eval-state', 1]);
+		const [locked, remaining, nextAllowedAt] = tuple(reply, 3);
+		requireValid(typeof locked === 'boolean');
+		return { node, locked, remaining: integer(remaining), nextAllowedAt: integer(nextAllowedAt), latency: performance.now() - start };
+	}
+	private async evalStates() {
+		const results = await Promise.allSettled(nodes.map(node => this.evalState(node, performance.now())));
+		return results.flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
+	}
+	async activeSlot(recovering = false) {
+		const cfg = this.config;
+		const results = await Promise.allSettled(nodes.map(async node => {
+			const start = performance.now();
+			const reply = await this.call(node, 'status', ['attest-active', 1]);
+			if (reply === null) return { binding: null, state: null };
+			requireValid(Array.isArray(reply) && (reply.length === 2 || reply.length === 3));
+			const [body, signature, supplied] = reply;
+			const fields = tuple(body, 9);
+			requireValid(sameCbor(fields.slice(0, 3), [cfg.origin, cfg.userId, node]) && integer(fields[7]) <= Date.now() + 10000 &&
+				Date.now() < integer(fields[8]) && Number(fields[8]) - Number(fields[7]) <= 60000 &&
+				hybridVerify(cfg.origin, 'vault-slot-attestation', fields, pair(signature), cfg.nodeKeys[node]));
+			// Older nodes only return the attestation. Keep its vote even when the extra status read fails.
+			const state = recovering ? await this.evalState(node, start, supplied).catch(() => null) : null;
+			return { binding: fields.slice(3, 7), state };
+		}));
+		const votes = results.flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
+		// A rebuilt node can be empty. Two matching live attestations can authorize
+		// both recovery and rejoining it on a PIN change. Never ignore a different live binding.
+		const active = votes.some(v => v.binding) ? votes.filter(v => v.binding) : votes;
+		requireValid(active.length >= 2 && active.every(v => sameCbor(v.binding, active[0].binding)), 'PIN_UNAVAILABLE');
+		const states = active.flatMap(v => v.state ? [v.state] : []);
+		const binding = active[0].binding;
+		if (recovering && binding) this.attemptSnapshot = { binding, states, time: Date.now() };
+		return { binding, order: this.preferredNodes(states), complete: active.length === nodes.length };
+	}
+	async recoveryOrder() {
+		const states = await this.evalStates();
+		this.requirePair(states);
+		return this.preferredNodes(states);
+	}
+	// A fast correction can arrive before the first one-second cooldown ends.
+	// Wait only for an explicit submission. Longer backoffs stay visible to the user.
+	async waitForRetry(signal: AbortSignal) {
+		const available = this.attemptSnapshot?.states.filter(s => !s.locked).map(s => s.nextAllowedAt).sort((a, b) => a - b);
+		const delay = (available?.[1] ?? 0) - Date.now();
+		if (delay > 0 && delay <= 1000) await beforeDeadline(new Promise(resolve => setTimeout(resolve, delay + 10)), signal);
+		signal.throwIfAborted();
+	}
+
+	private requirePair(states: EvalState[]) {
+		if (states.filter(s => s.locked).length >= 2) throw new Error('PIN_LOCKED');
+		const unlocked = states.filter(s => !s.locked);
+		if (unlocked.length < 2) throw new Error('PIN_UNAVAILABLE');
+		if (unlocked.filter(s => s.nextAllowedAt <= Date.now()).length < 2) throw new Error('PIN_COOLDOWN');
+	}
+	private preferredNodes(states: EvalState[]) {
+		const byNode = new Map(states.map(s => [s.node, s]));
+		const now = Date.now();
+		return [...nodes].sort((a, b) => {
+			const sa = byNode.get(a);
+			const sb = byNode.get(b);
+			// Don't spend an evaluation round waiting for a node that just failed its status check.
+			if (!sa || !sb) return Number(Boolean(sb)) - Number(Boolean(sa));
+			const aReady = !sa.locked && sa.nextAllowedAt <= now ? 1 : 0;
+			const bReady = !sb.locked && sb.nextAllowedAt <= now ? 1 : 0;
+			return bReady - aReady || sb.remaining - sa.remaining || sa.nextAllowedAt - sb.nextAllowedAt || sa.latency - sb.latency;
+		});
+	}
+	recoverWithPin(pin: string, meta: PinRegistration, order?: readonly NodeId[]) {
+		return this.withRecoveredKey(pin, meta, order, async bk => bk);
+	}
+	async withRecoveredKey<T>(pin: string, meta: PinRegistration, order: readonly NodeId[] | undefined, use: (bk: Uint8Array) => Promise<T>, prepareRetry?: () => Promise<void>) {
 		const cfg = this.config;
 		const gen = meta.binding[3];
 		const hash = hashStructure(slotBody(cfg, meta, gen));
 		requireValid(meta.binding[0] === cfg.userId && sameCbor(hash, meta.binding[4]) && sameCbor(hashStructure(meta.commitments), meta.binding[6]));
 		const bindingHash = hashStructure(meta.binding);
+		const prior = this.attemptSnapshot;
+		this.attemptSnapshot = undefined;
+		const currentSnapshot = prior && Date.now() - prior.time < 30000 && sameCbor(prior.binding, meta.binding.slice(3)) ? prior : null;
+		if (currentSnapshot) this.requirePair(currentSnapshot.states);
 		const { blindFactor, blindedElement } = blindPin(pin);
 		const requestId = id();
-		const ask = async (node: NodeId) => {
+		// A stalled evaluation must leave time to use the spare. Retry an immediate
+		// transport failure on the same node and request id within its original budget.
+		const evalBudget = Math.min(cfg.timeoutMs ?? 1200, 1200);
+		const confirmDeadline = () => AbortSignal.timeout(evalBudget);
+		const ask = async (node: NodeId, fallback: AbortSignal) => {
+			let limit: AbortSignal | undefined;
 			for (let attempt = 0; attempt < 2; attempt++) {
-				const channel = await this.channel(node, 'eval');
+				const channel = await this.channel(node, 'eval', limit ?? AbortSignal.timeout(cfg.timeoutMs ?? 2200));
+				limit ??= AbortSignal.any([AbortSignal.timeout(evalBudget), fallback]);
 				let reply: Cbor;
 				try {
-					reply = await channel.call('eval', [gen, requestId, blindedElement, bindingHash]);
+					reply = await channel.call('eval', [gen, requestId, blindedElement, bindingHash], limit);
 				} catch (error) {
 					channel.close();
 					const msg = error instanceof Error ? error.message : '';
 					// Retry once on dropped transport response using the same idempotent requestId.
-					if (attempt === 0 && msg !== 'Vault operation rejected') continue;
+					if (attempt === 0 && !limit.aborted && msg !== 'Vault operation rejected') continue;
 					throw error;
+				}
+				if (reply === null) {
+					channel.close();
+					return null;
 				}
 				try {
 					const [point, proof, nonce] = tuple(reply, 3);
@@ -243,35 +535,48 @@ export class ThresholdVaultClient {
 			}
 			throw new Error('Vault node unavailable');
 		};
-		const selected: Awaited<ReturnType<typeof ask>>[] = [];
+		const selected: NonNullable<Awaited<ReturnType<typeof ask>>>[] = [];
 		let y: Uint8Array | undefined;
 		let wrapping: Uint8Array | undefined;
 		let resetAuthKeys: Uint8Array[] | undefined;
 		try {
-			let queue: NodeId[];
-			if (order) {
-				queue = [...new Set([...order, ...nodes])];
-			} else {
-				const states = await this.evalStates().catch(() => []);
-				const byNode = new Map(states.map(s => [s.node, s]));
-				const now = Date.now();
-				queue = [...nodes].sort((a, b) => {
-					const sa = byNode.get(a);
-					const sb = byNode.get(b);
-					if (!sa || !sb) return nodes.indexOf(a) - nodes.indexOf(b);
-					const aReady = !sa.locked && sa.nextAllowedAt <= now ? 1 : 0;
-					const bReady = !sb.locked && sb.nextAllowedAt <= now ? 1 : 0;
-					if (aReady !== bReady) return bReady - aReady;
-					if (sa.remaining !== sb.remaining) return sb.remaining - sa.remaining;
-					if (sa.nextAllowedAt !== sb.nextAllowedAt) return sa.nextAllowedAt - sb.nextAllowedAt;
-					return nodes.indexOf(a) - nodes.indexOf(b);
-				});
-			}
-			while (selected.length < 2 && queue.length) {
-				const batch = queue.splice(0, 2 - selected.length);
-				for (const result of await Promise.allSettled(batch.map(ask))) if (result.status === 'fulfilled') selected.push(result.value);
+			const queue = order ? [...new Set([...order, ...nodes])] : await this.recoveryOrder();
+			for (let round = 0; ; round++) {
+				const deferred: NodeId[] = [];
+				while (selected.length < 2 && queue.length >= 2 - selected.length) {
+					const batch = queue.splice(0, 2 - selected.length);
+					// Switch only the lagging request when one proof already verified
+					// and the spare reported that it can serve this generation.
+					const fallback = new AbortController();
+					const spare = currentSnapshot?.states.find(s => s.node === queue[0] && !s.locked && s.nextAllowedAt <= Date.now());
+					let verified = false;
+					const timer = batch.length === 2 && spare ? setTimeout(() => {
+						if (verified) fallback.abort();
+					}, 850) : undefined;
+					const results = await Promise.allSettled(batch.map(async node => {
+						const result = await ask(node, fallback.signal);
+						if (result) verified = true;
+						return result;
+					}));
+					clearTimeout(timer);
+					for (const [i, result] of results.entries()) {
+						if (result.status !== 'fulfilled') continue;
+						if (result.value) selected.push(result.value);
+						else deferred.push(batch[i]);
+					}
+				}
+				if (selected.length === 2 || round === 2 || !deferred.length) break;
+				// A second device can briefly own a node's one outstanding challenge.
+				// Retry only explicit no-share replies, with the same blinded request.
+				const states = await Promise.allSettled(deferred.map(node => this.evalState(node, performance.now())));
+				for (const state of states) {
+					if (state.status === 'fulfilled' && !state.value.locked && state.value.nextAllowedAt <= Date.now()) queue.push(state.value.node);
+				}
+				if (queue.length < 2 - selected.length) break;
+				await new Promise(resolve => setTimeout(resolve, round === 0 ? 320 : 850));
 			}
 			if (selected.length < 2) {
+				await Promise.allSettled(selected.map(({ channel }) => channel.call('confirm', null, confirmDeadline())));
 				const states = await this.evalStates().catch(() => []);
 				if (states.filter(s => s.locked).length >= 2) throw new Error('PIN_LOCKED');
 				throw new Error('PIN_UNAVAILABLE');
@@ -284,8 +589,17 @@ export class ThresholdVaultClient {
 			try {
 				bk = await open(wrapping, cfg.origin, ['pin-slot', cfg.userId, meta.slotId, gen, cfg.providerId], meta.wrappedBK);
 			} catch (err) {
-				await Promise.allSettled(selected.map(({ channel }) => channel.call('confirm', null)));
-				const states = await this.evalStates().catch(() => []);
+				// Ask the two charged nodes for their settled counters. The untouched node's
+				// recent status is used only for the UI estimate, never for authorizing a guess.
+				const spare = currentSnapshot?.states.find(s => !selected.some(r => r.node === s.node));
+				const handshake = prepareRetry?.().catch(() => {});
+				const settled = await Promise.allSettled(selected.map(async ({ channel, node }) => {
+					const state = await channel.call('confirm', spare ? ['eval-state', 1] : null, confirmDeadline());
+					return Array.isArray(state) ? this.evalState(node, performance.now(), state) : null;
+				}));
+				await handshake;
+				const counters = settled.flatMap(r => r.status === 'fulfilled' && r.value ? [r.value] : []);
+				const states = spare && counters.length === 2 ? [...counters, spare] : await this.evalStates();
 				if (states.filter(s => s.locked).length >= 2) throw new Error('PIN_LOCKED');
 				if (states.length >= 2) {
 					// Maximum 2-of-3 pairs drawable from sorted unlocked counts [a >= b >= c]:
@@ -299,13 +613,18 @@ export class ThresholdVaultClient {
 				throw err;
 			}
 			const keys = resetAuthKeys;
-			// A lost acknowledgement must not discard a locally authenticated BK.
-			await Promise.allSettled(selected.map(async ({ channel, node, nonce }, i) => {
+			// Once the slot authenticates, the device can register while the nodes reset their counters.
+			// Wait for both operations. A lost acknowledgement must not discard an authenticated BK.
+			const confirmations = Promise.allSettled(selected.map(async ({ channel, node, nonce }, i) => {
 				const key = keys[i];
 				const mac = computeVaultConfirmMac(key, cfg.origin, [cfg.userId, gen, node, requestId, nonce]);
-				requireValid(await channel.call('confirm', [key, mac]) === true);
+				requireValid(await channel.call('confirm', [key, mac], confirmDeadline()) === true);
 			}));
-			return bk;
+			try {
+				return await use(bk);
+			} finally {
+				await confirmations;
+			}
 		} finally {
 			blindFactor.fill(0);
 			y?.fill(0);

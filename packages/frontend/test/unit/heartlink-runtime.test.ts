@@ -225,6 +225,126 @@ test('interrupted PIN setup reopens in setup mode and retries the same registrat
 	expect(result.attempts[1]).toBe(result.attempts[0]);
 });
 
+test('preflight stores no secrets and an interrupted registration reuses the signed batch on new channels', async () => {
+	const { roots } = await vaultNetwork();
+	const result = await page.evaluate(async roots => {
+		const { Runtime, Store, crypto: h } = window.hlTest;
+		const unpack = (s: string) => h.decodeCbor(h.fromBase64Url(s));
+		const nodeKeys = Object.fromEntries(Object.entries(roots).map(([k, v]) => [k, unpack(v)])) as Record<Crypto.NodeId, Crypto.HybridPair>;
+		const batches: { opId: string; identity: string; payload: string; sessions: string }[] = [];
+		const api: ApiTransport = async <T>(endpoint: string, p: Record<string, unknown>) => {
+			if (endpoint === 'heartlink/vault/ticket') return { ticket: await window.vaultTicket(p.nodeId as Crypto.NodeId, p.op as Operation) } as T;
+			if (endpoint === 'heartlink/identity/register') {
+				const fields = unpack(String(p.initialVault)) as Crypto.Cbor[];
+				batches.push({ opId: String(p.opId), identity: String(p.ik), payload: h.toBase64Url(h.hashStructure(fields.slice(0, 8))), sessions: h.toBase64Url(h.hashStructure(fields[8])) });
+			}
+			throw new Error('NETWORK_ERROR');
+		};
+		const runtime = new Runtime(api, { vault: { nodeKeys, providerId: 'test', profileId: 'v1' } });
+		await runtime.unlock('alice');
+		await runtime.call('preparePin', ['setup']);
+		await runtime.call('prepareRegistration', ['098123']);
+		const store = await Store.open(location.origin, 'alice');
+		const before = await Promise.all(['identity', 'registration', 'onboarding', 'pin-journal'].map(k => store.loadSecret(k)));
+		store.close();
+		const empty = before.every(value => value === undefined || value === null) && batches.length === 0;
+		await runtime.call('clearPinPreparation', []);
+		await runtime.call('preparePin', ['setup']);
+		await runtime.call('prepareRegistration', ['002781']);
+		await runtime.completeOnboardingWithPin({ password: 'fixture', pin: '002781' }).catch(() => {});
+		runtime.lock();
+		await runtime.unlock('alice');
+		const prepared = runtime.state.pinPrepared;
+		await runtime.completeOnboardingWithPin({ password: 'fixture', pin: '' }).catch(() => {});
+		runtime.lock();
+		return { empty, prepared, count: batches.length, replayed: batches.length === 2 && batches[0].opId === batches[1].opId &&
+			batches[0].identity === batches[1].identity && batches[0].payload === batches[1].payload && batches[0].sessions !== batches[1].sessions };
+	}, roots);
+	expect(result).toEqual({ empty: true, prepared: true, count: 2, replayed: true });
+}, 60000);
+
+test('a competing first registration switches to unlock after verifying the winning identity', async () => {
+	const result = await page.evaluate(async () => {
+		const { Runtime, Store } = window.hlTest;
+		const first = new Runtime();
+		await first.unlock('alice');
+		const directory = await window.directoryFixture(await first.call('generateIdentity', ['winner']));
+		await first.lockAndWipeForSignout('alice');
+		const runtime = new Runtime(async <T>(endpoint: string) => {
+			if (endpoint === 'heartlink/identity/register') throw new Error('HEARTLINK_CONFLICT');
+			if (endpoint === 'heartlink/directory/get') return directory as T;
+			throw new Error('Unexpected request');
+		});
+		await runtime.unlock('alice');
+		const code = await runtime.completeOnboardingWithPin({ password: 'fixture', pin: '004281' }).catch((e: Error) => e.message);
+		const mode = await runtime.accessMode('alice');
+		const store = await Store.open(location.origin, 'alice');
+		const staged = await Promise.all(['identity', 'registration', 'onboarding'].map(k => store.loadSecret(k)));
+		store.close();
+		runtime.lock();
+		return { code, mode, discarded: staged.every(value => !value) };
+	});
+	expect(result).toEqual({ code: 'HEARTLINK_CONFLICT', mode: 'unlock', discarded: true });
+});
+
+test('a suspended PIN change cannot stand in for recovery after another device resets the identity', async () => {
+	const result = await page.evaluate(async () => {
+		const { crypto: h, Runtime, Store } = window.hlTest;
+		const initial = new Runtime();
+		await initial.unlock('alice');
+		const replacement = await window.directoryFixture(await initial.call('generateIdentity', ['new']));
+		await initial.lockAndWipeForSignout('alice');
+		await initial.unlock('alice');
+		await initial.call('generateIdentity', ['old']);
+		initial.lock();
+		const store = await Store.open(location.origin, 'alice');
+		await store.saveSecret('active-device', Uint8Array.of(1));
+		await store.saveSecret('rotation', h.encodeCbor(['change', 'previous']));
+		const receipts = ['pin-operation', 'pin-journal', 'pending-slot:change'];
+		for (const id of receipts) await store.saveSecret(id, Uint8Array.of(1));
+		const offline = new Runtime();
+		await offline.unlock('alice');
+		const before = [offline.state.pendingAction, offline.state.pinPrepared];
+		offline.lock();
+		const runtime = new Runtime(async <T>(endpoint: string) => {
+			if (endpoint === 'heartlink/devices/list') return replacement.devices as T;
+			if (endpoint === 'heartlink/directory/get') return replacement as T;
+			throw new Error('Unexpected request');
+		});
+		await runtime.unlock('alice');
+		const after = [runtime.state.pendingAction, runtime.state.pinPrepared];
+		const cleared = (await Promise.all(['rotation', ...receipts].map(id => store.loadSecret(id)))).every(item => !item);
+		await store.saveSecret('pin-journal', Uint8Array.of(1));
+		const staleJournal = (await runtime.call('localState', [])).pinPrepared;
+		await store.saveSecret('recovery-device', Uint8Array.of(1));
+		const canResume = (await runtime.call('localState', [])).pinPrepared;
+		runtime.lock();
+		store.close();
+		return { before, after, cleared, staleJournal, canResume };
+	});
+	expect(result).toEqual({ before: ['rotate', true], after: ['unlock', false], cleared: true, staleJournal: false, canResume: true });
+});
+
+test('clears only the draft that was sent and keeps edits made in another tab', async () => {
+	const result = await page.evaluate(async () => {
+		const { Store } = window.hlTest;
+		const a = await Store.open(location.origin, 'alice');
+		const b = await Store.open(location.origin, 'alice');
+		const message = { text: 'draft', fileId: 'one' };
+		const changed = { ...message, fileId: 'two' };
+		await a.saveDraft('dm', message);
+		await b.saveDraft('dm', changed);
+		await a.clearDraft('dm', message);
+		const saved = await b.loadDraft('dm');
+		await b.clearDraft('dm', changed);
+		const cleared = !await a.loadDraft('dm');
+		a.close();
+		b.close();
+		return { saved, cleared };
+	});
+	expect(result).toEqual({ saved: { text: 'draft', fileId: 'two' }, cleared: true });
+});
+
 test('registers and rotates a PIN through the blind proxy, then recovers a fresh device with two live nodes', async () => {
 	const { visited, roots } = await vaultNetwork();
 	const result = await page.evaluate(async roots => {
@@ -592,10 +712,15 @@ test.each(['recovery-code', 'threshold'] as const)('onboarding backs up %s, retr
 		const api: ApiTransport = async <T>(endpoint: string, p: Record<string, unknown>) => {
 			if (endpoint === 'heartlink/vault/ticket') return { ticket: await window.vaultTicket(p.nodeId as Crypto.NodeId, p.op as Operation) } as T;
 			if (endpoint === 'heartlink/identity/register') {
-				if (Object.keys(p).sort().join() !== 'archiveSignature,deviceCert,directorySignature,expectedDirectoryRev,expectedSecurityRev,ik,inboxArchive,inboxBundle,opId,opaqueAccountId,password,proofOfPossession,reset,token') throw new Error('Bad registration');
+				// Simulate a site upgraded after the browser. It commits the identity and ignores the sealed batch.
+				const { initialVault, ...identity } = p;
+				if (roots && !registrations.length) {
+					if (typeof initialVault !== 'string' || (unpack(initialVault) as Crypto.Cbor[]).length !== 9) throw new Error('Missing sealed vault');
+				} else if (initialVault !== undefined) throw new Error('Unexpected sealed vault');
+				if (Object.keys(identity).sort().join() !== 'archiveSignature,deviceCert,directorySignature,expectedDirectoryRev,expectedSecurityRev,ik,inboxArchive,inboxBundle,opId,opaqueAccountId,password,proofOfPossession,reset,token') throw new Error('Bad registration');
 				if (roots) await window.enableCloudRecovery(String(p.ik), false);
-				registrations.push(JSON.stringify(p));
-				directory = await window.directoryFixture(p as unknown as PublicRegistration);
+				registrations.push(JSON.stringify(identity));
+				directory = await window.directoryFixture(identity as unknown as PublicRegistration);
 				rows.set('inbox-archive:1-1:1', { userId: 'alice', kind: 'inbox-archive', objectId: '1-1', revision: 1, keyGen: 1, providerId: 'account', prevHash: '',
 					opId: String(p.opId), headHash: '', ciphertext: String(p.inboxArchive), writerSig: String(p.archiveSignature) });
 				return { directoryRev: 1, securityRev: 1, ktRef: '0' } as T;
@@ -603,10 +728,14 @@ test.each(['recovery-code', 'threshold'] as const)('onboarding backs up %s, retr
 			if (endpoint === 'heartlink/directory/get') return directory as T;
 			if (endpoint === 'heartlink/vault/blobs/put') {
 				const isPinRotation = p.kind === 'pin-slot' && p.expectedHead !== h.toBase64Url(new Uint8Array(48));
+				const { pinRelay, ...backup } = p;
+				if (roots && isPinRotation) {
+					if (typeof pinRelay !== 'string' || (unpack(pinRelay) as Crypto.Cbor[]).length !== 3) throw new Error('Missing sealed replacement');
+				} else if (pinRelay !== undefined) throw new Error('Unexpected sealed replacement');
 				const expectedKeys = isPinRotation
 					? 'blob,deviceId,expectedHead,keyGen,kind,objectId,opId,password,providerId,signature,token'
 					: 'blob,deviceId,expectedHead,keyGen,kind,objectId,opId,providerId,signature';
-				if (Object.keys(p).sort().join() !== expectedKeys) throw new Error('Bad backup');
+				if (Object.keys(backup).sort().join() !== expectedKeys) throw new Error('Bad backup');
 				const body = ['alice', p.kind, p.objectId, p.expectedHead, p.providerId, p.keyGen, p.deviceId, p.blob, p.opId] as Crypto.Cbor[];
 				const [cert] = unpack(directory.devices[0].ownerCert) as readonly [readonly Crypto.Cbor[]];
 				if (!h.hybridVerify(location.origin, 'vault-blob', body, unpack(String(p.signature)) as Crypto.HybridPair, cert[4] as Crypto.HybridPair)) throw new Error('Bad writer');
@@ -676,6 +805,7 @@ test('facades bind contact keys, signed deliveries, report evidence and paginate
 		const conv = h.computeDmConvId(origin, 'alice', 'bob');
 		const convId = h.toBase64Url(conv);
 		const dirs: Record<string, entities.HeartlinkDirectoryGetResponse> = {};
+		const submissions: string[] = [];
 		let epoch: entities.HeartlinkEpochsGetResponse['items'][number];
 		const envelopes: Record<string, string> = {};
 		let shared: { id: string; wire: string; convId: string; convSeq: string; stampBody: string; serverStamp: string; encryptionVersion: number };
@@ -727,6 +857,9 @@ test('facades bind contact keys, signed deliveries, report evidence and paginate
 					return { items: [{ epoch: 1, convId, recipientKind: 'account', recipientId: actor, kemCt: h.toBase64Url(kem), sealedKey: pack(sealed) }] } as T;
 				}
 				if (endpoint === 'chat/messages/create-to-user') {
+					submissions.push(String(p.wire));
+					if (submissions.length === 1) throw new Error('STALE_EPOCH');
+					if (submissions.length === 3) return shared as T;
 					const initial = p.initialCommit as import('../../src/utility/heartlink/runtime.js').InitialCommit;
 					const c = unpack(initial.commit) as Crypto.EpochCommit;
 					const rows = initial.envelopes.map(e => {
@@ -744,7 +877,8 @@ test('facades bind contact keys, signed deliveries, report evidence and paginate
 					const body: Crypto.StampBody = [origin, conv, 'primary', 2, 'message', null, actor, device, Date.now(), h.computeCiphertextHash(origin, wire), wire[3], h.computeWireHash(wire),
 						hash, revs, auth, new Uint8Array(48), 'site'];
 					shared = { id: 'primary', convSeq: '2', convId, encryptionVersion: 1, wire: String(p.wire), stampBody: pack(body), serverStamp: pack(h.signDeliveryStamp(origin, body, wire, site.secretKey)[1]) };
-					return shared as T;
+					// The site accepted the message but the HTTP response was lost.
+					throw new Error('NETWORK_ERROR');
 				}
 				if (['chat/messages/react', 'chat/messages/unreact', 'chat/messages/delete'].includes(endpoint)) {
 					const wire = unpack(String(p.wire)) as Crypto.MessageWire;
@@ -827,6 +961,8 @@ test('facades bind contact keys, signed deliveries, report evidence and paginate
 		const stored = await store.transaction('readonly', tx => tx.get<{ body: ArrayBuffer }>(recordId));
 		const verified = (await alice.getVerifiedContactInfo('bob')).status;
 		const receipt = await alice.sendEncryptedMessage({ userId: 'bob' }, { text: 'chat-plaintext-canary' });
+		if (submissions.length !== 3 || submissions[0] === submissions[1] || submissions[1] !== submissions[2] ||
+			(await alice.call('pendingSends', [])).length !== 0) throw new Error('Expected one fresh epoch and an exact wire retry');
 		const decoded = await bob.decryptChatMessage({ ...receipt, encryptionVersion: 1 });
 		const hits = await bob.call('search', [convId, 'plaintext-canary']);
 		const report = { targetUserId: 'alice', convId, primaryMessageId: 'primary', statement: 'report-plaintext-canary' };

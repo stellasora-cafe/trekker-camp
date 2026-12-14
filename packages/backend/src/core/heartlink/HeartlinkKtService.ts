@@ -7,7 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { buildInclusionProof, compareBytes, computeDmConvId, concat, encodeCbor, fromBase64Url, hashStructure, hybridVerify, sameCbor, sha256, smtKey, T, toBase64Url } from '@trekker-camp/heartlink-crypto';
 import type { Cbor } from '@trekker-camp/heartlink-crypto';
 import { readBody } from '@trekker-camp/heartlink-vault';
-import { DataSource } from 'typeorm';
+import { Between, DataSource } from 'typeorm';
 import type { EntityManager } from 'typeorm';
 import { DI } from '@/di-symbols.js';
 import { HeartlinkIdentity, HeartlinkKtHead, HeartlinkKtLog } from '@/models/_.js';
@@ -18,6 +18,7 @@ import { binary, check, errors, integer, pack, pair, tuple, unpack } from './pro
 
 const split = (size: number) => 2 ** (Math.ceil(Math.log2(size)) - 1);
 const inner = (a: Uint8Array, b: Uint8Array) => sha256(concat(Uint8Array.of(1), a, b));
+class HeadAdvanced extends Error {}
 
 // The frontier immediately before the last leaf contains every completed left
 // subtree along its path. Fold just the levels inside the requested interval.
@@ -51,6 +52,8 @@ async function inclusionPath(tx: EntityManager, start: number, size: number, ind
 
 @Injectable()
 export class HeartlinkKtService {
+	private readonly pending = new Map<string, ReturnType<HeartlinkKtService['witness']>>();
+
 	constructor(@Inject(DI.db) private db: DataSource, private keys: HeartlinkKeyService) {}
 
 	public async proof(tx: EntityManager, identity: HeartlinkIdentity, viewer: string, convId?: string, oldSize = 0) {
@@ -92,8 +95,23 @@ export class HeartlinkKtService {
 			consistencyProof: pack(['kt-log', oldSize, size, await consistencyPath(tx, 0, size, oldSize)]) };
 	}
 
-	public async relay(signedHead: string) {
-		try { return await this.witness(signedHead); } catch { throw new ApiError(errors.witness); }
+	// Only share the witness exchange. Each caller needs its own proof and viewer-specific grants.
+	public async witnessed<T extends { signedHead: string }>(read: () => Promise<T>) {
+		for (let attempt = 0; ; attempt++) {
+			const result = await read();
+			const { signedHead } = result;
+			let pending = this.pending.get(signedHead);
+			if (!pending) {
+				pending = this.witness(signedHead).finally(() => this.pending.delete(signedHead));
+				this.pending.set(signedHead, pending);
+			}
+			try {
+				return { result, evidence: await pending };
+			} catch (error) {
+				if (error instanceof HeadAdvanced && attempt === 0) continue;
+				throw new ApiError(errors.witness);
+			}
+		}
 	}
 
 	private async witness(signedHead: string) {
@@ -109,27 +127,44 @@ export class HeartlinkKtService {
 			const key = process.env['HEARTLINK_WITNESS_' + node.toUpperCase() + '_KEY'];
 			check(base && key && process.env.HEARTLINK_WITNESS_SET_ID, 'witness');
 			const url = new URL('/heartlink-vault/v1/nodes/' + node + '/witness/', base);
-			const get = await fetch(new URL('freshness', url), { signal: AbortSignal.timeout(5000), redirect: 'error' });
-			let result: Cbor = get.ok ? await readBody(get) : null;
-			let oldSize = 0;
-			if (result !== null) {
+			const readFreshness = async () => {
+				const get = await fetch(new URL('freshness', url), { signal: AbortSignal.timeout(5000), redirect: 'error' });
+				// An empty witness has no signed head until its first submission.
+				if (get.status === 400) return { result: null, oldSize: 0 };
+				check(get.ok, 'witness');
+				const result = await readBody(get);
 				const [previous] = tuple(result, 2);
 				const [body] = tuple(previous, 2);
-				oldSize = integer(tuple(body, 5)[1]);
+				const oldSize = integer(tuple(body, 5)[1]);
 				const stored = await this.db.manager.findOneBy(HeartlinkKtHead, { logId, treeSize: String(oldSize) });
-				check(stored && sameCbor(tuple(unpack(stored.signedHead), 2)[0], body) && oldSize <= size, 'witness');
-			}
+				check(stored && sameCbor(tuple(unpack(stored.signedHead), 2)[0], body), 'witness');
+				if (oldSize > size) throw new HeadAdvanced();
+				return { result, oldSize };
+			};
+			let { result, oldSize } = await readFreshness();
 			const catchupDeadline = Date.now() + 15000;
-			check(size - oldSize <= 64, 'witness');
+			const limit = oldSize + 64;
 			while (oldSize < size) {
+				// Replay a bounded prefix even after a long outage. The next request can resume it.
+				check(oldSize < limit, 'witness');
+				const next = Math.min(size, oldSize + 4);
+				const [head, leaves, proof] = await Promise.all([
+					this.db.manager.findOneByOrFail(HeartlinkKtHead, { logId, treeSize: String(next) }),
+					this.db.manager.find(HeartlinkKtLog, { select: { event: true }, where: { leafIndex: Between(String(oldSize), String(next - 1)) }, order: { leafIndex: 'ASC' } }),
+					consistencyPath(this.db.manager, 0, next, oldSize),
+				]);
+				check(leaves.length === next - oldSize, 'witness');
 				const remainingMs = catchupDeadline - Date.now();
 				check(remainingMs > 0, 'witness');
-				const next = oldSize + 1;
-				const head = await this.db.manager.findOneByOrFail(HeartlinkKtHead, { logId, treeSize: String(next) });
-				const leaf = await this.db.manager.findOneByOrFail(HeartlinkKtLog, { leafIndex: String(oldSize) });
-				const proof = await consistencyPath(this.db.manager, 0, next, oldSize);
 				const sent = await fetch(new URL('submit-sth', url), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(Math.min(5000, remainingMs)),
-					headers: { 'Content-Type': 'application/cbor' }, body: Buffer.from(encodeCbor([unpack(head.signedHead), proof, [unpack(leaf.event)]])) });
+					headers: { 'Content-Type': 'application/cbor' }, body: Buffer.from(encodeCbor([unpack(head.signedHead), proof, leaves.map(leaf => unpack(leaf.event))])) });
+				if (sent.status === 400 || sent.status === 409) {
+					// Another process may already have committed these events. Never skip a failed append.
+					const current = await readFreshness();
+					check(current.oldSize > oldSize, 'witness');
+					({ result, oldSize } = current);
+					continue;
+				}
 				check(sent.ok, 'witness');
 				result = await readBody(sent);
 				oldSize = next;
@@ -146,23 +181,25 @@ export class HeartlinkKtService {
 			await tx.query('SELECT pg_advisory_xact_lock(1849285, 2)');
 			const latest = await tx.getRepository(HeartlinkKtHead).createQueryBuilder('h').where('h.logId = :logId AND h.witnesses IS NOT NULL', { logId })
 				.orderBy('h.treeSize', 'DESC').getOne();
-			check(!latest || Number(latest.treeSize) <= size, 'witness');
+			if (latest && Number(latest.treeSize) > size) throw new HeadAdvanced();
 			if (latest?.witnesses) for (const [i, value] of witnesses.entries()) {
 				const prior = tuple(tuple(unpack(latest.witnesses[i]), 2)[0], 5);
 				const next = tuple(tuple(unpack(value), 2)[0], 5);
 				check(next[0] === prior[0] && integer(next[3]) >= integer(prior[3]) && (integer(next[2]) > integer(prior[2]) || sameCbor(prior, next)), 'witness');
 			}
-			await tx.update(HeartlinkKtHead, { logId, treeSize: String(size) }, { witnesses });
+			if (!latest?.witnesses || witnesses.some((w, i) => latest.witnesses?.[i] !== w)) {
+				await tx.update(HeartlinkKtHead, { logId, treeSize: String(size) }, { witnesses });
+			}
 		});
 		return { trustMode: 'witnessed' as const, witnesses };
 	}
 
 	public async get(userId: string, viewer: string, convId?: string, oldSize?: number) {
-		const proof = await this.db.transaction('REPEATABLE READ', async tx => {
+		const { result, evidence } = await this.witnessed(() => this.db.transaction('REPEATABLE READ', async tx => {
 			const subject = await tx.findOneBy(HeartlinkIdentity, { userId, status: 'active' });
 			check(subject, 'upgrade');
 			return this.proof(tx, subject, viewer, convId, oldSize);
-		});
-		return { ...proof, ...await this.relay(proof.signedHead) };
+		}));
+		return { ...result, ...evidence };
 	}
 }

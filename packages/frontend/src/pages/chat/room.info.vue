@@ -5,24 +5,25 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <div class="_gaps">
-	<MkInput v-model="name_" :disabled="!isOwner">
+	<MkButton v-if="locked" primary @click="ensureHeartlinkUnlocked($i.id)">{{ i18n.ts._heartlink.readonlyUnlockNow }}</MkButton>
+	<MkInput v-model="name_" :disabled="!isOwner || locked || busy">
 		<template #label>{{ i18n.ts.name }}</template>
 	</MkInput>
 
-	<MkTextarea v-model="description_" :disabled="!isOwner">
+	<MkTextarea v-model="description_" :disabled="!isOwner || locked || busy">
 		<template #label>{{ i18n.ts.description }}</template>
 	</MkTextarea>
 
-	<MkSwitch v-if="isOwner && isEncryptedRoom" v-model="historyVisibleToNewMembers">
+	<MkSwitch v-if="isOwner && isEncryptedRoom" v-model="historyVisibleToNewMembers" :disabled="locked || busy">
 		<template #label>{{ i18n.ts._heartlink.roomHistoryVisible }}</template>
 		<template #caption>{{ i18n.ts._heartlink.roomHistoryVisibleCaption }}</template>
 	</MkSwitch>
 
-	<MkButton v-if="isOwner" primary @click="save">{{ i18n.ts.save }}</MkButton>
+	<MkButton v-if="isOwner" primary :disabled="locked || busy || !name_.trim()" @click="save">{{ i18n.ts.save }}</MkButton>
 
 	<hr>
 
-	<MkButton v-if="isOwner || ($i.isAdmin || $i.isModerator)" danger @click="del">{{ i18n.ts._chat.deleteRoom }}</MkButton>
+	<MkButton v-if="isOwner || ($i.isAdmin || $i.isModerator)" danger :disabled="busy" @click="del">{{ i18n.ts._chat.deleteRoom }}</MkButton>
 
 	<MkSwitch v-if="!isOwner" v-model="isMuted">
 		<template #label>{{ i18n.ts._chat.muteThisRoom }}</template>
@@ -42,6 +43,7 @@ import MkTextarea from '@/components/MkTextarea.vue';
 import MkSwitch from '@/components/MkSwitch.vue';
 import { useRouter } from '@/router.js';
 import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
+import { ensureHeartlinkUnlocked, heartlinkError, useHeartlinkAccess } from '@/utility/heartlink/access.js';
 
 const router = useRouter();
 const $i = ensureSignin();
@@ -54,43 +56,51 @@ const isOwner = computed(() => {
 	return props.room.ownerId === $i.id;
 });
 
-const isEncryptedRoom = computed(() => {
-	return ((props.room as Misskey.entities.ChatRoom & { protocolVersion?: number }).protocolVersion ?? 0) === 1;
-});
+const emit = defineEmits<{ updated: [] }>();
+const isEncryptedRoom = computed(() => props.room.protocolVersion === 1);
+const { access } = useHeartlinkAccess($i.id, () => isEncryptedRoom.value);
+const locked = computed(() => isEncryptedRoom.value && access.value !== 'unlocked');
+const busy = ref(false);
 
 const name_ = ref(props.room.name);
 const description_ = ref(props.room.description);
-const historyVisibleToNewMembers = ref(
-	(props.room as Misskey.entities.ChatRoom & { historyVisibleToNewMembers?: boolean }).historyVisibleToNewMembers ?? true,
-);
+const historyVisibleToNewMembers = ref(props.room.historyVisibleToNewMembers ?? true);
 
-watch(() => props.room.name, (v) => {
-	if (!name_.value && v) name_.value = v;
+watch(locked, unavailable => {
+	name_.value = unavailable ? '' : props.room.name;
+	description_.value = unavailable ? '' : props.room.description;
+	historyVisibleToNewMembers.value = props.room.historyVisibleToNewMembers ?? true;
+}, { immediate: true });
+watch(() => props.room.name, (v, previous) => {
+	if (!locked.value && name_.value === previous) name_.value = v;
 });
-watch(() => props.room.description, (v) => {
-	if (!description_.value && v) description_.value = v;
+watch(() => props.room.description, (v, previous) => {
+	if (!locked.value && description_.value === previous) description_.value = v;
+});
+watch(() => props.room.historyVisibleToNewMembers, (v, previous) => {
+	if (historyVisibleToNewMembers.value === previous) historyVisibleToNewMembers.value = v ?? true;
 });
 
 async function save() {
-	const protocolVersion = (props.room as Misskey.entities.ChatRoom & { protocolVersion?: number }).protocolVersion ?? 0;
-	if (protocolVersion === 1) {
-		try {
+	if (busy.value || locked.value || !name_.value.trim()) return;
+	busy.value = true;
+	try {
+		if (isEncryptedRoom.value) {
 			await heartlinkRuntime.buildAndSubmitRoomUpdate(props.room.id, {
 				name: name_.value,
 				description: description_.value,
 				historyVisibleToNewMembers: historyVisibleToNewMembers.value,
 			});
 			os.success();
-		} catch (err) {
-			os.alert({ type: 'error', text: err instanceof Error ? err.message : i18n.ts.somethingHappened });
+		} else {
+			await os.apiWithDialog('chat/rooms/update', { roomId: props.room.id, name: name_.value, description: description_.value });
 		}
-		return;
+		emit('updated');
+	} catch (error) {
+		if (isEncryptedRoom.value) os.alert({ type: 'error', text: heartlinkError(error) });
+	} finally {
+		busy.value = false;
 	}
-	os.apiWithDialog('chat/rooms/update', {
-		roomId: props.room.id,
-		name: name_.value,
-		description: description_.value,
-	});
 }
 
 async function del() {
@@ -100,10 +110,20 @@ async function del() {
 	});
 	if (canceled) return;
 
-	await os.apiWithDialog('chat/rooms/delete', {
-		roomId: props.room.id,
-	});
-	router.push('/chat');
+	busy.value = true;
+	try {
+		if (isEncryptedRoom.value) {
+			if (!await ensureHeartlinkUnlocked($i.id)) return;
+			await heartlinkRuntime.call('terminateEncryptedRoom', [props.room.id]);
+		} else {
+			await os.apiWithDialog('chat/rooms/delete', { roomId: props.room.id });
+		}
+		router.push('/chat');
+	} catch (error) {
+		if (isEncryptedRoom.value) os.alert({ type: 'error', text: heartlinkError(error) });
+	} finally {
+		busy.value = false;
+	}
 }
 
 const isMuted = ref(props.room.isMuted ?? false);

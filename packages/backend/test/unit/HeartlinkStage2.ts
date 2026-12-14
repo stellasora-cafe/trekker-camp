@@ -11,9 +11,10 @@ import { DataSource } from 'typeorm';
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import * as hl from '@trekker-camp/heartlink-crypto';
+import { signedDmRequest } from '../heartlink-fixtures.js';
 import { loadConfig } from '@/config.js';
 import { entities } from '@/postgres.js';
-import { HeartlinkAbuseCase, HeartlinkCaseHold, HeartlinkBlob, HeartlinkConversation, HeartlinkDevice, HeartlinkIdentity, HeartlinkMessageTombstone, MiAccessToken, MiDriveFile, MiChatMessage, MiChatRoom, MiChatRoomMembership, MiUser } from '@/models/_.js';
+import { HeartlinkAbuseCase, HeartlinkCaseHold, HeartlinkBlob, HeartlinkConversation, HeartlinkDevice, HeartlinkIdentity, HeartlinkKeyEnvelope, HeartlinkMessageTombstone, MiAccessToken, MiDriveFile, MiChatMessage, MiChatRoom, MiChatRoomInvitation, MiChatRoomMembership, MiMuting, MiUser } from '@/models/_.js';
 import type { MiLocalUser } from '@/models/User.js';
 import { ChatService } from '@/core/ChatService.js';
 import { QueryService } from '@/core/QueryService.js';
@@ -26,7 +27,7 @@ import { HeartlinkFileService } from '@/core/heartlink/HeartlinkFileService.js';
 import { ApiCallService, resolveApiEndpoint } from '@/server/api/ApiCallService.js';
 import RoomTimeline from '@/server/api/endpoints/chat/messages/room-timeline.js';
 import Download, { meta as downloadMeta, paramDef as downloadParams } from '@/server/api/endpoints/heartlink/files/download.js';
-import type { ChatEntityService } from '@/core/entities/ChatEntityService.js';
+import { ChatEntityService } from '@/core/entities/ChatEntityService.js';
 import type { RoleService } from '@/core/RoleService.js';
 import type { IdService } from '@/core/IdService.js';
 import type { GlobalEventService } from '@/core/GlobalEventService.js';
@@ -45,10 +46,11 @@ const events = { publishMainStream: vi.fn(), publishChatRoomStream: vi.fn() } as
 const roles = { isModerator: async (u: { id: string }) => u.id === 'moderator', getUserPolicies: async () => ({ driveCapacityMb: 2, maxFileSizeMb: 2, rateLimitFactor: 0 }) } as unknown as RoleService;
 const chat = Object.assign(Object.create(ChatService.prototype), {
 	config: { ...config, url: origin }, globalEventService: events, userEntityService: { pack: async (id: string) => ({ id }) },
-	chatMessagesRepository: db.getRepository(MiChatMessage), chatRoomsRepository: db.getRepository(MiChatRoom),
+	mutingsRepository: db.getRepository(MiMuting), chatMessagesRepository: db.getRepository(MiChatMessage), chatRoomsRepository: db.getRepository(MiChatRoom),
+	chatRoomInvitationsRepository: db.getRepository(MiChatRoomInvitation),
 	chatRoomMembershipsRepository: db.getRepository(MiChatRoomMembership), queryService: Object.create(QueryService.prototype),
 }) as ChatService;
-Object.defineProperties(chat, { checkDmPermission: { value: vi.fn() }, checkRoomInvitationBlocks: { value: vi.fn() }, notifyRoomInvitation: { value: vi.fn() }, checkChatAvailability: { value: vi.fn() }, publishEncryptedDm: { value: vi.fn() }, publishEncryptedRoom: { value: vi.fn() } });
+Object.defineProperties(chat, { checkDmPermission: { value: vi.fn() }, checkRoomInvitationBlocks: { value: vi.fn() }, notifyRoomInvitation: { value: vi.fn() }, checkChatAvailability: { value: vi.fn() }, publishDm: { value: vi.fn() }, publishEncryptedRoom: { value: vi.fn() } });
 const rooms = new HeartlinkRoomService(db, keys, ids, chat, events, roles);
 const dm = new HeartlinkDmService(db, keys, ids, chat, events, new HeartlinkRetentionService(db, chat));
 let files: HeartlinkFileService;
@@ -181,19 +183,59 @@ describe('Heartlink Stage 2', () => {
 		expect(room).toMatchObject({ name: '', description: '', metaRev: 1, currentEpoch: 1, historyVisibleToNewMembers: true });
 		expect(await db.manager.countBy(MiChatRoomMembership, { roomId })).toBe(0);
 		expect((await dm.envelopes('owner', convId, 1, 100)).items).toHaveLength(1);
+		const beforeJoin = await message(roomId, genesis, owner);
 		const { receipt } = await joinRoom(roomId, bob);
+		const beforeGrant = await dm.sync('bob', convId, undefined, 100);
+		expect(beforeGrant.items.some(i => i.type === 'message')).toBe(false);
+		const packer = Object.assign(Object.create(ChatEntityService.prototype), {
+			chatRoomMembershipsRepository: db.getRepository(MiChatRoomMembership),
+			chatRoomInvitationsRepository: db.getRepository(MiChatRoomInvitation),
+			idService: { parse: () => ({ date: new Date() }) }, userEntityService: { pack: async () => ({ id: 'owner' }) },
+		}) as ChatEntityService;
+		expect((await packer.packRoom(room, { id: 'bob' })).invitationExists).toBe(false);
+		await expect(rooms.pendingHistory('bob', roomId)).rejects.toMatchObject({ code: 'HEARTLINK_ACCESS_DENIED' });
+		expect(await rooms.pendingHistory('owner', roomId)).toEqual({ items: [{ userId: 'bob', joinedEpoch: 2, epoch: 1 }], refreshMetadata: false });
 		const receiptHash = hl.hashStructure([unpack(receipt.stampBody!), unpack(receipt.serverStamp!)]);
 		const wrapped = await hl.wrapKey(origin, bob.inbox.publicKey, genesis.ek, ['history', roomId, receiptHash, 1]);
 		const root = hl.T(origin, 'envelopes', [['account', 'bob', 1, hl.hashStructure(wrapped)]]);
 		const input = { roomId, userId: 'bob', epoch: 1, joinReceiptHash: hl.toBase64Url(receiptHash), envelope: pack(wrapped), grantId: randomUUID(),
 			record: sign(owner, 'history-grant', [roomId, 1, 'bob', receiptHash, 1, 1, root]) };
+		// A previous identity also used inbox generation one. Its grant cannot block a new invitation.
+		const old = await db.manager.findOneByOrFail(HeartlinkKeyEnvelope, { convId, epoch: 1, recipientId: 'owner' });
+		await db.manager.insert(HeartlinkKeyEnvelope, { ...old, recipientId: 'bob', purpose: 'history', grantId: '0' });
+		expect((await rooms.pendingHistory('owner', roomId)).items).toHaveLength(1);
 		await rooms.grant('owner', input);
 		await rooms.grant('owner', input);
+		const afterGrant = await dm.sync('bob', convId, beforeGrant.cursor, 100);
+		expect(afterGrant.items).toMatchObject([{ type: 'message', messageId: beforeJoin.id, wire: beforeJoin.wire }]);
+		expect((await rooms.pendingHistory('owner', roomId)).items).toEqual([]);
 		const envs = (await dm.envelopes('bob', convId, 1, 100)).items;
 		expect(envs.map(e => e.epoch)).toEqual([1, 2]);
+		const first = await dm.envelopes('bob', convId, 1, 1);
+		expect(first.items[0].grantId).toBe(input.grantId);
+		expect((await dm.envelopes('bob', convId, 1, 1, first.cursor)).items[0].epoch).toBe(2);
 		expect(await hl.unwrapKey(origin, bob.inbox.secretKey, bob.inbox.publicKey, [hl.fromBase64Url(envs[0].kemCt), unpack(envs[0].sealedKey) as hl.Sealed],
 			['history', roomId, receiptHash, 1])).toEqual(genesis.ek);
 		expect(events.publishMainStream).toHaveBeenCalledWith('bob', 'heartlinkEpochCommitted', { convId });
+	});
+
+	it('lets the latest private-history member rekey without leaking the pre-join epochs', async () => {
+		const { roomId, convId } = await createRoom();
+		await rooms.update('owner', { roomId, historyVisibleToNewMembers: false, policyRecord: sign(owner, 'room-policy', [roomId, 2, false]) });
+		await joinRoom(roomId, bob);
+		const { next } = await joinRoom(roomId, carol);
+		const opId = ids.gen();
+		const record = sign(bob, 'room-leave', [roomId, 'bob', next.head, 3, opId]);
+		await rooms.remove('bob', { roomId, userId: 'bob', opId, record }, false);
+		const page = await dm.epochs('carol', convId, 1, 100);
+		expect(page.items.map(e => e.epoch)).toEqual([3]);
+		expect(page.rekey?.floors).toContainEqual({ userId: 'bob', historyFloor: 2 });
+		expect(page.rekey?.floors).toContainEqual({ userId: 'carol', historyFloor: 3 });
+		expect(page.rekey?.removals.map(r => r.record)).toEqual([record]);
+		await expect(dm.epochs('bob', convId, 3, 1)).rejects.toMatchObject({ code: 'HEARTLINK_ACCESS_DENIED' });
+		const updated = await epoch(roomId, carol, 'rekey', [unpack(record)], { owner: 1, carol: 3 }, 4, false);
+		await rooms.rekey('carol', roomId, updated.input);
+		expect((await dm.epochs('carol', convId, 1, 100)).items.map(e => e.epoch)).toEqual([3, 4]);
 	});
 
 	it('finds older server-encrypted messages in room and global searches without leaking to non-members', async () => {
@@ -245,11 +287,19 @@ describe('Heartlink Stage 2', () => {
 	});
 
 	it('rejects an expired invitee bundle without consuming the invitation, and rejects revoked invitations', async () => {
-		const { roomId } = await createRoom();
+		const { roomId, room } = await createRoom();
 		const inviteId = ids.gen();
 		const record = sign(owner, 'room-invite', [roomId, inviteId, 'bob', 1, hl.hashStructure(bob.ik.publicKey), 1, 1,
 			Date.now() + 60000, hl.randomBytes(16), null, null]);
 		await rooms.invite('owner', { roomId, record, userId: 'bob' });
+		expect(await chat.hasPermissionToViewRoomInfo('bob', room)).toBe(true);
+		expect(await chat.hasPermissionToViewRoomTimeline('bob', room)).toBe(false);
+		expect(await chat.hasPermissionToViewRoomInfo('carol', room)).toBe(false);
+		expect(await chat.hasPermissionToViewRoomInfo('moderator', room)).toBe(false);
+		const invitation = await db.manager.findOneByOrFail(MiChatRoomInvitation, { id: inviteId });
+		await db.manager.update(MiChatRoomInvitation, inviteId, { expiresAt: new Date(Date.now() - 1000) });
+		expect(await chat.hasPermissionToViewRoomInfo('bob', room)).toBe(false);
+		await db.manager.update(MiChatRoomInvitation, inviteId, { expiresAt: invitation.expiresAt });
 		const identity = await db.manager.findOneByOrFail(HeartlinkIdentity, { userId: 'bob' });
 		const bundle = [...(unpack(identity.inboxBundle) as hl.Cbor[])];
 		bundle[5] = Date.now() - 1000;
@@ -261,6 +311,7 @@ describe('Heartlink Stage 2', () => {
 		}
 		expect((await rooms.joinContext('bob', roomId, inviteId)).signedInvite).toBe(record);
 		await rooms.revoke('owner', roomId, inviteId);
+		expect(await chat.hasPermissionToViewRoomInfo('bob', room)).toBe(false);
 		await expect(rooms.joinContext('bob', roomId, inviteId)).rejects.toMatchObject({ code: 'HEARTLINK_ACCESS_DENIED' });
 	});
 
@@ -303,6 +354,7 @@ describe('Heartlink Stage 2', () => {
 		await rooms.update('owner', { roomId, historyVisibleToNewMembers: false, policyRecord: sign(owner, 'room-policy', [roomId, 2, false]) });
 		const { next } = await joinRoom(roomId, carol);
 		expect(await db.manager.findOneByOrFail(MiChatRoomMembership, { roomId, userId: 'carol' })).toMatchObject({ historyFloor: 3, joinedEpoch: 3 });
+		expect(await rooms.pendingHistory('owner', roomId)).toEqual({ items: [{ userId: 'bob', joinedEpoch: 2, epoch: 1 }], refreshMetadata: true });
 		expect((await dm.epochs('carol', convId, 1, 100)).items.map(e => e.epoch)).toEqual([3]);
 		expect(await chat.roomTimeline('carol', roomId, 20)).toEqual([]);
 		expect(await chat.canReadRoomMessage('carol', msg.id)).toBe(false);
@@ -310,6 +362,7 @@ describe('Heartlink Stage 2', () => {
 		expect(await chat.searchMessages('bob', 'searchable', 20, { roomId })).toHaveLength(1);
 		expect((await chat.roomTimeline('bob', roomId, 20)).length).toBe(2);
 		await expect(files.get('carol', upload, 0)).rejects.toMatchObject({ code: 'HEARTLINK_ACCESS_DENIED' });
+		expect(await chat.userHistory('owner', 10, false, true)).toEqual([]);
 		expect((await files.get('bob', upload, 0)).ciphertext).toBe(part.ciphertext);
 		await message(roomId, next, carol);
 		const kickId = ids.gen();
@@ -340,9 +393,31 @@ describe('Heartlink Stage 2', () => {
 		}
 	});
 
+	it('separates incoming requests and accepts only one initiator in simultaneous first contact', async () => {
+		const results = await Promise.allSettled([
+			dm.sendRequest('carol', signedDmRequest(origin, carol, 'bob')),
+			dm.sendRequest('bob', signedDmRequest(origin, bob, 'carol')),
+		]);
+		expect(results.filter(r => r.status === 'rejected')).toMatchObject([{ reason: { code: 'UPGRADE_REQUIRED' } }]);
+		const message = results.find(r => r.status === 'fulfilled')!.value;
+		const recipient = message.toUserId!;
+		expect(await chat.userHistory(recipient, 10, false, true)).toMatchObject([{ id: message.id }]);
+		expect(await chat.userHistory(recipient, 10, false, false)).toEqual([]);
+		expect(await chat.userHistory(message.fromUserId, 10, false, false)).toMatchObject([{ id: message.id }]);
+		expect(await chat.userHistory(recipient, 10, false, true, message.id)).toEqual([]);
+		expect(await chat.searchMessages(recipient, 'hello', 10, { userId: message.fromUserId })).toMatchObject([{ id: message.id }]);
+		expect(await chat.searchMessages('moderator', 'hello', 10, { userId: message.fromUserId })).toEqual([]);
+	});
+
 	it('purges an undisclosed encrypted attachment while its message tombstone is held', async () => {
 		const genesis = await epoch('', owner, 'genesis', [], { owner: 1, bob: 1 }, 1, false, 'bob');
+		await dm.sendRequest('bob', signedDmRequest(origin, bob, 'owner'));
 		await dm.commit('owner', 'bob', genesis.input);
+		expect(await dm.status('owner', 'bob')).toEqual({ mode: 'reply' });
+		expect(await dm.status('bob', 'owner')).toEqual({ mode: 'request' });
+		expect(await chat.userHistory('owner', 10, false, true)).toHaveLength(1);
+		await dm.sendRequest('bob', signedDmRequest(origin, bob, 'owner', 'Still waiting for the attachment'));
+		await expect(dm.commit('bob', 'owner', genesis.input)).rejects.toMatchObject({ code: 'HEARTLINK_ACCESS_DENIED' });
 		const convId = hl.toBase64Url(genesis.id);
 		const cap = hl.generateFileCapability();
 		const frames: Uint8Array[] = [];

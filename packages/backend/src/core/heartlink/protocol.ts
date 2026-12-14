@@ -10,6 +10,7 @@ import { ApiError } from '@/server/api/error.js';
 import { MiUser } from '@/models/User.js';
 
 export const errors = {
+	pinUnavailable: { message: 'PIN vault unavailable.', code: 'PIN_UNAVAILABLE', id: '5b1546e4-9468-42c2-89f4-b0ab7ef190f2', httpStatusCode: 503 },
 	scope: { message: 'Scope denied.', code: 'SCOPE_DENIED', id: '347eb906-794d-4b42-ab98-d5a260839c27', httpStatusCode: 403 },
 	material: { message: 'Evidence material unavailable.', code: 'MATERIAL_UNAVAILABLE', id: '8862fa9e-dd21-4e8a-b26a-31f897904174' },
 	tampered: { message: 'Evidence verification failed.', code: 'TAMPERED_REJECTED', id: '70b3d8c0-efb8-4ba5-a4ca-02930de4622c' },

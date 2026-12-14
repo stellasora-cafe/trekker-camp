@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { initHeartlinkWasm } from '@trekker-camp/heartlink-crypto';
+import { initHeartlinkWasm, warmPinWorker } from '@trekker-camp/heartlink-crypto';
 import { openSession, operations } from '../utility/heartlink/operations.js';
 import { errorCode } from '../utility/heartlink/transport.js';
 import type { WorkerSession } from '../utility/heartlink/operations.js';
@@ -15,6 +15,7 @@ const wasmAssets = import.meta.glob<string>('../../../heartlink-crypto/built/hea
 });
 const wasmUrl = wasmAssets['../../../heartlink-crypto/built/heartlink_crypto_wasm.wasm'];
 if (wasmUrl) void initHeartlinkWasm(wasmUrl);
+else warmPinWorker();
 
 type Request = Extract<WorkerRequest, { job: unknown }>;
 interface Pending { request: Request; controller: AbortController }
@@ -64,13 +65,13 @@ async function run({ request, controller }: Pending) {
 		if (job.method === 'open') {
 			if (session || job.args[0] !== self.location.origin) throw new Error('ACCOUNT_LOCKED');
 			session = await openSession(...job.args);
-			const hasPendingOnboarding = Boolean(await session.store.loadSecret('onboarding'));
-			value = { storageMode: session.store.storageMode, hasIdentity: Boolean(await session.store.loadSecret('active-device')) && !hasPendingOnboarding, hasPendingOnboarding };
+			value = await session.account.localState();
 		} else {
 			if (!session) throw new Error('ACCOUNT_LOCKED');
 			const methods = operations(session, relay(port, controller.signal), controller.signal);
 			// The discriminated Job union pairs each method with its argument tuple.
 			value = await (methods[job.method] as (...args: never[]) => unknown)(...job.args as never[]);
+			if (job.method === 'completeOnboardingWithPin' || job.method === 'recoverDeviceWithPin') session.history.clear();
 		}
 		controller.signal.throwIfAborted();
 		port.postMessage({ type: 'result', value } satisfies WorkerEvent);

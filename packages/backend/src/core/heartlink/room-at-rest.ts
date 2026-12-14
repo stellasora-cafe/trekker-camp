@@ -11,6 +11,11 @@ const IV_LENGTH = 12;
 const TAG_LENGTH = 16;
 export const MAX_STORED_ROOM_TEXT_LENGTH = 4096;
 
+// Bind requests to their own message IDs so legacy v0 DMs keep their original representation.
+export function textStorageScope(message: { id: string; toRoomId: string | null; kind?: string | null }) {
+	return message.toRoomId ?? (message.kind === 'request' ? 'dm-request:' + message.id : null);
+}
+
 function deriveRoomKey(origin: string, roomId: string): Buffer {
 	const raw = process.env.HEARTLINK_DELIVERY_SEED;
 	const seed = raw ? fromBase64Url(raw) : process.env.NODE_ENV === 'test' ? new Uint8Array(64).fill(1) : null;
@@ -46,7 +51,7 @@ export function findRoomTextMatches(origin: string, rows: { id: string; toRoomId
 	const matches: string[] = [];
 	try {
 		for (const row of rows) {
-			const plain = decryptRoomText(origin, row.toRoomId, row.text, keys);
+			const plain = decryptRoomText(origin, textStorageScope(row), row.text, keys);
 			if (!plain?.toLowerCase().includes(needle)) continue;
 			matches.push(row.id);
 			if (matches.length === limit) break;

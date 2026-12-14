@@ -29,16 +29,22 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<template #label><SearchLabel>{{ i18n.ts._heartlink.securitySectionTitle }}</SearchLabel></template>
 				<FormSlot>
 					<div class="_buttons">
-						<MkButton v-if="heartlinkUnlocked" primary @click="openHeartlinkModal('rotate')">
+						<MkLoading v-if="access === 'checking'"/>
+						<MkButton v-else-if="access === 'failed'" @click="refresh">{{ i18n.ts.retry }}</MkButton>
+						<MkButton v-else-if="access === 'reset'" danger @click="openHeartlinkModal('reset')">{{ i18n.ts._heartlink.pinResumeReset }}</MkButton>
+						<MkButton v-else-if="access === 'unlocked'" primary @click="openHeartlinkModal('rotate')">
 							<i class="ti ti-key"></i> <SearchLabel>{{ i18n.ts._heartlink.securityRotatePin }}</SearchLabel>
 						</MkButton>
-						<MkButton v-else-if="heartlinkNeedsUnlock" primary @click="openHeartlinkModal('unlock')">
+						<MkButton v-else-if="access === 'unlock'" primary @click="openHeartlinkModal('unlock')">
 							<i class="ti ti-lock-open"></i> <SearchLabel>{{ i18n.ts._heartlink.readonlyUnlockNow }}</SearchLabel>
 						</MkButton>
 						<MkButton v-else primary @click="openHeartlinkModal('setup')">
 							<i class="ti ti-shield-lock"></i> <SearchLabel>{{ i18n.ts._heartlink.readonlySetupNow }}</SearchLabel>
 						</MkButton>
-						<MkButton v-if="heartlinkHasCloud && !heartlinkPendingOnboarding" danger @click="confirmResetHeartlink">
+						<MkButton v-if="!pending && access === 'unlocked'" @click="renewHeartlinkInbox">
+							<i class="ti ti-shield-check"></i> <SearchLabel>{{ i18n.ts._heartlink.checkInbox }}</SearchLabel>
+						</MkButton>
+						<MkButton v-if="!pending && (access === 'unlocked' || access === 'unlock')" danger @click="confirmResetHeartlink">
 							<i class="ti ti-alert-triangle"></i> <SearchLabel>{{ i18n.ts._heartlink.forgotPinReset }}</SearchLabel>
 						</MkButton>
 					</div>
@@ -83,7 +89,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, markRaw, onMounted, onUnmounted, ref } from 'vue';
+import { computed, markRaw, watch } from 'vue';
 import X2fa from './2fa.vue';
 import FormSection from '@/components/form/section.vue';
 import FormSlot from '@/components/form/slot.vue';
@@ -92,7 +98,9 @@ import MkPagination from '@/components/MkPagination.vue';
 import * as os from '@/os.js';
 import { ensureSignin } from '@/i.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { openHeartlinkDialog, renewHeartlinkInbox, useHeartlinkAccess } from '@/utility/heartlink/access.js';
 import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
+import type { PinMode } from '@/utility/heartlink/access.js';
 import { i18n } from '@/i18n.js';
 import { cloudBackup } from '@/preferences/utility.js';
 import { signout } from '@/signout.js';
@@ -107,69 +115,48 @@ const paginator = markRaw(new Paginator('i/signin-history', {
 	limit: 5,
 }));
 
-const heartlinkStatus = ref(heartlinkRuntime.state.status);
-const heartlinkPendingOnboarding = ref(heartlinkRuntime.state.hasPendingOnboarding);
-const heartlinkHasCloud = ref(false);
-
-const heartlinkUnlocked = computed(() => heartlinkStatus.value === 'unlocked');
-const heartlinkNeedsUnlock = computed(() => !heartlinkUnlocked.value && heartlinkHasCloud.value && !heartlinkPendingOnboarding.value);
+const { access, pending, problem, refresh } = useHeartlinkAccess($i.id);
+watch(access, (mode, previous) => {
+	if (mode === 'setup' || mode === 'unlock') heartlinkRuntime.preparePin(mode);
+	if (previous === 'checking' && mode === 'unlocked' && !pending.value) heartlinkRuntime.preparePin('rotate');
+});
 const heartlinkStatusCaption = computed(() => {
-	if (heartlinkUnlocked.value) return i18n.ts._heartlink.securityStatusUnlocked;
-	if (heartlinkNeedsUnlock.value) return i18n.ts._heartlink.securityStatusLocked;
-	return i18n.ts._heartlink.securityStatusNotSetup;
+	switch (access.value) {
+		case 'checking': return i18n.ts.loading;
+		case 'failed': return problem.value;
+		case 'reset': return i18n.ts._heartlink.pinResetWarning;
+		case 'unlocked': return i18n.ts._heartlink.securityStatusUnlocked;
+		case 'unlock': return i18n.ts._heartlink.securityStatusLocked;
+		case 'setup': return i18n.ts._heartlink.securityStatusNotSetup;
+	}
 });
 
-function syncHeartlinkState() {
-	heartlinkStatus.value = heartlinkRuntime.state.status;
-	heartlinkPendingOnboarding.value = heartlinkRuntime.state.hasPendingOnboarding;
-}
-
-async function refreshHeartlinkStatus() {
-	try {
-		await heartlinkRuntime.unlock($i.id);
-	} catch {
-		// Runtime state update handles locked/setup display.
+async function openHeartlinkModal(mode: PinMode) {
+	const completed = await openHeartlinkDialog($i.id, mode);
+	if (!completed) return;
+	if (completed === 'rotate') {
+		os.alert({ type: 'success', text: i18n.ts._heartlink.securityRotateSuccess });
+	} else if (completed === 'reset') {
+		os.alert({ type: 'success', text: i18n.ts._heartlink.securityResetSuccess });
+	} else {
+		os.success();
 	}
-	syncHeartlinkState();
-	heartlinkHasCloud.value = await misskeyApi('heartlink/directory/get', { userId: $i.id }).then(() => true).catch(() => false);
-}
-
-async function openHeartlinkModal(mode: 'setup' | 'unlock' | 'rotate' | 'reset') {
-	const { dispose } = await os.popupAsyncWithDialog(import('@/components/HeartlinkPinModal.vue').then(x => x.default), {
-		mode,
-	}, {
-		done: () => {
-			void refreshHeartlinkStatus();
-			if (mode === 'rotate') {
-				os.alert({ type: 'success', text: i18n.ts._heartlink.securityRotateSuccess });
-			} else if (mode === 'reset') {
-				os.alert({ type: 'success', text: i18n.ts._heartlink.securityResetSuccess });
-			} else {
-				os.success();
-			}
-		},
-		closed: () => dispose(),
-	});
 }
 
 async function confirmResetHeartlink() {
+	heartlinkRuntime.preparePin('reset');
 	const { canceled } = await os.confirm({
 		type: 'warning',
 		title: i18n.ts._heartlink.pinResetConfirmTitle,
 		text: i18n.ts._heartlink.pinResetConfirmText,
 	});
-	if (canceled) return;
+	if (canceled) {
+		heartlinkRuntime.clearPinPreparation();
+		if (access.value === 'unlock') heartlinkRuntime.preparePin('unlock');
+		return;
+	}
 	await openHeartlinkModal('reset');
 }
-
-onMounted(() => {
-	heartlinkRuntime.addEventListener('change', syncHeartlinkState);
-	void refreshHeartlinkStatus();
-});
-
-onUnmounted(() => {
-	heartlinkRuntime.removeEventListener('change', syncHeartlinkState);
-});
 
 async function change() {
 	const { canceled: canceled2, result: newPassword } = await os.inputText({

@@ -75,6 +75,8 @@ export function uploadFile(file: File | Blob, options: {
 
 		xhr.open('POST', apiUrl + '/drive/files/create', true);
 		xhr.setRequestHeader('X-Camp-Client', 'web-v1');
+		xhr.responseType = 'json';
+		xhr.onerror = xhr.ontimeout = () => reject(new Error('NETWORK_ERROR'));
 		xhr.onload = ((ev: ProgressEvent<XMLHttpRequest>) => {
 			if (xhr.status !== 200 || ev.target == null || ev.target.response == null) {
 				if (xhr.status === 413) {
@@ -84,7 +86,7 @@ export function uploadFile(file: File | Blob, options: {
 						text: i18n.ts.cannotUploadBecauseExceedsFileSizeLimit,
 					});
 				} else if (ev.target?.response) {
-					const res = JSON.parse(ev.target.response);
+					const res = ev.target.response;
 					if (res.error?.id === 'bec5bd69-fba3-43c9-b4fb-2894b66ad5d2') {
 						os.alert({
 							type: 'error',
@@ -128,7 +130,8 @@ export function uploadFile(file: File | Blob, options: {
 				return;
 			}
 
-			const driveFile = JSON.parse(ev.target.response);
+			const driveFile = ev.target.response;
+			if (!driveFile.id) return reject(new Error('NETWORK_ERROR'));
 			globalEvents.emit('driveFileCreated', driveFile);
 			resolve(driveFile);
 		}) as (ev: ProgressEvent<EventTarget>) => void;

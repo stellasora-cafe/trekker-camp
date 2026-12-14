@@ -13,7 +13,14 @@ export const meta = {
 	tags: ['chat'], requireCredential: true, secure: true, kind: 'read:chat',
 	limit: { duration: 60000, max: 240 },
 	errors,
-	res: blobResponse,
+	res: {
+		type: 'object',
+		properties: {
+			...blobResponse.properties,
+			updates: { type: 'array', items: blobResponse, optional: true },
+			more: { type: 'boolean', optional: true },
+		},
+	},
 } as const;
 
 export const paramDef = {
@@ -21,6 +28,7 @@ export const paramDef = {
 	properties: {
 		kind: { type: 'string', minLength: 1, maxLength: 128 },
 		objectId: { type: 'string', minLength: 1, maxLength: 128 },
+		includePinUpdates: { type: 'boolean' },
 		revision: { type: 'integer', minimum: 1, maximum: 2147483647 },
 	},
 	required: ['kind', 'objectId', 'revision'],
@@ -30,7 +38,7 @@ export const paramDef = {
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
 	constructor(vault: HeartlinkVaultService) {
 		super(meta, paramDef, async (ps, me) => {
-			return vault.get(me.id, ps.kind, ps.objectId, ps.revision);
+			return vault.get(me.id, ps.kind, ps.objectId, ps.revision, ps.includePinUpdates);
 		});
 	}
 }

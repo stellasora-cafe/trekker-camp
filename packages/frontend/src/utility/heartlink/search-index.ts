@@ -10,7 +10,7 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 type Page = Awaited<ReturnType<typeof sealPage>>;
 export interface SearchMessage { messageId: string; seq: string; text: string }
-export interface SearchProgress { indexedThroughSeq: string | null; isIndexingOlder: boolean }
+export interface SearchProgress { indexedThroughSeq: string | null; isIndexingOlder: boolean; cursor?: string }
 
 function fold(text: string) {
 	return Array.from(text.normalize('NFKC'), c => c === 'ı' ? c : c.toUpperCase().toLowerCase()).join('').replaceAll('ß', 'ss').normalize('NFKC');
@@ -72,10 +72,16 @@ export class LocalSearchIndex {
 		return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
 	}
 
+	async has(conv: string, messageId: string) {
+		const key = this.docPrefix(conv) + await this.docId(conv, messageId);
+		return this.store.transaction('readonly', async tx => Boolean(await tx.get(key) || await tx.get('deleted:' + key)));
+	}
+
 	async add(conv: string, msg: SearchMessage, signal?: AbortSignal) {
 		signal?.throwIfAborted();
 		const docId = await this.docId(conv, msg.messageId);
 		const key = this.docPrefix(conv) + docId;
+		if (await this.store.transaction('readonly', async tx => Boolean(await tx.get(key)))) return;
 		const prefixes = await this.postingPrefixes(conv, msg.text, true);
 		const doc = await sealPage(this.aes, key, encoder.encode(JSON.stringify(msg)));
 		const postings = await Promise.all(prefixes.map(async prefix => {
@@ -93,7 +99,17 @@ export class LocalSearchIndex {
 		});
 	}
 
-	async search(conv: string, query: string, signal?: AbortSignal): Promise<SearchMessage[]> {
+	async search(conv: string | null, query: string, signal?: AbortSignal): Promise<SearchMessage[]> {
+		if (conv == null) {
+			const prefix = 'index-version:';
+			const keys = await this.store.transaction('readonly', tx => tx.keys(prefix));
+			const found: SearchMessage[] = [];
+			for (const key of keys) {
+				signal?.throwIfAborted();
+				found.push(...await this.search(key.slice(prefix.length), query, signal));
+			}
+			return found;
+		}
 		const needle = fold(query);
 		if (!needle) return [];
 		const prefixes = await this.postingPrefixes(conv, needle, false);

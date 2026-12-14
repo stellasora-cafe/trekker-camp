@@ -23,6 +23,7 @@ export const paramDef = {
 		convId: { type: 'string', pattern: '^[A-Za-z0-9_-]{64}$' },
 		oldTreeSize: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
 		afterRevision: { type: 'integer', minimum: 0, maximum: 2147483647 },
+		signerId: { type: 'string', minLength: 1, maxLength: 128 },
 	},
 	required: ['userId'],
 } as const;
@@ -31,7 +32,7 @@ export const paramDef = {
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
 	constructor(identity: HeartlinkIdentityService) {
 		super(meta, paramDef, async (ps, me) => {
-			return identity.directory(ps.userId, ps.afterRevision, me.id, ps.convId, ps.oldTreeSize);
+			return identity.directory(ps.userId, ps.afterRevision, me.id, ps.convId, ps.oldTreeSize, ps.signerId);
 		});
 	}
 }

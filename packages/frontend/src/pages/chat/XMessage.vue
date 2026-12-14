@@ -17,16 +17,25 @@ SPDX-License-Identifier: AGPL-3.0-only
 				:i="$i"
 				:nyaize="'respect'"
 				:enableEmojiMenu="true"
-				:enableEmojiMenuReaction="true"
+				:enableEmojiMenuReaction="canReact"
 			/>
 			<MkMediaList v-if="message.file" :mediaList="[message.file]" :user="message.fromUser"/>
-			<div v-if="showDecryptFailed" :class="$style.encryptedPlaceholder">
+			<div v-if="heartlinkDecryptState === 'locked'" :class="$style.encryptedPlaceholder">
 				<i class="ti ti-lock"></i>
-				<span>{{ i18n.ts._heartlink.unableToDecrypt }}</span>
+				<span>{{ i18n.ts._heartlink.lockedMessage }}</span>
+			</div>
+			<div v-else-if="heartlinkDecryptState === 'previousIdentity'" :class="$style.encryptedPlaceholder">
+				<i class="ti ti-lock"></i>
+				<span>{{ i18n.ts._heartlink.beforeReset }}</span>
+			</div>
+			<div v-else-if="showDecryptFailed || attachmentFailed" :class="$style.encryptedPlaceholder">
+				<i class="ti ti-alert-triangle"></i>
+				<span>{{ attachmentFailed ? i18n.ts._heartlink.attachmentFailed : decryptError }}</span>
+				<button class="_textButton" @click.stop="emit('retry')">{{ i18n.ts.retry }}</button>
 			</div>
 			<div v-if="heartlinkAttachments && heartlinkAttachments.length > 0" :class="$style.encryptedAttachments">
 				<template v-for="(att, idx) in heartlinkAttachments" :key="att.url + idx">
-					<a v-if="att.isImage" :href="att.url" target="_blank" rel="noopener noreferrer" :class="$style.encryptedImageLink">
+					<a v-if="att.isImage" :href="att.url" :download="att.name" :class="$style.encryptedImageLink" :title="i18n.ts.download" @click="downloadImage($event, att)">
 						<img :src="att.url" :alt="att.name" :class="$style.encryptedImage"/>
 					</a>
 					<a v-else :href="att.url" :download="att.name" :class="$style.encryptedFileChip">
@@ -39,9 +48,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<MkUrlPreview v-for="url in urls" :key="url" :url="url" style="margin: 8px 0;"/>
 		<div :class="$style.footer">
 			<button class="_textButton" style="color: currentColor;" @click="showMenu"><i class="ti ti-dots-circle-horizontal"></i></button>
+			<span v-if="isSearchResult && !message.toRoomId && !isEncryptedV1"><i class="ti ti-lock-open"></i> {{ i18n.ts._heartlink.dmPlain }}</span>
 			<MkTime :class="$style.time" :time="message.createdAt"/>
-			<MkA v-if="isSearchResult && 'toRoom' in message && message.toRoom != null" :to="`/chat/room/${message.toRoomId}`">{{ message.toRoom.name }}</MkA>
-			<MkA v-if="isSearchResult && 'toUser' in message && message.toUser != null && isMe" :to="`/chat/user/${message.toUserId}`">@{{ message.toUser.username }}</MkA>
+			<MkA v-if="isSearchResult && message.toRoomId" :to="`/chat/room/${message.toRoomId}`">{{ roomName || i18n.ts._chat.roomChat }}</MkA>
+			<MkA v-else-if="isSearchResult && !isMe" :to="`/chat/user/${message.fromUserId}`">@{{ message.fromUser.username }}</MkA>
+			<MkA v-else-if="isSearchResult && 'toUser' in message && message.toUser != null" :to="`/chat/user/${message.toUserId}`">@{{ message.toUser.username }}</MkA>
 		</div>
 		<TransitionGroup
 			:enterActiveClass="prefer.s.animation ? $style.transition_reaction_enterActive : ''"
@@ -72,7 +83,7 @@ import * as Misskey from 'misskey-js';
 import { url } from '@@/js/config.js';
 import { isLink } from '@@/js/is-link.js';
 import type { MenuItem } from '@/types/menu.js';
-import type { NormalizedChatMessage } from './room.vue';
+import type { HeartlinkAttachmentView, NormalizedChatMessage } from './room.vue';
 import { extractUrlFromMfm } from '@/utility/extract-url-from-mfm.js';
 import MkUrlPreview from '@/components/MkUrlPreview.vue';
 import { ensureSignin } from '@/i.js';
@@ -89,20 +100,48 @@ import { prefer } from '@/preferences.js';
 import { DI } from '@/di.js';
 import { getHTMLElementOrNull } from '@/utility/get-dom-node-or-null.js';
 import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
+import { ensureHeartlinkUnlocked, heartlinkError } from '@/utility/heartlink/access.js';
 
 const $i = ensureSignin();
 
 const props = defineProps<{
 	message: NormalizedChatMessage | Misskey.entities.ChatMessage;
 	isSearchResult?: boolean;
+	roomName?: string;
 }>();
+const emit = defineEmits<{ retry: [] }>();
 
 const isMe = computed(() => props.message.fromUserId === $i.id);
 const isEncryptedV1 = computed(() => (props.message as { encryptionVersion?: number }).encryptionVersion === 1);
 const heartlinkAttachments = computed(() => ('heartlinkAttachments' in props.message ? props.message.heartlinkAttachments : undefined));
 const heartlinkDecryptState = computed(() => ('heartlinkDecryptState' in props.message ? props.message.heartlinkDecryptState : undefined));
+const canReact = computed(() => $i.policies.chatAvailability === 'available' && (isEncryptedV1.value || props.message.toRoomId != null));
 const showDecryptFailed = computed(() => isEncryptedV1.value && heartlinkDecryptState.value === 'failed' && !props.message.text && !(heartlinkAttachments.value && heartlinkAttachments.value.length > 0));
-const urls = computed(() => !isEncryptedV1.value && props.message.text ? extractUrlFromMfm(mfm.parse(props.message.text)) : []);
+const attachmentFailed = computed(() => 'heartlinkAttachmentFailed' in props.message && props.message.heartlinkAttachmentFailed);
+const decryptError = computed(() => ('heartlinkError' in props.message && props.message.heartlinkError) || i18n.ts._heartlink.unableToDecrypt);
+const urls = computed(() => !isEncryptedV1.value && props.message.toRoomId && props.message.text ? extractUrlFromMfm(mfm.parse(props.message.text)) : []);
+
+async function downloadImage(event: MouseEvent, attachment: HeartlinkAttachmentView) {
+	if (!attachment.downloadOriginal) return;
+	event.preventDefault();
+	try {
+		const link = window.document.createElement('a');
+		link.href = await attachment.downloadOriginal();
+		link.download = attachment.name;
+		link.click();
+	} catch {
+		os.alert({ type: 'error', text: i18n.ts._heartlink.attachmentFailed });
+	}
+}
+
+async function encryptedAction(action: () => Promise<unknown>) {
+	if (!await ensureHeartlinkUnlocked($i.id)) return;
+	try {
+		await action();
+	} catch (error) {
+		os.alert({ type: 'error', text: heartlinkError(error) });
+	}
+}
 
 function messageTarget() {
 	if (props.message.toRoomId) return { roomId: props.message.toRoomId };
@@ -113,7 +152,7 @@ function messageTarget() {
 function sendReaction(kind: 'react' | 'unreact', reaction: string) {
 	if (isEncryptedV1.value) {
 		const target = messageTarget();
-		if (target) void heartlinkRuntime.sendEncryptedReaction(target, props.message.id, kind, reaction);
+		if (target) void encryptedAction(() => heartlinkRuntime.sendEncryptedReaction(target, props.message.id, kind, reaction));
 		return;
 	}
 	void misskeyApi(kind === 'react' ? 'chat/messages/react' : 'chat/messages/unreact', {
@@ -123,14 +162,14 @@ function sendReaction(kind: 'react' | 'unreact', reaction: string) {
 }
 
 provide(DI.mfmEmojiReactCallback, (reaction) => {
-	if ($i.policies.chatAvailability !== 'available') return;
+	if (!canReact.value) return;
 
 	sound.playMisskeySfx('reaction');
 	sendReaction('react', reaction);
 });
 
 function react(ev: PointerEvent) {
-	if ($i.policies.chatAvailability !== 'available') return;
+	if (!canReact.value) return;
 
 	const targetEl = getHTMLElementOrNull(ev.currentTarget ?? ev.target);
 	if (!targetEl) return;
@@ -142,7 +181,7 @@ function react(ev: PointerEvent) {
 }
 
 function onReactionClick(record: Misskey.entities.ChatMessage['reactions'][0]) {
-	if ($i.policies.chatAvailability !== 'available') return;
+	if (!canReact.value) return;
 
 	if (record.user.id === $i.id) {
 		sendReaction('unreact', record.reaction);
@@ -164,7 +203,7 @@ function onContextmenu(ev: PointerEvent) {
 function showMenu(ev: PointerEvent, contextmenu = false) {
 	const menu: MenuItem[] = [];
 
-	if (!isMe.value && $i.policies.chatAvailability === 'available') {
+	if (!isMe.value && canReact.value) {
 		menu.push({
 			text: i18n.ts.reaction,
 			icon: 'ti ti-mood-plus',
@@ -198,7 +237,7 @@ function showMenu(ev: PointerEvent, contextmenu = false) {
 			action: () => {
 				if (isEncryptedV1.value) {
 					const target = messageTarget();
-					if (target) void heartlinkRuntime.sendEncryptedDelete(target, props.message.id);
+					if (target) void encryptedAction(() => heartlinkRuntime.sendEncryptedDelete(target, props.message.id));
 					return;
 				}
 				misskeyApi('chat/messages/delete', {
@@ -383,7 +422,7 @@ function showMenu(ev: PointerEvent, contextmenu = false) {
 
 .encryptedImageLink {
 	display: inline-block;
-	max-width: 260px;
+	max-width: min(260px, 100%);
 	border-radius: var(--MI-radius-sm);
 	overflow: hidden;
 }
@@ -406,6 +445,7 @@ function showMenu(ev: PointerEvent, contextmenu = false) {
 	color: inherit;
 	text-decoration: none;
 	font-size: 0.9em;
+	overflow-wrap: anywhere;
 }
 
 .encryptedPlaceholder {
@@ -414,5 +454,8 @@ function showMenu(ev: PointerEvent, contextmenu = false) {
 	gap: 6px;
 	opacity: 0.7;
 	font-size: 0.88em;
+	> button {
+		flex-shrink: 0;
+	}
 }
 </style>

@@ -60,7 +60,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			if (message == null || (message.encryptionVersion === 1 && (token || (message.fromUserId !== me.id && message.toUserId !== me.id)))) {
 				throw new ApiError(meta.errors.noSuchMessage);
 			}
-			if (message.fromUserId !== me.id && message.toUserId !== me.id && !(await this.roleService.isModerator(me))) {
+			if (message.fromUserId !== me.id && message.toUserId !== me.id && (message.kind === 'request' || !(await this.roleService.isModerator(me)))) {
 				throw new ApiError(meta.errors.noSuchMessage);
 			}
 			return this.chatEntityService.packMessageDetailed(message, me);

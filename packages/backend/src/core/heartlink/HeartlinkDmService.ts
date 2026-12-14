@@ -4,29 +4,40 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
-import { DataSource, In, MoreThanOrEqual } from 'typeorm';
+import { DataSource, In, LessThan, MoreThan, MoreThanOrEqual } from 'typeorm';
 import type { EntityManager } from 'typeorm';
-import { computeAuthStateHash, computeCiphertextHash, computeReceiptHash, computeWireHash, fromBase64Url, hashStructure, hybridVerify, toBase64Url } from '@trekker-camp/heartlink-crypto';
-import type { MessageKind, MessageWire, StampBody } from '@trekker-camp/heartlink-crypto';
+import { computeAccessHash, computeAuthStateHash, computeCiphertextHash, computeDmConvId, computeReceiptHash, computeWireHash, fromBase64Url, hashStructure, hybridVerify, sameCbor, sha384, toBase64Url } from '@trekker-camp/heartlink-crypto';
+import type { Cbor, EpochCommit, MessageKind, MessageWire, StampBody } from '@trekker-camp/heartlink-crypto';
 import type { MiAccessToken } from '@/models/AccessToken.js';
 import { activeGrant, checkAgentScope } from './agent-access.js';
 import { DI } from '@/di-symbols.js';
-import { HeartlinkCaseHold, HeartlinkBlob, HeartlinkRoomControl, HeartlinkConversation, HeartlinkConversationEpoch, HeartlinkDeliveryOutbox, HeartlinkPrunedSlot, HeartlinkSpentSend, HeartlinkSyncSlot, HeartlinkKeyEnvelope, HeartlinkMessageTombstone, MiChatRoom, MiChatRoomMembership, MiChatApproval, MiChatMessage, MiUser } from '@/models/_.js';
+import { HeartlinkCaseHold, HeartlinkBlob, HeartlinkRoomControl, HeartlinkConversation, HeartlinkConversationEpoch, HeartlinkDeliveryOutbox, HeartlinkPrunedSlot, HeartlinkSpentSend, HeartlinkSyncSlot, HeartlinkDevice, HeartlinkIdentity, HeartlinkKeyEnvelope, HeartlinkMessageTombstone, MiChatRoom, MiChatRoomMembership, MiChatApproval, MiChatMessage, MiUser } from '@/models/_.js';
 import { IdService } from '@/core/IdService.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { ChatService } from '@/core/ChatService.js';
+import { MiDriveFile } from '@/models/DriveFile.js';
 import { chainId, HeartlinkRetentionService, replayId } from './HeartlinkRetentionService.js';
 import { HeartlinkKeyService } from './HeartlinkKeyService.js';
 import { activeDevice, appendSyncSlots, commitEpoch, dmContext, roomContext, stale } from './epochs.js';
 import type { CommitInput, DmContext } from './epochs.js';
 import { accessFloor } from './room-access.js';
+import { decryptRoomTextAtRest, encryptRoomTextAtRest, MAX_STORED_ROOM_TEXT_LENGTH, textStorageScope } from './room-at-rest.js';
 import { bindFiles } from './HeartlinkFileService.js';
-import { binary, check, integer, lockUsers, pack, pair, tuple, unpack } from './protocol.js';
+import { binary, check, integer, lockUsers, pack, pair, sortedUsers, tuple, unpack } from './protocol.js';
 
 export interface SendInput {
 	wire: string;
 	expectedEpochHash: string;
 	initialCommit?: CommitInput;
+}
+
+interface DmRequest {
+	toUserId: string;
+	deviceId: string;
+	clientMsgId: string;
+	signature: string;
+	text?: string;
+	fileId?: string;
 }
 
 export function tombstoneAnchor(message: MiChatMessage, deletedAt: string) {
@@ -41,6 +52,13 @@ function epochProjection(e: HeartlinkConversationEpoch) {
 		envelopeRoot: e.envelopeRoot, convSeq: e.convSeq, stampBody: e.stampBody, serverStamp: e.serverStamp };
 }
 
+// Each DM epoch occupies one slot. All remaining slots follow the first accepted
+// reply, even if that message is later deleted or pruned. An upload may create
+// its epoch before any message exists.
+function hasEncryptedReply(conv: HeartlinkConversation | null) {
+	return conv != null && BigInt(conv.nextConvSeq) > BigInt(conv.currentEpoch) + 1n;
+}
+
 @Injectable()
 export class HeartlinkDmService {
 	constructor(
@@ -52,10 +70,95 @@ export class HeartlinkDmService {
 		private retention: HeartlinkRetentionService,
 	) {}
 
+	private async mode(tx: EntityManager, actor: string, peer: string) {
+		const [userA, userB] = sortedUsers([actor, peer]);
+		if (hasEncryptedReply(await tx.findOneBy(HeartlinkConversation, { userA, userB }))) return 'encrypted' as const;
+		if (await this.receivedRequest(tx, actor, peer)) return 'reply' as const;
+		return 'request' as const;
+	}
+
+	private receivedRequest(tx: EntityManager, actor: string, peer: string) {
+		return tx.existsBy(MiChatMessage, { fromUserId: peer, toUserId: actor, encryptionVersion: 0, kind: 'request' });
+	}
+
+	private async checkPeer(tx: EntityManager, actor: string, peer: string) {
+		const user = await tx.findOneBy(MiUser, { id: peer });
+		check(user, 'denied');
+		await this.chat.checkDmPermission({ id: actor }, user);
+	}
+
+	public async status(actor: string, peer: string) {
+		return this.db.transaction('REPEATABLE READ', async tx => {
+			await this.checkPeer(tx, actor, peer);
+			return { mode: await this.mode(tx, actor, peer) };
+		});
+	}
+
+	/** Let clients match mixed-history searches locally without sending encrypted search terms. */
+	public async plainHistory(actor: string, peer: string | undefined, untilId: string | undefined, limit: number) {
+		await this.chat.checkChatAvailability(actor, 'read');
+		const query = this.db.getRepository(MiChatMessage).createQueryBuilder('m')
+			.select(['m.id', 'm.text', 'm.kind'])
+			.where('m.encryptionVersion = 0 AND m.toUserId IS NOT NULL AND m.toRoomId IS NULL AND m.text IS NOT NULL')
+			.andWhere('(m.fromUserId = :actor OR m.toUserId = :actor)', { actor });
+		if (peer) query.andWhere('(m.fromUserId = :peer AND m.toUserId = :actor OR m.toUserId = :peer AND m.fromUserId = :actor)', { peer });
+		if (untilId) query.andWhere('m.id < :untilId', { untilId });
+		const rows = await query.orderBy('m.id', 'DESC').limit(limit).getMany();
+		return rows.map(row => ({ id: row.id, text: decryptRoomTextAtRest(this.keys.origin, textStorageScope(row), row.text) }));
+	}
+
+	public async sendRequest(actor: string, input: DmRequest) {
+		const { toUserId: peer, deviceId, clientMsgId, signature } = input;
+		const { origin } = this.keys;
+		const text = input.text?.trim() ? input.text : null;
+		const fileId = input.fileId ?? null;
+		check(text != null || fileId != null);
+		const accepted = await this.db.transaction(async tx => {
+			// Serialize the first two sends and the first epoch with the same pair of account locks.
+			await lockUsers(tx, [actor, peer]);
+			await this.checkPeer(tx, actor, peer);
+			const identity = await tx.findOneBy(HeartlinkIdentity, { userId: actor, status: 'active' });
+			check(identity, 'upgrade');
+			const device = await tx.findOneBy(HeartlinkDevice, { userId: actor, deviceId, identityGen: identity.identityGen });
+			check(device && device.kind === 'full' && !device.revokedAt, 'revoked');
+			const cert = tuple(tuple(unpack(device.ownerCert), 2)[0], 9);
+			check(integer(cert[6]) <= Date.now() && Date.now() < integer(cert[7]), 'revoked');
+			check(hybridVerify(origin, 'dm-request', [actor, peer, deviceId, clientMsgId, text, fileId], pair(unpack(signature)), pair(unpack(device.signPk))), 'denied');
+			const convId = toBase64Url(computeDmConvId(origin, actor, peer));
+			const replay = await tx.findOneBy(MiChatMessage, { fromUserId: actor, senderDeviceId: deviceId, clientMsgId, encryptionVersion: 0, kind: 'request' });
+			if (replay) {
+				check(replay.toUserId === peer && replay.fileId === fileId && decryptRoomTextAtRest(origin, textStorageScope(replay), replay.text) === text, 'conflict');
+				return { message: replay, convId };
+			}
+			check(await this.mode(tx, actor, peer) === 'request', 'upgrade');
+			if (fileId) check(await tx.existsBy(MiDriveFile, { id: fileId, userId: actor }), 'denied');
+			const message = tx.create(MiChatMessage, {
+				id: this.ids.gen(), fromUserId: actor, toUserId: peer, toRoomId: null, senderDeviceId: deviceId,
+				encryptionVersion: 0, kind: 'request', clientMsgId, fileId, reads: [actor], reactions: [],
+			});
+			message.text = encryptRoomTextAtRest(origin, textStorageScope(message)!, text);
+			check(message.text == null || message.text.length <= MAX_STORED_ROOM_TEXT_LENGTH);
+			await tx.insert(MiChatMessage, message);
+			// Sequence zero precedes the encrypted log. It never creates a conversation or a sync slot.
+			await tx.insert(HeartlinkDeliveryOutbox, { messageId: message.id, convId, convSeq: '0' });
+			return { message, convId };
+		});
+		await this.retention.deliver(accepted.convId).catch(() => { /* The outbox survives a notification outage. */ });
+		return accepted.message;
+	}
+
+	private async approve(tx: EntityManager, actor: string, peer: string) {
+		if (!await tx.existsBy(MiChatApproval, { userId: actor, otherId: peer })) {
+			await tx.insert(MiChatApproval, { id: this.ids.gen(), userId: actor, otherId: peer });
+		}
+	}
+
 	private async context(tx: EntityManager, actor: string, peer: string) {
 		await lockUsers(tx, [actor, peer]);
-		await this.chat.checkDmPermission({ id: actor }, await tx.findOneByOrFail(MiUser, { id: peer }));
-		return dmContext(tx, this.keys.origin, actor, peer);
+		await this.checkPeer(tx, actor, peer);
+		const ctx = await dmContext(tx, this.keys.origin, actor, peer);
+		if (!hasEncryptedReply(ctx.conversation)) check(await this.receivedRequest(tx, actor, peer), 'denied');
+		return ctx;
 	}
 
 	private notifyEpoch(context: DmContext) {
@@ -98,6 +201,9 @@ export class HeartlinkDmService {
 		const wireHash = toBase64Url(computeWireHash(wire));
 		const result = await this.db.transaction(async tx => {
 			const ctx = room ? await roomContext(tx, origin, peer) : await this.context(tx, actor, peer);
+			const firstReply = !room && !hasEncryptedReply(ctx.conversation);
+			if (token) check(!firstReply, 'scope');
+			if (firstReply) check(kind === 'message', 'denied');
 			let floor = 1;
 			if (room) {
 				await this.chat.checkChatAvailability(actor, 'write');
@@ -178,8 +284,9 @@ export class HeartlinkDmService {
 				await tx.update(MiChatMessage, { id: targetMessage.id }, { wire: null });
 			}
 			await tx.update(HeartlinkConversation, { convId }, { nextConvSeq: String(seq + 1n), lastCreatedAt: String(time), lastReceiptHash: toBase64Url(computeReceiptHash(stamp)) });
-			if (!room && kind === 'message' && !await tx.existsBy(MiChatApproval, { userId: actor, otherId: peer })) {
-				await tx.insert(MiChatApproval, { id: this.ids.gen(), userId: actor, otherId: peer });
+			if (!room && kind === 'message') {
+				await this.approve(tx, actor, peer);
+				if (firstReply) await this.approve(tx, peer, actor);
 			}
 			return { message, fresh: true, epochChanged, ctx };
 		});
@@ -202,6 +309,37 @@ export class HeartlinkDmService {
 		return { conv, floor: await accessFloor(tx, userId, conv) };
 	}
 
+	// A late joiner cannot reconstruct earlier members' history floors from the epochs they can read.
+	// Return just the signed head's roster boundaries and subsequent removal receipts, never older records.
+	private async rekeyContext(tx: EntityManager, roomId: string, head: HeartlinkConversationEpoch) {
+		const { convId } = head;
+		const members = await tx.findBy(MiChatRoomMembership, { roomId });
+		const floors = new Map(members.map(m => [m.userId, m.historyFloor]));
+		const removals = await tx.find(HeartlinkRoomControl, { where: { convId, convSeq: MoreThan(head.convSeq) }, order: { convSeq: 'ASC' } });
+		// Removing a member deletes their membership row. Recover the boundary at their latest join.
+		const removed = new Set(removals.map(r => String(tuple(tuple(unpack(r.record), 3)[0], 5)[1])));
+		let before = head.epoch + 1;
+		while (removed.size) {
+			const batch = await tx.find(HeartlinkConversationEpoch, {
+				where: { convId, actorId: In([...removed]), epoch: LessThan(before) }, order: { epoch: 'DESC' }, take: 16,
+				select: { actorId: true, manifest: true, epoch: true, membershipAuth: true },
+			});
+			for (const e of batch) {
+				const [header] = unpack(e.manifest) as EpochCommit;
+				if (header[4] !== 'join' || !removed.delete(e.actorId)) continue;
+				const accounts = tuple(unpack(e.membershipAuth), 4)[0] as Cbor[][];
+				const shared = computeAccessHash(this.keys.origin, header[6], header[5], accounts, [], true, 1);
+				floors.set(e.actorId, sameCbor(shared, header[7]) ? 1 : e.epoch);
+			}
+			if (batch.length < 16) break;
+			before = batch.at(-1)!.epoch;
+		}
+		return {
+			floors: head.directoryRev.map(([userId]) => ({ userId, historyFloor: floors.get(userId) ?? 1 })),
+			removals: removals.map(({ record, stampBody, serverStamp }) => ({ record, stampBody, serverStamp })),
+		};
+	}
+
 	public async epochs(userId: string, convId: string, fromEpoch: number, limit: number, cursor?: string, token?: MiAccessToken | null) {
 		return this.db.transaction('REPEATABLE READ', async tx => {
 			const { conv: conversation, floor } = await this.authorize(tx, userId, convId);
@@ -212,7 +350,10 @@ export class HeartlinkDmService {
 			const allowed = grant && await tx.findBy(HeartlinkKeyEnvelope, { convId, recipientKind: 'agent', recipientId: grant.delegationId, epoch: MoreThanOrEqual(Math.max(start, floor)) });
 			const records = await tx.find(HeartlinkConversationEpoch, { where: { convId, epoch: allowed ? In(allowed.map(e => e.epoch)) : MoreThanOrEqual(Math.max(start, floor)) }, order: { epoch: 'ASC' }, take: limit + 1 });
 			const items = records.slice(0, limit).map(epochProjection);
+			const rekey = !grant && conversation.roomId && conversation.pendingRekey && records[0]?.epoch === conversation.currentEpoch
+				? await this.rekeyContext(tx, conversation.roomId, records[0]) : undefined;
 			return { items, currentEpoch: conversation.currentEpoch, headHash: conversation.headHash, accessRev: conversation.accessRev, pendingRekey: conversation.pendingRekey,
+				...(rekey && { rekey }),
 				hasMore: records.length > limit, cursor: this.keys.pageCursor(scope, String(items.at(-1)?.epoch ?? start - 1)) };
 		});
 	}
@@ -224,7 +365,21 @@ export class HeartlinkDmService {
 			if (grant) checkAgentScope(grant, this.keys.origin, convId);
 			const scope = ['envelopes', grant?.delegationId ?? null, userId, convId, fromEpoch, limit];
 			const start = cursor ? Number(this.keys.readCursor(scope, cursor)) + 1 : fromEpoch;
-			const records = await tx.find(HeartlinkKeyEnvelope, { where: { convId, recipientKind: grant ? 'agent' : 'account', recipientId: grant?.delegationId ?? userId, epoch: MoreThanOrEqual(Math.max(start, floor)) }, order: { epoch: 'ASC' }, take: limit + 1 });
+			// The cursor advances by epoch. Multiple grants for that epoch must not hide a newer
+			// recipient key, especially after a reset starts inbox numbering again at one.
+			const query = tx.createQueryBuilder(HeartlinkKeyEnvelope, 'envelope')
+				.where({ convId, recipientKind: grant ? 'agent' : 'account', recipientId: grant?.delegationId ?? userId, epoch: MoreThanOrEqual(Math.max(start, floor)) })
+				.distinctOn(['envelope.epoch']).orderBy('envelope.epoch', 'ASC');
+			if (!grant) {
+				const identity = await tx.findOneBy(HeartlinkIdentity, { userId, status: 'active' });
+				check(identity, 'upgrade');
+				const currentKey = toBase64Url(sha384(binary(tuple(unpack(identity.inboxBundle), 8)[3], 1216)));
+				query.leftJoin(HeartlinkDevice, 'issuer', 'issuer.deviceId = envelope.issuerDeviceId')
+					.addOrderBy('CASE WHEN envelope."recipientKeyHash" = :currentKey THEN 0 ELSE 1 END', 'ASC')
+					.addOrderBy('CASE WHEN envelope.purpose = :direct THEN 0 WHEN issuer."revokedAt" IS NULL THEN 1 ELSE 2 END', 'ASC')
+					.setParameters({ currentKey, direct: 'epoch-key' });
+			}
+			const records = await query.addOrderBy('envelope.keyGen', 'DESC').addOrderBy('envelope.grantId', 'ASC').limit(limit + 1).getMany();
 			const items = records.slice(0, limit);
 			return { items, hasMore: records.length > limit, cursor: this.keys.pageCursor(scope, String(items.at(-1)?.epoch ?? start - 1)) };
 		});

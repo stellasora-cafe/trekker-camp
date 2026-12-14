@@ -4,8 +4,52 @@
  */
 
 import { describe, expect, test } from 'vitest';
-import { api, initTestDb, signup, successfulApiCall } from '../utils.js';
+import { api, initTestDb, role, signup, successfulApiCall } from '../utils.js';
 import { MiChatMessage } from '@/models/_.js';
+
+describe('Camp direct message requests', () => {
+	test('applies the selected privacy scope to strangers and both follow directions', async () => {
+		const root = await signup({ username: 'root' });
+		const a = await signup({ username: 'camp_dm_a' });
+		const b = await signup({ username: 'camp_dm_b' });
+		const check = async (expected: number) => {
+			const result = await api('heartlink/dm/status', { userId: b.id }, a);
+			expect(result.status).toBe(expected);
+			if (expected === 200) expect(result.body).toEqual({ mode: 'request' });
+		};
+		const scope = async (chatScope: 'everyone' | 'followers' | 'following' | 'mutual' | 'none', expected: number) => {
+			const saved = await successfulApiCall({ endpoint: 'i/update', parameters: { chatScope }, user: b });
+			expect(saved.chatScope).toBe(chatScope);
+			await check(expected);
+		};
+		expect((await successfulApiCall({ endpoint: 'i', parameters: {}, user: b })).chatScope).toBe('everyone');
+		await check(200);
+		expect((await api('heartlink/dm/status', { userId: a.id }, a)).status).toBe(403);
+		expect((await api('chat/messages/create-to-user', { toUserId: b.id, text: 'unsigned' }, a)).status).toBe(409);
+		expect((await api('heartlink/dm/request', {
+			toUserId: b.id, text: 'before setup', deviceId: 'missing', clientMsgId: 'a'.repeat(22), signature: 'missing',
+		}, a)).status).toBe(409);
+		await scope('followers', 403);
+		await successfulApiCall({ endpoint: 'following/create', parameters: { userId: b.id }, user: a });
+		await check(200);
+		await scope('following', 403);
+		await scope('mutual', 403);
+		await successfulApiCall({ endpoint: 'following/create', parameters: { userId: a.id }, user: b });
+		await check(200);
+		await scope('following', 200);
+		await scope('none', 403);
+		await scope('everyone', 200);
+		await successfulApiCall({ endpoint: 'blocking/create', parameters: { userId: a.id }, user: b });
+		await check(403);
+		expect((await api('heartlink/dm/status', { userId: a.id }, b)).status).toBe(403);
+		await successfulApiCall({ endpoint: 'blocking/delete', parameters: { userId: a.id }, user: b });
+		await check(200);
+		const readOnly = await role(root, {}, { chatAvailability: { priority: 0, useDefault: false, value: 'readonly' } });
+		await successfulApiCall({ endpoint: 'admin/roles/assign', parameters: { roleId: readOnly.id, userId: a.id }, user: root });
+		await check(403);
+		expect((await api('heartlink/dm/status', { userId: a.id }, b)).status).toBe(403);
+	});
+});
 
 describe('Camp chat rooms', () => {
 	test('protects stored text and keeps timeline, reactions and search scoped to membership', async () => {

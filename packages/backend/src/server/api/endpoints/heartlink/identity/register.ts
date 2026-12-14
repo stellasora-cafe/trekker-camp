@@ -6,14 +6,15 @@
 import { Injectable } from '@nestjs/common';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { HeartlinkIdentityService } from '@/core/heartlink/HeartlinkIdentityService.js';
+import { HeartlinkVaultService } from '@/core/heartlink/HeartlinkVaultService.js';
 import { revisionResponse } from '@/core/heartlink/api-schemas.js';
-import { errors } from '@/core/heartlink/protocol.js';
+import { check, errors } from '@/core/heartlink/protocol.js';
 
 export const meta = {
 	tags: ['chat'], requireCredential: true, secure: true, kind: 'write:chat',
 	limit: { duration: 60000, max: 12 },
 	errors,
-	res: revisionResponse,
+	res: { ...revisionResponse, properties: { ...revisionResponse.properties, initialVault: { type: 'string', optional: true } } },
 } as const;
 
 export const paramDef = {
@@ -33,16 +34,20 @@ export const paramDef = {
 		deviceCert: { type: 'string', minLength: 1, maxLength: 65536 },
 		proofOfPossession: { type: 'string', minLength: 1, maxLength: 65536 },
 		reset: { type: 'boolean' },
+		initialVault: { type: 'string', minLength: 1, maxLength: 131072 },
 	},
 	required: ['directorySignature', 'expectedDirectoryRev', 'expectedSecurityRev', 'opId', 'inboxArchive', 'archiveSignature', 'opaqueAccountId', 'password', 'ik', 'inboxBundle', 'deviceCert', 'proofOfPossession', 'reset'],
 } as const;
 
 @Injectable()
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
-	constructor(identity: HeartlinkIdentityService) {
+	constructor(identity: HeartlinkIdentityService, vault: HeartlinkVaultService) {
 		super(meta, paramDef, async (ps, me) => {
 			await identity.reauthenticate(me.id, ps.password, ps.token);
-			return identity.change(me.id, ps, { kind: 'register', opaqueAccountId: ps.opaqueAccountId, ik: ps.ik, inboxBundle: ps.inboxBundle, inboxArchive: ps.inboxArchive, archiveSignature: ps.archiveSignature, deviceCert: ps.deviceCert, proofOfPossession: ps.proofOfPossession, reset: ps.reset });
+			check(!ps.initialVault || ps.reset || (ps.expectedDirectoryRev === 0 && ps.expectedSecurityRev === 0));
+			const register = ps.initialVault ? vault.initialRegistration(me.id, ps.opId, ps.deviceCert, ps.initialVault) : null;
+			const revision = await identity.change(me.id, ps, { kind: 'register', opaqueAccountId: ps.opaqueAccountId, ik: ps.ik, inboxBundle: ps.inboxBundle, inboxArchive: ps.inboxArchive, archiveSignature: ps.archiveSignature, deviceCert: ps.deviceCert, proofOfPossession: ps.proofOfPossession, reset: ps.reset }, register?.save);
+			return register ? { ...revision, initialVault: await register.activate() } : revision;
 		});
 	}
 }

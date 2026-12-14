@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <PageWithHeader v-model:tab="tab" :reversed="tab === 'chat'" :tabs="headerTabs" :actions="headerActions">
-	<div v-if="tab === 'chat'" class="_spacer" style="--MI_SPACER-w: 700px;">
+	<div v-if="tab === 'chat'" class="_spacer" :class="$style.timeline" style="--MI_SPACER-w: 700px;">
 		<div class="_gaps">
 			<div v-if="initializing">
 				<MkLoading/>
@@ -16,7 +16,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<div v-else-if="messages.length === 0 && !nextPageId">
 				<div class="_gaps" style="text-align: center;">
 					<div>{{ i18n.ts._chat.noMessagesYet }}</div>
-					<template v-if="user">
+					<template v-if="user && dmMode === 'denied'">
 						<div v-if="user.chatScope === 'followers'">{{ i18n.ts._chat.thisUserAllowsChatOnlyFromFollowers }}</div>
 						<div v-else-if="user.chatScope === 'following'">{{ i18n.ts._chat.thisUserAllowsChatOnlyFromFollowing }}</div>
 						<div v-else-if="user.chatScope === 'mutual'">{{ i18n.ts._chat.thisUserAllowsChatOnlyFromMutualFollowing }}</div>
@@ -29,6 +29,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 
 			<div v-else ref="timelineEl" class="_gaps">
+				<MkLoading v-if="messages.length && !visibleMessages.length"/>
 				<div v-if="nextPageId">
 					<MkButton :class="$style.more" :wait="moreFetching" primary rounded @click="fetchMore">{{ i18n.ts.loadMore }}</MkButton>
 				</div>
@@ -42,7 +43,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 					tag="div" class="_gaps"
 				>
 					<template v-for="item in timeline.toReversed()" :key="item.id">
-						<XMessage v-if="item.type === 'item'" :message="item.data"/>
+						<XMessage v-if="item.type === 'item'" :message="item.data" @retry="retryMessage(item.data.id)"/>
+						<div v-else-if="item.type === 'security'" :class="$style.securityDivider" :data-testid="item.encrypted ? 'dm-encrypted' : 'dm-plain'">
+							<i :class="item.encrypted ? 'ti ti-lock' : 'ti ti-lock-open'" aria-hidden="true"></i>
+							{{ item.encrypted ? i18n.ts._heartlink.dmEncrypted : i18n.ts._heartlink.dmPlain }}
+						</div>
 						<div v-else-if="item.type === 'date'" :class="$style.dateDivider">
 							<span><i class="ti ti-chevron-up"></i> {{ item.nextText }}</span>
 							<span style="height: 1em; width: 1px; background: var(--MI_THEME-divider);"></span>
@@ -57,11 +62,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 
 			<MkInfo v-if="$i.policies.chatAvailability !== 'available'" warn>{{ $i.policies.chatAvailability === 'readonly' ? i18n.ts._chat.chatIsReadOnlyForThisAccountOrServer : i18n.ts._chat.chatNotAvailableForThisAccountOrServer }}</MkInfo>
+			<MkInfo v-if="historySyncFailed" warn>
+				{{ i18n.ts._heartlink.historySyncFailed }}
+				<button class="_textButton" @click="syncRoomHistory">{{ i18n.ts.retry }}</button>
+			</MkInfo>
 		</div>
 	</div>
 
 	<div v-else-if="tab === 'search'" class="_spacer" style="--MI_SPACER-w: 700px;">
-		<XSearch v-if="userId || room != null" :userId="userId" :roomId="roomId" :roomProtocolVersion="room?.protocolVersion"/>
+		<MkButton v-if="protocolCheck === 'failed'" @click="refreshRoom">{{ i18n.ts.retry }}</MkButton>
+		<XSearch v-if="userId || room != null" :inert="protocolCheck != null" :userId="userId" :dmMode="userId ? dmMode : undefined" :roomId="roomId" :roomProtocolVersion="room?.protocolVersion"/>
 	</div>
 
 	<div v-else-if="tab === 'members'" class="_spacer" style="--MI_SPACER-w: 700px;">
@@ -69,11 +79,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 
 	<div v-else-if="tab === 'info'" class="_spacer" style="--MI_SPACER-w: 700px;">
-		<XInfo v-if="room != null" :room="room"/>
+		<XInfo v-if="room != null" :room="room" @updated="refreshRoom"/>
 	</div>
 
 	<template #footer>
-		<div v-if="tab === 'chat'" :class="$style.footer">
+		<div v-show="tab === 'chat'" :class="$style.footer">
 			<div class="_gaps">
 				<Transition name="fade">
 					<div v-show="showIndicator" :class="$style.new">
@@ -82,7 +92,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 						</button>
 					</div>
 				</Transition>
-				<XForm v-if="initialized" :user="user" :room="room" :class="$style.form" @roomUpgraded="refreshRoom"/>
+				<MkButton v-if="protocolCheck === 'failed'" @click="refreshRoom">{{ i18n.ts.retry }}</MkButton>
+				<XForm v-if="initialized" :inert="protocolCheck != null" :user="user" :room="room" :dmMode="dmMode" :refreshDm="refreshDm" :class="$style.form" @roomUpgraded="refreshRoom"/>
 			</div>
 		</div>
 	</template>
@@ -90,13 +101,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { ref, useTemplateRef, computed, onMounted, onBeforeUnmount, onDeactivated, onActivated } from 'vue';
+import { ref, useTemplateRef, computed, onMounted, onBeforeUnmount, onDeactivated, onActivated, watch } from 'vue';
 import * as Misskey from 'misskey-js';
+import { computeRoomConvId, toBase64Url } from '@trekker-camp/heartlink-crypto';
 import { getScrollContainer } from '@@/js/scroll.js';
 import XMessage from './XMessage.vue';
 import XForm from './room.form.vue';
 import XSearch from './room.search.vue';
-import { ensureHeartlinkUnlocked } from './unlock-heartlink.js';
+import { ensureHeartlinkUnlocked, heartlinkError } from '@/utility/heartlink/access.js';
 import XMembers from './room.members.vue';
 import XInfo from './room.info.vue';
 import type { MenuItem } from '@/types/menu.js';
@@ -130,6 +142,7 @@ export type HeartlinkAttachmentView = {
 	kind: 'original' | 'thumbnail';
 	isImage: boolean;
 	name: string;
+	downloadOriginal?: () => Promise<string>;
 };
 
 export type NormalizedChatMessage = Omit<Misskey.entities.ChatMessageLite, 'fromUser' | 'reactions'> & {
@@ -138,7 +151,9 @@ export type NormalizedChatMessage = Omit<Misskey.entities.ChatMessageLite, 'from
 		user: Misskey.entities.UserLite;
 	})[];
 	heartlinkAttachments?: HeartlinkAttachmentView[];
-	heartlinkDecryptState?: 'pending' | 'ready' | 'failed';
+	heartlinkDecryptState?: 'pending' | 'ready' | 'failed' | 'locked' | 'previousIdentity';
+	heartlinkAttachmentFailed?: boolean;
+	heartlinkError?: string;
 };
 
 const initializing = ref(false);
@@ -150,11 +165,59 @@ const messages = ref<NormalizedChatMessage[]>([]);
 const nextPageId = ref<string>();
 const user = ref<Misskey.entities.UserDetailed | null>(null);
 const room = ref<Misskey.entities.ChatRoom | null>(null);
+const protocolCheck = ref<'checking' | 'failed' | null>(null);
+let roomRevision = 0;
+const historySyncFailed = ref(false);
+let mainConnection: Misskey.IChannelConnection<Misskey.Channels['main']> | undefined;
+let syncRunning = false;
+let syncRequested = false;
+let refreshTimer: number | undefined;
 const connection = ref<Misskey.IChannelConnection<Misskey.Channels['chatUser']> | Misskey.IChannelConnection<Misskey.Channels['chatRoom']> | null>(null);
 const showIndicator = ref(false);
 const timelineEl = useTemplateRef('timelineEl');
 const visibleMessages = computed(() => messages.value.filter(item => item.heartlinkDecryptState !== 'pending'));
-const timeline = makeDateSeparatedTimelineComputedRef(visibleMessages);
+const datedMessages = makeDateSeparatedTimelineComputedRef(visibleMessages);
+type SecurityDivider = { type: 'security'; id: string; encrypted: boolean };
+const timeline = computed(() => {
+	if (!props.userId) return datedMessages.value;
+	const rows: (typeof datedMessages.value[number] | SecurityDivider)[] = [];
+	let index = 0;
+	for (const item of datedMessages.value) {
+		rows.push(item);
+		if (item.type !== 'item') continue;
+		const older = visibleMessages.value[++index];
+		const encrypted = item.data.encryptionVersion === 1;
+		if (!older || encrypted !== (older.encryptionVersion === 1)) {
+			rows.push({ type: 'security', id: 'security-' + item.id, encrypted });
+		}
+	}
+	return rows;
+});
+
+export type DmMode = Misskey.entities.HeartlinkDmStatusResponse['mode'] | 'checking' | 'denied' | 'failed';
+const dmMode = ref<DmMode>('checking');
+let encryptedDm = false;
+let dmRevision = 0;
+
+function observeEncryptedDm() {
+	encryptedDm = true;
+	if (dmMode.value === 'request' || dmMode.value === 'reply') dmMode.value = 'encrypted';
+}
+
+async function refreshDm(): Promise<DmMode> {
+	if (!props.userId || recoveryDisposed) return 'failed';
+	const revision = ++dmRevision;
+	try {
+		const { mode } = await misskeyApi('heartlink/dm/status', { userId: props.userId });
+		if (recoveryDisposed || revision !== dmRevision) return 'failed';
+		if (mode === 'encrypted') encryptedDm = true;
+		dmMode.value = encryptedDm ? 'encrypted' : mode;
+	} catch (error) {
+		if (recoveryDisposed || revision !== dmRevision) return 'failed';
+		dmMode.value = (error as { code?: string })?.code === 'HEARTLINK_ACCESS_DENIED' ? 'denied' : 'failed';
+	}
+	return dmMode.value;
+}
 
 const SCROLL_HEAD_THRESHOLD = 200;
 
@@ -165,7 +228,8 @@ useMutationObserver(timelineEl, {
 	childList: true,
 	attributes: false,
 }, () => {
-	const scrollContainer = getScrollContainer(timelineEl.value)!;
+	const scrollContainer = getScrollContainer(timelineEl.value);
+	if (!scrollContainer) return;
 	// column-reverseなのでscrollTopは負になる
 	if (-scrollContainer.scrollTop < SCROLL_HEAD_THRESHOLD) {
 		scrollContainer.scrollTo({
@@ -179,6 +243,7 @@ const rawV1Messages = new Map<string, RawMessage>();
 const rawV1Controls = new Map<string, { raw: RawMessage; fromUser: Misskey.entities.UserLite }>();
 const activeConvIds = new Set<string>();
 const inFlightMessageIds = new Set<string>();
+const pendingDecrypts = new Set<string>();
 const downloads = new AbortController();
 
 function isV1ControlOrTombstone(message: Misskey.entities.ChatMessageLite | Misskey.entities.ChatMessage): 'tombstone' | 'control' | null {
@@ -211,44 +276,49 @@ async function applyV1Control(raw: RawMessage, fromUser: Misskey.entities.UserLi
 	} catch { /* Ignore undecryptable control frames. */ }
 }
 
-async function resolveDecryptedFields(raw: RawMessage): Promise<{
-	text: string | null;
-	heartlinkAttachments?: HeartlinkAttachmentView[];
-	heartlinkDecryptState: 'ready' | 'failed';
-}> {
+async function resolveDecryptedFields(raw: RawMessage): Promise<Partial<NormalizedChatMessage>> {
 	try {
 		const decrypted = await heartlinkRuntime.decryptChatMessage(raw);
 		if (!decrypted.verified || recoveryDisposed) {
-			return { text: null, heartlinkDecryptState: 'failed' };
+			if (decrypted.error === 'PREVIOUS_IDENTITY') return { text: null, heartlinkDecryptState: 'previousIdentity' };
+			return { text: null, heartlinkDecryptState: 'failed', heartlinkError: decrypted.error ? heartlinkError(new Error(decrypted.error)) : undefined };
 		}
 		let heartlinkAttachments: HeartlinkAttachmentView[] | undefined;
+		let heartlinkAttachmentFailed = false;
 		if (decrypted.attachments.length > 0 && raw.convId) {
 			activeConvIds.add(raw.convId);
 			const hasThumbnail = decrypted.attachments.some(a => a.manifest[1] === 'thumbnail');
 			const primaryStreams = hasThumbnail
 				? decrypted.attachments.filter(a => a.manifest[1] === 'thumbnail')
 				: decrypted.attachments;
-			const loaded = await Promise.all(primaryStreams.map(async (stream, i) => {
+			const originals = decrypted.attachments.filter(a => a.manifest[1] === 'original');
+			const loaded = await Promise.all(primaryStreams.map(async (stream, i): Promise<HeartlinkAttachmentView | null> => {
 				try {
 					const blobUrl = await heartlinkRuntime.attachmentUrl(raw.convId!, stream, downloads.signal);
 					const fileName = stream.name || `${i18n.ts.file}-${i + 1}`;
 					const isImage = hasThumbnail || stream.manifest[1] === 'thumbnail' || await isImageBlobUrl(blobUrl);
+					const original = hasThumbnail ? originals[i] : null;
+					let originalUrl: string | undefined;
 					return {
 						url: blobUrl,
 						kind: stream.manifest[1] as 'original' | 'thumbnail',
 						isImage,
 						name: fileName,
+						downloadOriginal: original ? async () => originalUrl ??= await heartlinkRuntime.attachmentUrl(raw.convId!, original, downloads.signal) : undefined,
 					};
 				} catch {
 					return null;
 				}
 			}));
 			const valid = loaded.filter((x): x is HeartlinkAttachmentView => x != null);
+			heartlinkAttachmentFailed = valid.length !== loaded.length;
 			if (valid.length > 0) heartlinkAttachments = valid;
 		}
 		return {
 			text: decrypted.text ?? null,
-			...(heartlinkAttachments ? { heartlinkAttachments } : {}),
+			heartlinkAttachments,
+			heartlinkAttachmentFailed,
+			heartlinkError: undefined,
 			heartlinkDecryptState: 'ready',
 		};
 	} catch {
@@ -259,6 +329,7 @@ async function resolveDecryptedFields(raw: RawMessage): Promise<{
 function ingestMessages(list: (Misskey.entities.ChatMessageLite | Misskey.entities.ChatMessage)[]): NormalizedChatMessage[] {
 	const out: NormalizedChatMessage[] = [];
 	for (const item of list) {
+		if (props.userId && item.encryptionVersion === 1) observeEncryptedDm();
 		const kind = isV1ControlOrTombstone(item);
 		if (kind === 'tombstone') continue;
 		if (kind === 'control') {
@@ -293,18 +364,34 @@ async function decryptMessageIntoState(raw: RawMessage) {
 	if (inFlightMessageIds.has(raw.id) || recoveryDisposed) return;
 	inFlightMessageIds.add(raw.id);
 	try {
-		if (heartlinkRuntime.state.status !== 'unlocked') {
-			await heartlinkRuntime.unlock($i.id).catch(() => {});
-		}
+		if (heartlinkRuntime.state.status === 'opening') await heartlinkRuntime.unlock($i.id).catch(() => {});
 		if (recoveryDisposed || !rawV1Messages.has(raw.id)) return;
 		const resolved = heartlinkRuntime.state.status === 'unlocked'
 			? await resolveDecryptedFields(raw)
-			: { text: null, heartlinkDecryptState: 'failed' as const };
+			: null;
 		const target = messages.value.find(m => m.id === raw.id);
-		if (!recoveryDisposed && target) Object.assign(target, resolved);
+		if (!recoveryDisposed && target) Object.assign(target, resolved && heartlinkRuntime.state.status === 'unlocked'
+			? resolved : { text: null, heartlinkDecryptState: 'locked', heartlinkAttachments: undefined });
 	} finally {
 		inFlightMessageIds.delete(raw.id);
+		queueMicrotask(drainDecrypts);
 	}
+}
+
+function drainDecrypts() {
+	// Leave room in the worker queue for new sends, including after a long reconnect.
+	while (!recoveryDisposed && inFlightMessageIds.size < 4 && pendingDecrypts.size > 0) {
+		const id = pendingDecrypts.values().next().value!;
+		pendingDecrypts.delete(id);
+		const raw = rawV1Messages.get(id);
+		if (raw) void decryptMessageIntoState(raw);
+	}
+}
+
+async function retryMessage(id: string) {
+	if (!await ensureHeartlinkUnlocked($i.id) || recoveryDisposed) return;
+	const raw = rawV1Messages.get(id);
+	if (raw) await decryptMessageIntoState(raw);
 }
 
 let controlsReady = Promise.resolve();
@@ -313,8 +400,9 @@ function hydrateMessages() {
 	for (const message of messages.value) {
 		if (!message.heartlinkDecryptState || message.heartlinkDecryptState === 'ready') continue;
 		const raw = rawV1Messages.get(message.id);
-		if (raw) void decryptMessageIntoState(raw);
+		if (raw && !inFlightMessageIds.has(raw.id)) pendingDecrypts.add(raw.id);
 	}
+	drainDecrypts();
 	// Apply control messages in chronological order even if attachment downloads are still pending.
 	const controls = [...rawV1Controls.values()].sort((a, b) => a.raw.id.localeCompare(b.raw.id));
 	controlsReady = controlsReady.then(async () => {
@@ -330,7 +418,68 @@ let lastStatus = heartlinkRuntime.state.status;
 function onHeartlinkRuntimeChange() {
 	const previous = lastStatus;
 	lastStatus = heartlinkRuntime.state.status;
-	if (lastStatus === 'unlocked' && previous !== 'unlocked') hydrateMessages();
+	if (lastStatus === 'unlocked' && previous !== 'unlocked') {
+		hydrateMessages();
+		void decryptRoomInfo();
+		void syncRoomHistory();
+	} else if (previous === 'unlocked' && lastStatus !== 'unlocked') {
+		if (room.value?.protocolVersion === 1) room.value = { ...room.value, name: '', description: '' };
+		historySyncFailed.value = false;
+		for (const message of messages.value) {
+			if (!message.heartlinkDecryptState) continue;
+			message.text = null;
+			message.heartlinkAttachments = undefined;
+			message.heartlinkAttachmentFailed = false;
+			message.heartlinkDecryptState = 'locked';
+			message.reactions = [];
+		}
+	}
+}
+
+async function syncRoomHistory() {
+	if (room.value?.protocolVersion !== 1 || room.value.ownerId !== $i.id || $i.policies.chatAvailability !== 'available') return;
+	if (syncRunning) {
+		syncRequested = true;
+		return;
+	}
+	syncRunning = true;
+	historySyncFailed.value = false;
+	try {
+		do {
+			syncRequested = false;
+			if (recoveryDisposed || heartlinkRuntime.state.status !== 'unlocked') return;
+			const more = await heartlinkRuntime.call('shareRoomHistory', [room.value.id], { signal: downloads.signal, priority: 'background' });
+			if (more) syncRequested = true;
+		} while (syncRequested);
+	} catch {
+		if (!recoveryDisposed && heartlinkRuntime.state.status === 'unlocked') historySyncFailed.value = true;
+	} finally {
+		syncRunning = false;
+	}
+}
+
+function observeRoom(id: string) {
+	if (mainConnection) return;
+	const convId = toBase64Url(computeRoomConvId(window.location.origin, id));
+	mainConnection = useStream().useChannel('main');
+	mainConnection.on('heartlinkEpochCommitted', event => {
+		if (event.convId !== convId || recoveryDisposed) return;
+		window.clearTimeout(refreshTimer);
+		refreshTimer = window.setTimeout(() => {
+			membersKey.value++;
+			void refreshRoom();
+			hydrateMessages();
+		}, 150);
+	});
+}
+
+async function decryptRoomInfo() {
+	const snapshot = room.value;
+	if (!snapshot || snapshot.protocolVersion !== 1 || heartlinkRuntime.state.status !== 'unlocked') return;
+	const meta = await heartlinkRuntime.decryptRoomInfo(snapshot.id, snapshot).catch(() => null);
+	if (!recoveryDisposed && meta && room.value === snapshot && heartlinkRuntime.state.status === 'unlocked') {
+		room.value = { ...room.value, name: meta.name, description: meta.description };
+	}
 }
 
 function normalizeMessage(message: Misskey.entities.ChatMessageLite | Misskey.entities.ChatMessage): NormalizedChatMessage {
@@ -358,8 +507,31 @@ function toFetchError(err: unknown): 'notFound' | 'error' {
 
 async function refreshRoom() {
 	if (!props.roomId) return;
-	const updated = await misskeyApi('chat/rooms/show', { roomId: props.roomId }).catch(() => null);
-	if (!recoveryDisposed && updated?.protocolVersion === 1) room.value = updated;
+	const revision = ++roomRevision;
+	if (room.value?.protocolVersion === 0) protocolCheck.value = 'checking';
+	const updated = await misskeyApi('chat/rooms/show', { roomId: props.roomId }).catch(error => {
+		if (recoveryDisposed || revision !== roomRevision) return null;
+		if (protocolCheck.value) protocolCheck.value = 'failed';
+		if (toFetchError(error) === 'notFound') {
+			initialized.value = false;
+			fetchError.value = 'notFound';
+			room.value = null;
+			messages.value = [];
+		}
+		return null;
+	});
+	if (!recoveryDisposed && revision === roomRevision && updated) {
+		protocolCheck.value = null;
+		const prior = room.value;
+		const unchanged = updated.protocolVersion === 1 && prior?.id === updated.id && prior.name &&
+			prior.metadataRecord === updated.metadataRecord && prior.metadataCiphertext === updated.metadataCiphertext;
+		room.value = unchanged ? { ...updated, name: prior.name, description: prior.description } : updated;
+		if (updated.protocolVersion === 1) {
+			observeRoom(updated.id);
+			if (!unchanged) void decryptRoomInfo();
+			void syncRoomHistory();
+		}
+	}
 }
 
 async function initialize() {
@@ -372,6 +544,7 @@ async function initialize() {
 	fetchError.value = null;
 
 	if (props.userId) {
+		void refreshDm();
 		const result = await Promise.all([
 			misskeyApi('users/show', { userId: props.userId }),
 			misskeyApi('chat/messages/user-timeline', { userId: props.userId, limit: LIMIT }),
@@ -436,7 +609,7 @@ async function initialize() {
 						await os.apiWithDialog('chat/rooms/join', { roomId: r.id });
 					}
 				} catch (err) {
-					const text = err instanceof Error ? err.message : i18n.ts.somethingHappened;
+					const text = r.protocolVersion === 1 ? heartlinkError(err) : i18n.ts.somethingHappened;
 					os.alert({ type: 'error', text });
 					initializing.value = false;
 					router.push('/chat');
@@ -459,17 +632,16 @@ async function initialize() {
 
 		room.value = r;
 		if (r.protocolVersion === 1) {
-			void heartlinkRuntime.unlock($i.id).then(() => heartlinkRuntime.decryptRoomInfo(r.id)).then(meta => {
-				if (room.value && room.value.id === r.id) {
-					room.value = { ...room.value, name: meta.name, description: meta.description };
-				}
-			}).catch(() => {});
+			observeRoom(r.id);
+			void decryptRoomInfo();
+			void syncRoomHistory();
 		}
 		messages.value = ingestPage(m, LIMIT);
 
 		connection.value = useStream().useChannel('chatRoom', {
 			roomId: room.value.id,
 		});
+		connection.value.on('accessChanged', refreshRoom);
 		connection.value.on('message', onMessage);
 		connection.value.on('deleted', onDeleted);
 		connection.value.on('react', onReact);
@@ -484,10 +656,13 @@ async function initialize() {
 }
 
 let isActivated = true;
+let pendingRead: string | null = null;
 
-onActivated(() => {
-	isActivated = true;
-});
+function markVisibleRead() {
+	if (!pendingRead || !connection.value || window.document.hidden || !isActivated || tab.value !== 'chat') return;
+	connection.value.send('read', { id: pendingRead });
+	pendingRead = null;
+}
 
 onDeactivated(() => {
 	isActivated = false;
@@ -523,6 +698,8 @@ let recoveryDisposed = false;
 
 async function recoverMessages() {
 	if (!initialized.value || recoveryTouched) return;
+	if (room.value) void refreshRoom();
+	if (props.userId) void refreshDm();
 	const touched = new Set<string>();
 	recoveryTouched = touched;
 	const oldest = nextPageId.value ?? messages.value.at(-1)?.id;
@@ -534,7 +711,7 @@ async function recoverMessages() {
 				? await misskeyApi('chat/messages/user-timeline', { userId: props.userId, limit: 100, untilId })
 				: await misskeyApi('chat/messages/room-timeline', { roomId: props.roomId!, limit: 100, untilId });
 			if (recoveryDisposed) return;
-			recovered.push(...ingestMessages(page));
+			recovered.push(...(oldest == null ? ingestPage(page, 100) : ingestMessages(page)));
 			const next = page.map(message => message.id).sort().at(0);
 			if (page.length < 100 || next == null || oldest == null || next <= oldest || next === untilId) break;
 			untilId = next;
@@ -557,6 +734,11 @@ async function recoverMessages() {
 
 function onMessage(message: Misskey.entities.ChatMessageLite) {
 	if (recoveryDisposed) return;
+	if (props.userId) {
+		if (message.encryptionVersion === 1) observeEncryptedDm();
+		else if (message.fromUserId !== $i.id && !encryptedDm && dmMode.value !== 'reply') void refreshDm();
+	}
+	if (message.encryptionVersion === 1 && room.value?.protocolVersion === 0 && protocolCheck.value !== 'checking') void refreshRoom();
 	recoveryTouched?.add(message.id);
 	const special = isV1ControlOrTombstone(message);
 	if (special === 'tombstone') return;
@@ -572,21 +754,16 @@ function onMessage(message: Misskey.entities.ChatMessageLite) {
 	messages.value.unshift(normalized);
 	const raw = rawV1Messages.get(message.id);
 	if (raw) void decryptMessageIntoState(raw);
-	sound.playMisskeySfx('chatMessage');
-
-	// TODO: DOM的にバックグラウンドになっていないかどうかも考慮する
-	if (message.fromUserId !== $i.id && !window.document.hidden && isActivated) {
-		connection.value?.send('read', {
-			id: message.id,
-		});
-	}
-
-	if (message.fromUserId !== $i.id) {
-		//notifyNewMessage();
+	if (message.fromUserId === $i.id) {
+		sound.playMisskeySfx('chatMessage');
+	} else {
+		pendingRead = message.id;
+		markVisibleRead();
 	}
 }
 
 function onDeleted(id: string) {
+	if (props.userId && !encryptedDm) void refreshDm();
 	rawV1Messages.delete(id);
 	rawV1Controls.delete(id);
 	recoveryTouched?.add(id);
@@ -625,7 +802,9 @@ function notifyNewMessage() {
 
 function onVisibilitychange() {
 	if (window.document.hidden) return;
-	// TODO
+	markVisibleRead();
+	if (room.value) void refreshRoom();
+	if (props.userId) void refreshDm();
 }
 
 onMounted(() => {
@@ -636,8 +815,12 @@ onMounted(() => {
 });
 
 onActivated(() => {
+	isActivated = true;
+	markVisibleRead();
 	if (!initialized.value) {
 		initialize();
+	} else if (props.userId) {
+		void refreshDm();
 	}
 });
 
@@ -647,6 +830,8 @@ onBeforeUnmount(() => {
 	heartlinkRuntime.removeEventListener('change', onHeartlinkRuntimeChange);
 	useStream().off('_reconnected_', recoverMessages);
 	connection.value?.dispose();
+	mainConnection?.dispose();
+	window.clearTimeout(refreshTimer);
 	window.document.removeEventListener('visibilitychange', onVisibilitychange);
 	for (const convId of activeConvIds) heartlinkRuntime.releaseConversation(convId);
 	activeConvIds.clear();
@@ -660,12 +845,12 @@ async function inviteUser() {
 		const unlocked = await ensureHeartlinkUnlocked($i.id);
 		if (!unlocked) return;
 		try {
-			await heartlinkRuntime.inviteToEncryptedRoom(room.value.id, invitee.id);
+			const invitation = await heartlinkRuntime.inviteToEncryptedRoom(room.value.id, invitee.id);
 			membersKey.value++;
-			os.success();
+			if (invitation.signedInvite) os.success();
+			else os.alert({ type: 'info', text: i18n.ts._heartlink.invitePendingSetup });
 		} catch (err) {
-			const text = err instanceof Error ? err.message : i18n.ts.somethingHappened;
-			os.alert({ type: 'error', text });
+			os.alert({ type: 'error', text: heartlinkError(err) });
 		}
 		return;
 	}
@@ -691,8 +876,7 @@ async function leaveRoom() {
 		try {
 			await heartlinkRuntime.leaveEncryptedRoom(room.value.id);
 		} catch (err) {
-			const text = err instanceof Error ? err.message : i18n.ts.somethingHappened;
-			os.alert({ type: 'error', text });
+			os.alert({ type: 'error', text: heartlinkError(err) });
 			return;
 		}
 	} else {
@@ -706,12 +890,12 @@ async function leaveRoom() {
 function showMenu(ev: PointerEvent) {
 	const menuItems: MenuItem[] = [];
 
-	if (user.value && user.value.host == null) {
+	if (user.value && user.value.host == null && (dmMode.value === 'encrypted' || dmMode.value === 'reply')) {
 		menuItems.push({
 			text: i18n.ts._heartlink.verifyContact,
 			icon: 'ti ti-shield-check',
 			action: async () => {
-				if (!user.value) return;
+				if (!user.value || !await ensureHeartlinkUnlocked($i.id)) return;
 				const { dispose } = await os.popupAsyncWithDialog(import('@/components/HeartlinkContactVerifyModal.vue').then(x => x.default), {
 					peer: user.value,
 				}, {
@@ -745,6 +929,7 @@ function showMenu(ev: PointerEvent) {
 }
 
 const tab = ref('chat');
+watch(tab, markVisibleRead);
 
 const headerTabs = computed(() => room.value ? [{
 	key: 'chat',
@@ -776,10 +961,10 @@ const headerTabs = computed(() => room.value ? [{
 	icon: 'ti ti-search',
 }]);
 
-const headerActions = computed<PageHeaderItem[]>(() => [{
+const headerActions = computed<PageHeaderItem[]>(() => room.value || (user.value && (dmMode.value === 'reply' || dmMode.value === 'encrypted')) ? [{
 	icon: 'ti ti-dots',
 	handler: showMenu,
-}]);
+}] : []);
 
 definePage(computed(() => {
 	if (initialized.value) {
@@ -791,7 +976,7 @@ definePage(computed(() => {
 			};
 		} else if (room.value) {
 			return {
-				title: room.value.name,
+				title: room.value.name || i18n.ts._chat.roomChat,
 				icon: 'ti ti-users',
 			};
 		} else {
@@ -854,8 +1039,14 @@ definePage(computed(() => {
 	margin-right: 8px;
 }
 
-.footer {
+@container (max-height: 370px) {
+	.timeline:global(._spacer) {
+		padding-block: 2px;
+	}
 
+	.footer {
+		padding-top: 0;
+	}
 }
 
 .form {
@@ -871,6 +1062,16 @@ definePage(computed(() => {
 .fade-enter-from, .fade-leave-to {
 	transition: opacity 0.5s;
 	opacity: 0;
+}
+
+.securityDivider {
+	display: flex;
+	justify-content: center;
+	align-items: center;
+	gap: 0.4em;
+	padding-block: 0.45em;
+	font-size: 0.85em;
+	color: var(--MI_THEME-fgTransparentWeak, var(--MI_THEME-fg));
 }
 
 .dateDivider {

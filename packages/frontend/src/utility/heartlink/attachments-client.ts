@@ -94,14 +94,15 @@ export function uploadAttachment(origin: string, api: ApiTransport, convId: stri
 }
 
 export async function copyDriveAttachment(origin: string, api: ApiTransport, convId: string, fileId: string, signal: AbortSignal) {
-	const file = await api<{ url: string; size: number; type: string }>('drive/files/show', { fileId }, signal);
+	const file = await api<{ url: string; size: number; type: string; name: string }>('drive/files/show', { fileId }, signal);
 	requireValid(Number.isSafeInteger(file.size) && file.size >= 0);
 	const url = new URL(file.url, origin);
 	if (!['https:', 'http:'].includes(url.protocol)) throw new Error('INVALID_HEARTLINK_REQUEST');
 	const response = await globalThis.fetch(url, { credentials: 'same-origin', referrerPolicy: 'no-referrer', signal });
 	if (!response.ok || !response.body) throw new Error('NETWORK_ERROR');
 	const parts: Blob[] | undefined = file.type.startsWith('image/') && typeof OffscreenCanvas !== 'undefined' ? [] : undefined;
-	return uploadStreams(origin, api, convId, signal, file.size, response.body, () => parts ? new Blob(parts, { type: file.type }) : null, parts);
+	const streams = await uploadStreams(origin, api, convId, signal, file.size, response.body, () => parts ? new Blob(parts, { type: file.type }) : null, parts);
+	return { ...streams, name: file.name };
 }
 
 export async function downloadAttachment(origin: string, api: ApiTransport, convId: string, stream: EncryptedStream, signal: AbortSignal) {

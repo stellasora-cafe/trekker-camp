@@ -81,6 +81,7 @@ export async function registerHeartlinkVaultProxy(server: FastifyInstance, optio
 			}
 			const response = await proxy(new Request('https://localhost' + req.raw.url, {
 				method: req.method, headers, body: req.method === 'POST' && req.body ? new Uint8Array(req.body) : undefined,
+				signal: AbortSignal.timeout(20000),
 			}));
 			try {
 				const body = response.body ? Buffer.from(await readBodyBytes(response)) : undefined;

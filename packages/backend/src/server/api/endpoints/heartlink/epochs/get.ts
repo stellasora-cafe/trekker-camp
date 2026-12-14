@@ -15,6 +15,12 @@ export const meta = {
 	errors,
 	res: { type: 'object', properties: {
 		currentEpoch: { type: 'integer' }, headHash: { type: 'string' }, accessRev: { type: 'integer' }, pendingRekey: { type: 'boolean' },
+		rekey: { type: 'object', optional: true, properties: {
+			floors: { type: 'array', items: { type: 'object', properties: { userId: { type: 'string' }, historyFloor: { type: 'integer' } } } },
+			removals: { type: 'array', items: { type: 'object', properties: {
+				record: { type: 'string' }, stampBody: { type: 'string' }, serverStamp: { type: 'string' },
+			} } },
+		} },
 		items: { type: 'array', items: epochResponse }, hasMore: { type: 'boolean' }, cursor: { type: 'string' },
 	} },
 } as const;

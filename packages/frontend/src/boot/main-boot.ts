@@ -327,6 +327,19 @@ export async function mainBoot(stylesReady: Promise<unknown>) {
 
 		const main = markRaw(stream.useChannel('main', null, 'System'));
 
+		function checkHeartlinkDevice() {
+			const userId = $i?.id;
+			if (userId) void import('@/utility/heartlink/runtime.js').then(({ heartlinkRuntime }) => heartlinkRuntime.refreshDevice(userId)).catch(() => {});
+		}
+
+		main.on('heartlinkSecurityChanged', ({ userId }) => {
+			if (userId === $i?.id) checkHeartlinkDevice();
+		});
+		stream.on('_reconnected_', checkHeartlinkDevice);
+		window.document.addEventListener('visibilitychange', () => {
+			if (!window.document.hidden) checkHeartlinkDevice();
+		});
+
 		// 自分の情報が更新されたとき
 		main.on('meUpdated', i => {
 			updateCurrentAccount(i);
@@ -345,6 +358,10 @@ export async function mainBoot(stylesReady: Promise<unknown>) {
 				hasUnreadNotification: true,
 				unreadNotificationsCount,
 			});
+		});
+
+		main.on('chatHistoryChanged', event => {
+			if (event.hasUnread != null) updateCurrentAccount({ hasUnreadChatMessages: event.hasUnread });
 		});
 
 		main.on('newChatMessage', () => {

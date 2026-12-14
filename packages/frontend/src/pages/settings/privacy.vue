@@ -119,7 +119,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<div class="_gaps_m">
 					<MkInfo v-if="$i.policies.chatAvailability === 'unavailable'">{{ i18n.ts._chat.chatNotAvailableForThisAccountOrServer }}</MkInfo>
 					<SearchMarker :keywords="['chat']">
-						<MkSelect v-model="chatScope" :items="chatScopeDef" @update:modelValue="save()">
+						<MkSelect v-model="chatScope" :items="chatScopeDef" :disabled="savingChatScope" @update:modelValue="saveChatScope">
 							<template #label><SearchLabel>{{ i18n.ts._chat.chatAllowedUsers }}</SearchLabel></template>
 							<template #caption>{{ i18n.ts._chat.chatAllowedUsers_note }}</template>
 						</MkSelect>
@@ -265,6 +265,7 @@ import { ensureSignin } from '@/i.js';
 import { definePage } from '@/page.js';
 import FormSlot from '@/components/form/slot.vue';
 import { formatDateTimeString } from '@/utility/format-time-string.js';
+import { useChatScope } from '@/composables/use-chat-scope.js';
 import { useMkSelect } from '@/composables/use-mkselect.js';
 import MkInput from '@/components/MkInput.vue';
 import MkDisableSection from '@/components/MkDisableSection.vue';
@@ -369,19 +370,7 @@ const {
 	],
 	initialValue: $i.followersVisibility,
 });
-const {
-	model: chatScope,
-	def: chatScopeDef,
-} = useMkSelect({
-	items: [
-		{ label: i18n.ts._chat._chatAllowedUsers.everyone, value: 'everyone' },
-		{ label: i18n.ts._chat._chatAllowedUsers.followers, value: 'followers' },
-		{ label: i18n.ts._chat._chatAllowedUsers.following, value: 'following' },
-		{ label: i18n.ts._chat._chatAllowedUsers.mutual, value: 'mutual' },
-		{ label: i18n.ts._chat._chatAllowedUsers.none, value: 'none' },
-	],
-	initialValue: $i.chatScope,
-});
+const { chatScope, chatScopeDef, savingChatScope, saveChatScope } = useChatScope();
 
 const makeNotesFollowersOnlyBefore_type = computed({
 	get: () => {
@@ -518,7 +507,6 @@ function save() {
 		publicReactions: !!publicReactions.value,
 		followingVisibility: followingVisibility.value,
 		followersVisibility: followersVisibility.value,
-		chatScope: chatScope.value,
 	});
 }
 

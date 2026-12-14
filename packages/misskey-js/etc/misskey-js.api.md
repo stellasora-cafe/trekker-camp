@@ -715,6 +715,12 @@ export type Channels = {
         params: null;
         events: {
             notification: (payload: Notification_2) => void;
+            heartlinkEpochCommitted: (payload: {
+                convId: string;
+            }) => void;
+            heartlinkSecurityChanged: (payload: {
+                userId: string;
+            }) => void;
             mention: (payload: Note) => void;
             reply: (payload: Note) => void;
             renote: (payload: Note) => void;
@@ -731,6 +737,10 @@ export type Channels = {
             unreadNotification: (payload: Notification_2) => void;
             notificationFlushed: () => void;
             unreadAntenna: (payload: Antenna) => void;
+            chatHistoryChanged: (payload: {
+                userId: string;
+                hasUnread?: boolean;
+            }) => void;
             newChatMessage: (payload: ChatMessage) => void;
             readAllAnnouncements: () => void;
             myTokenRegenerated: () => void;
@@ -981,6 +991,7 @@ export type Channels = {
             roomId: string;
         };
         events: {
+            accessChanged: (payload: null) => void;
             message: (payload: ChatMessageLite) => void;
             deleted: (payload: ChatMessageLite['id']) => void;
             react: (payload: {
@@ -2087,6 +2098,12 @@ declare namespace entities {
         HeartlinkDevicesRevokeResponse,
         HeartlinkDirectoryGetRequest,
         HeartlinkDirectoryGetResponse,
+        HeartlinkDmPlainHistoryRequest,
+        HeartlinkDmPlainHistoryResponse,
+        HeartlinkDmRequestRequest,
+        HeartlinkDmRequestResponse,
+        HeartlinkDmStatusRequest,
+        HeartlinkDmStatusResponse,
         HeartlinkEnvelopesGrantRequest,
         HeartlinkEnvelopesGrantResponse,
         HeartlinkEnvelopesListRequest,
@@ -2113,6 +2130,8 @@ declare namespace entities {
         HeartlinkRoomsInvitationsRevokeRequest,
         HeartlinkRoomsJoinContextRequest,
         HeartlinkRoomsJoinContextResponse,
+        HeartlinkRoomsPendingHistoryRequest,
+        HeartlinkRoomsPendingHistoryResponse,
         HeartlinkRoomsReserveResponse,
         HeartlinkSyncRequest,
         HeartlinkSyncResponse,
@@ -2820,6 +2839,24 @@ type HeartlinkDirectoryGetRequest = operations['heartlink___directory___get']['r
 type HeartlinkDirectoryGetResponse = operations['heartlink___directory___get']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
+type HeartlinkDmPlainHistoryRequest = operations['heartlink___dm___plain-history']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkDmPlainHistoryResponse = operations['heartlink___dm___plain-history']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkDmRequestRequest = operations['heartlink___dm___request']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkDmRequestResponse = operations['heartlink___dm___request']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkDmStatusRequest = operations['heartlink___dm___status']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkDmStatusResponse = operations['heartlink___dm___status']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
 type HeartlinkEnvelopesGrantRequest = operations['heartlink___envelopes___grant']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
@@ -2896,6 +2933,12 @@ type HeartlinkRoomsJoinContextRequest = operations['heartlink___rooms___join-con
 
 // @public (undocumented)
 type HeartlinkRoomsJoinContextResponse = operations['heartlink___rooms___join-context']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkRoomsPendingHistoryRequest = operations['heartlink___rooms___pending-history']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type HeartlinkRoomsPendingHistoryResponse = operations['heartlink___rooms___pending-history']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type HeartlinkRoomsReserveResponse = operations['heartlink___rooms___reserve']['responses']['200']['content']['application/json'];
@@ -4193,8 +4236,8 @@ type VerifyEmailRequest = operations['verify-email']['requestBody']['content']['
 // Warnings were encountered during analysis:
 //
 // src/streaming.ts:62:3 - (ae-forgotten-export) The symbol "ReconnectingWebSocket" needs to be exported by the entry point index.d.ts
-// src/streaming.types.ts:236:4 - (ae-forgotten-export) The symbol "ReversiUpdateKey" needs to be exported by the entry point index.d.ts
-// src/streaming.types.ts:251:4 - (ae-forgotten-export) The symbol "ReversiUpdateSettings" needs to be exported by the entry point index.d.ts
+// src/streaming.types.ts:239:4 - (ae-forgotten-export) The symbol "ReversiUpdateKey" needs to be exported by the entry point index.d.ts
+// src/streaming.types.ts:254:4 - (ae-forgotten-export) The symbol "ReversiUpdateSettings" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 
