@@ -30,7 +30,7 @@ if (providedAt > cachedAt) {
 // TODO: instanceをリアクティブにするかは再考の余地あり
 
 export const instance: Misskey.entities.MetaDetailed = reactive({
-	name: instanceName, description: null, version, iconUrl: '/favicon.ico',
+	name: instanceName, description: null, version, iconUrl: '/client-assets/trekker-camp/branding/app-icon-192-v1.png',
 	clientOptions: {}, ads: [], serverRules: [], languages: ['zh-CN'],
 	features: {}, policies: { ltlAvailable: false, gtlAvailable: false, canSearchNotes: false, canSearchUsers: false },
 	maxNoteTextLength: 3000, maxFileSize: 16 * 1024 * 1024, sentryForFrontend: null,

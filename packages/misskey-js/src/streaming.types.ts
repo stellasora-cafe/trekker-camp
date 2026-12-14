@@ -37,6 +37,8 @@ export type Channels = {
 		params: null;
 		events: {
 			notification: (payload: Notification) => void;
+			heartlinkEpochCommitted: (payload: { convId: string }) => void;
+			heartlinkSecurityChanged: (payload: { userId: string }) => void;
 			mention: (payload: Note) => void;
 			reply: (payload: Note) => void;
 			renote: (payload: Note) => void;
@@ -50,6 +52,7 @@ export type Channels = {
 			unreadNotification: (payload: Notification) => void;
 			notificationFlushed: () => void;
 			unreadAntenna: (payload: Antenna) => void;
+			chatHistoryChanged: (payload: { userId: string; hasUnread?: boolean }) => void;
 			newChatMessage: (payload: ChatMessage) => void;
 			readAllAnnouncements: () => void;
 			myTokenRegenerated: () => void;
@@ -281,6 +284,7 @@ export type Channels = {
 			roomId: string;
 		};
 		events: {
+			accessChanged: (payload: null) => void;
 			message: (payload: ChatMessageLite) => void;
 			deleted: (payload: ChatMessageLite['id']) => void;
 			react: (payload: {

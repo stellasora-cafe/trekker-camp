@@ -7,8 +7,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 <div class="_campWindowHeader" :class="[$style.root, acrylic ? $style.acrylic : null]" data-camp-window-drag>
 	<div ref="body" :class="$style.body">
 		<div>
-			<button v-click-anime :class="[$style.item, $style.instance]" class="_button" @click="openInstanceMenu">
-				<img :class="$style.instanceIcon" :src="instance.iconUrl ?? '/favicon.ico'" draggable="false"/>
+			<button v-click-anime :class="[$style.item, $style.instance]" :aria-label="instance.name ?? i18n.ts.instance" class="_button" @click="openInstanceMenu">
+				<img :class="$style.instanceIcon" alt="" :src="instance.iconUrl || '/client-assets/trekker-camp/branding/app-icon-192-v1.png'" draggable="false"/>
 			</button>
 			<MkA v-click-anime v-tooltip="i18n.ts.timeline" :class="$style.item" :activeClass="$style.active" to="/" exact>
 				<i :class="$style.itemIcon" class="ti ti-home ti-fw"></i>

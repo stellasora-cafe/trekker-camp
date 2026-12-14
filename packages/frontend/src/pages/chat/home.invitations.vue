@@ -12,8 +12,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<template #suffix><MkTime :time="invitation.createdAt"/></template>
 			<template #footer>
 				<div class="_buttons">
-					<MkButton primary @click="join(invitation)"><i class="ti ti-plus"></i> {{ i18n.ts._chat.join }}</MkButton>
-					<MkButton danger @click="ignore(invitation)"><i class="ti ti-x"></i> {{ i18n.ts._chat.ignore }}</MkButton>
+					<MkButton primary :disabled="busy" @click="join(invitation)"><i class="ti ti-plus"></i> {{ i18n.ts._chat.join }}</MkButton>
+					<MkButton danger :disabled="busy" @click="ignore(invitation)"><i class="ti ti-x"></i> {{ i18n.ts._chat.ignore }}</MkButton>
 				</div>
 			</template>
 
@@ -22,20 +22,22 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<div style="flex: 1;" class="_gaps_s">
 					<MkUserName :user="invitation.room.owner"/>
 					<hr>
-					<div>{{ invitation.room.description === '' ? i18n.ts.noDescription : invitation.room.description }}</div>
+					<div v-if="invitation.room.protocolVersion === 1 && !invitation.signedInvite">{{ i18n.ts._heartlink.inviteReissueRequired }}</div>
+					<div v-else>{{ invitation.room.description || i18n.ts.noDescription }}</div>
 				</div>
 			</div>
 		</MkFolder>
 	</div>
-	<MkResult v-if="!fetching && invitations.length == 0" type="empty" :text="i18n.ts._chat.noInvitations"/>
+	<MkButton v-if="failed" @click="fetchInvitations">{{ i18n.ts.retry }}</MkButton>
+	<MkResult v-else-if="!fetching && invitations.length === 0" type="empty" :text="i18n.ts._chat.noInvitations"/>
 	<MkLoading v-if="fetching"/>
 </div>
 </template>
 
 <script lang="ts" setup>
 import { onMounted, ref } from 'vue';
-import { ensureHeartlinkUnlocked } from './unlock-heartlink.js';
 import * as Misskey from 'misskey-js';
+import { ensureHeartlinkUnlocked, heartlinkError } from '@/utility/heartlink/access.js';
 import MkButton from '@/components/MkButton.vue';
 import { i18n } from '@/i18n.js';
 import { ensureSignin } from '@/i.js';
@@ -49,47 +51,51 @@ const $i = ensureSignin();
 const router = useRouter();
 
 const fetching = ref(true);
+const busy = ref(false);
+const failed = ref(false);
 const invitations = ref<Misskey.entities.ChatRoomInvitation[]>([]);
 
 async function fetchInvitations() {
 	fetching.value = true;
-
-	const res = await misskeyApi('chat/rooms/invitations/inbox');
-
-	invitations.value = res;
-
-	fetching.value = false;
+	failed.value = false;
+	try {
+		invitations.value = await misskeyApi('chat/rooms/invitations/inbox', { limit: 100 });
+	} catch {
+		failed.value = true;
+	} finally {
+		fetching.value = false;
+	}
 }
 
 async function join(invitation: Misskey.entities.ChatRoomInvitation) {
-	if (invitation.room.protocolVersion === 1) {
-		if (!await ensureHeartlinkUnlocked($i.id)) return;
-		try {
-			await heartlinkRuntime.joinEncryptedRoom(invitation.room.id, invitation.id);
-		} catch (err) {
-			const text = err instanceof Error ? err.message : i18n.ts.somethingHappened;
-			os.alert({ type: 'error', text });
-			return;
+	if (busy.value) return;
+	busy.value = true;
+	try {
+		if (invitation.room.protocolVersion === 1) {
+			if (!await ensureHeartlinkUnlocked($i.id)) return;
+			await heartlinkRuntime.joinEncryptedRoom(invitation.room.id, invitation.signedInvite ? invitation.id : undefined);
+		} else {
+			await misskeyApi('chat/rooms/join', { roomId: invitation.room.id });
 		}
-	} else {
-		await misskeyApi('chat/rooms/join', {
-			roomId: invitation.room.id,
-		});
+		invitations.value = invitations.value.filter(i => i.id !== invitation.id);
+		router.push('/chat/room/:roomId', { params: { roomId: invitation.room.id } });
+	} catch (error) {
+		os.alert({ type: 'error', text: invitation.room.protocolVersion === 1 ? heartlinkError(error) : i18n.ts.somethingHappened });
+		await fetchInvitations();
+	} finally {
+		busy.value = false;
 	}
-
-	router.push('/chat/room/:roomId', {
-		params: {
-			roomId: invitation.room.id,
-		},
-	});
 }
 
 async function ignore(invitation: Misskey.entities.ChatRoomInvitation) {
-	await misskeyApi('chat/rooms/invitations/ignore', {
-		roomId: invitation.room.id,
-	});
-
-	invitations.value = invitations.value.filter(i => i.id !== invitation.id);
+	if (busy.value) return;
+	busy.value = true;
+	try {
+		await os.apiWithDialog('chat/rooms/invitations/ignore', { roomId: invitation.room.id });
+		invitations.value = invitations.value.filter(i => i.id !== invitation.id);
+	} finally {
+		busy.value = false;
+	}
 }
 
 onMounted(() => {

@@ -18,6 +18,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:required="required"
 			:readonly="readonly"
 			:placeholder="placeholder"
+			:aria-label="inputLabel"
+			:maxlength="maxlength"
 			:pattern="pattern"
 			:autocomplete="autocomplete"
 			:autocapitalize="autocapitalize"
@@ -69,6 +71,8 @@ const props = defineProps<{
 	disabled?: boolean;
 	pattern?: string;
 	placeholder?: string;
+	inputLabel?: string;
+	maxlength?: number | string;
 	autofocus?: boolean;
 	autocomplete?: string;
 	mfmAutocomplete?: boolean | SuggestionType[],

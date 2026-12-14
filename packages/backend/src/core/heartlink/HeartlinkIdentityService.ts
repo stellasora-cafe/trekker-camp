@@ -5,7 +5,7 @@
 
 import { Inject, Injectable } from '@nestjs/common';
 import bcrypt from 'bcryptjs';
-import { DataSource, IsNull } from 'typeorm';
+import { DataSource, IsNull, LessThan } from 'typeorm';
 import type { EntityManager } from 'typeorm';
 import { fromBase64Url, hashStructure, hybridVerify, toBase64Url } from '@trekker-camp/heartlink-crypto';
 import { DI } from '@/di-symbols.js';
@@ -46,7 +46,12 @@ export class HeartlinkIdentityService {
 		check(profile.password && await bcrypt.compare(password, profile.password), 'denied');
 		if (profile.twoFactorEnabled) {
 			check(token, 'denied');
-			await this.auth.twoFactorAuthenticate(profile, token);
+			try {
+				await this.auth.twoFactorAuthenticate(profile, token);
+			} catch (error) {
+				if (error instanceof Error && error.message === 'authentication failed') check(false, 'denied');
+				throw error;
+			}
 		}
 	}
 
@@ -87,7 +92,7 @@ export class HeartlinkIdentityService {
 			ownerCert: cert, kind, createdAt: new Date(), revokedAt: null });
 	}
 
-	public async change(userId: string, request: DirectoryChange, mutation: Mutation) {
+	public async change(userId: string, request: DirectoryChange, mutation: Mutation, saveInitialVault?: (tx: EntityManager) => Promise<void>) {
 		const { expectedDirectoryRev, expectedSecurityRev, opId } = request;
 		const binding = pack([userId, expectedDirectoryRev, expectedSecurityRev, opId, Object.entries(mutation).sort()]);
 		const result = await this.db.transaction(async tx => {
@@ -95,6 +100,14 @@ export class HeartlinkIdentityService {
 			const replay = await tx.findOneBy(HeartlinkKtLog, { userId, opId });
 			if (replay) {
 				check(replay.requestHash === toBase64Url(hashStructure(binding)), 'conflict');
+				if (mutation.kind === 'register') {
+					const [certificate] = tuple(unpack(mutation.deviceCert), 2);
+					const [, generation, deviceId] = tuple(certificate, 9);
+					check(typeof deviceId === 'string' && await tx.existsBy(HeartlinkDevice, {
+						userId, identityGen: integer(generation), deviceId, revokedAt: IsNull(),
+					}), 'conflict');
+				}
+				await saveInitialVault?.(tx);
 				return { directoryRev: replay.directoryRev, securityRev: replay.securityRev, ktRef: replay.leafIndex };
 			}
 			let identity = await tx.findOneBy(HeartlinkIdentity, { userId, status: 'active' });
@@ -141,6 +154,7 @@ export class HeartlinkIdentityService {
 			await appendDirectoryEvent(tx, this.keys, identity, previousHash, eventKind, binding, opId, request.directorySignature,
 				mutation.kind === 'register-device' ? mutation.deviceCert : undefined);
 			await tx.save(identity);
+			await saveInitialVault?.(tx);
 			return { directoryRev: identity.directoryRev, securityRev: identity.securityRev, ktRef: identity.ktRef };
 		});
 		const conversations = await this.db.manager.find(HeartlinkConversation, { where: [{ userA: userId }, { userB: userId }],
@@ -154,11 +168,29 @@ export class HeartlinkIdentityService {
 		return result;
 	}
 
-	public async directory(userId: string, afterRevision = 0, viewer = userId, convId?: string, oldSize?: number) {
-		const result = await this.db.transaction('REPEATABLE READ', async tx => {
+	private async deviceRows(tx: EntityManager, userId: string, identityGen: number) {
+		const devices = await tx.findBy(HeartlinkDevice, { userId, identityGen });
+		return devices.map(({ deviceId, kind, ownerCert, revokedAt }) => ({ deviceId, kind, ownerCert, revokedAt: revokedAt?.toISOString() ?? null }));
+	}
+
+	public async listOwnDevices(userId: string) {
+		return this.db.transaction('REPEATABLE READ', async tx => {
 			const identity = await tx.findOneBy(HeartlinkIdentity, { userId, status: 'active' });
 			check(identity, 'upgrade');
-			const devices = await tx.findBy(HeartlinkDevice, { userId, identityGen: identity.identityGen });
+			return this.deviceRows(tx, userId, identity.identityGen);
+		});
+	}
+
+	public async directory(userId: string, afterRevision = 0, viewer = userId, convId?: string, oldSize?: number, signerId?: string) {
+		const { result, evidence } = await this.kt.witnessed(() => this.db.transaction('REPEATABLE READ', async tx => {
+			const identity = await tx.findOneBy(HeartlinkIdentity, { userId, status: 'active' });
+			check(identity, 'upgrade');
+			const devices = await this.deviceRows(tx, userId, identity.identityGen);
+			// Old messages retain the original device signature across an identity reset.
+			// Never include its certificate in the current device set.
+			const previousSigner = signerId && !devices.some(d => d.deviceId === signerId) ? await tx.findOne(HeartlinkDevice, {
+				select: { ownerCert: true }, where: { userId, deviceId: signerId, identityGen: LessThan(identity.identityGen) },
+			}) : null;
 			const history = await tx.getRepository(HeartlinkKtLog).createQueryBuilder('log')
 				.where('log.userId = :userId AND log.directoryRev > :afterRevision', { userId, afterRevision })
 				.orderBy('log.directoryRev', 'ASC').take(100).getMany();
@@ -166,9 +198,9 @@ export class HeartlinkIdentityService {
 			const genesis = await tx.findOneByOrFail(HeartlinkKtLog, { userId, directoryRev: 1 });
 			const bundle = tuple(unpack(identity.inboxBundle), 8);
 			return { identity, activeInboxBundle: integer(bundle[4]) <= Date.now() && Date.now() < integer(bundle[5]) ? identity.inboxBundle : null,
-				kt, signedHead: kt.signedHead, genesis: genesis.event, devices: devices.map(({ deviceId, kind, ownerCert, revokedAt }) => ({ deviceId, kind, ownerCert, revokedAt: revokedAt?.toISOString() ?? null })),
+				kt, signedHead: kt.signedHead, genesis: genesis.event, devices, ...(previousSigner && { previousSignerCert: previousSigner.ownerCert }),
 				history: history.map(({ event, actorSig, leafIndex, leafHash, snapshot }) => ({ event, actorSig, leafIndex, leafHash, snapshot })), siteKeys: this.keys.publicKeys() };
-		});
-		return { ...result, kt: { ...result.kt, ...await this.kt.relay(result.signedHead) } };
+		}));
+		return { ...result, kt: { ...result.kt, ...evidence } };
 	}
 }

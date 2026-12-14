@@ -152,6 +152,7 @@ export class SignupService {
 				username: username,
 				usernameLower: username.toLowerCase(),
 				host: this.utilityService.toPunyNullable(host),
+				...(host == null ? { chatScope: 'everyone' as const } : {}),
 				token: secret,
 			}));
 

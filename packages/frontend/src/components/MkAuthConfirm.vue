@@ -89,7 +89,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 			<div class="_buttonsCenter">
 				<MkButton rounded @click="clickCancel">{{ i18n.ts.reject }}</MkButton>
-				<MkButton rounded gradate @click="clickAccept">{{ i18n.ts.accept }}</MkButton>
+				<MkButton rounded gradate :disabled="unlocking" @click="clickAccept">{{ i18n.ts.accept }}</MkButton>
 			</div>
 		</div>
 		<div v-else-if="phase === 'success'" key="success" :class="$style.root" class="_gaps_s">
@@ -125,7 +125,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, onBeforeUnmount } from 'vue';
 import * as Misskey from 'misskey-js';
 import { host } from '@@/js/config.js';
 import MkButton from '@/components/MkButton.vue';
@@ -135,7 +135,7 @@ import { i18n } from '@/i18n.js';
 import * as os from '@/os.js';
 import { getProxiedImageUrl } from '@/utility/media-proxy.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
-import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
+import { ensureHeartlinkUnlocked } from '@/utility/heartlink/access.js';
 
 const props = defineProps<{
 	name?: string;
@@ -160,6 +160,15 @@ const hasHeartlinkAgentScope = computed(() =>
 const phase = ref<'accountSelect' | 'consent' | 'success' | 'denied' | 'failed'>('accountSelect');
 
 const selectedUser = ref<string | null>(null);
+const unlocking = ref(false);
+let decision = 0;
+
+function cancelUnlock() {
+	decision++;
+	unlocking.value = false;
+}
+
+onBeforeUnmount(cancelUnlock);
 
 const users = ref(new Map<string, Misskey.entities.UserDetailed & { token: string; }>());
 
@@ -233,12 +242,14 @@ function clickChooseAccount() {
 }
 
 function clickBackToAccountSelect() {
+	cancelUnlock();
 	selectedUser.value = null;
 	phase.value = 'accountSelect';
 }
 
 function clickCancel() {
-	if (selectedUser.value === null) return;
+	if (_waiting.value || selectedUser.value === null) return;
+	cancelUnlock();
 
 	const user = users.value.get(selectedUser.value)!;
 
@@ -251,32 +262,22 @@ function clickCancel() {
 }
 
 async function clickAccept() {
-	if (selectedUser.value === null) return;
+	if (_waiting.value || unlocking.value || phase.value !== 'consent' || selectedUser.value === null) return;
 
 	const user = users.value.get(selectedUser.value)!;
 
 	if (hasHeartlinkAgentScope.value) {
-		try {
-			await heartlinkRuntime.unlock(user.id);
-		} catch {
-			// Unlocked state check continues via PIN flow if needed
+		if ($i?.id !== user.id) {
+			await os.alert({ type: 'info', text: i18n.ts._heartlink.switchAccount });
+			return;
 		}
-		if (heartlinkRuntime.state.status !== 'unlocked') {
-			const mode = heartlinkRuntime.state.status === 'setup' ? 'setup' : 'unlock';
-			let unlocked = false;
-			await new Promise<void>(resolve => {
-				void os.popupAsyncWithDialog(import('@/components/HeartlinkPinModal.vue').then(x => x.default), {
-					mode,
-				}, {
-					done: () => {
-						unlocked = true;
-					},
-					closed: () => resolve(),
-				}).then(({ dispose }) => {
-					if (unlocked) dispose();
-				});
-			});
-			if (!unlocked) return;
+		const current = ++decision;
+		unlocking.value = true;
+		try {
+			if (!await ensureHeartlinkUnlocked(user.id)) return;
+			if (current !== decision || _waiting.value || phase.value !== 'consent' || selectedUser.value !== user.id || $i?.id !== user.id) return;
+		} finally {
+			if (current === decision) unlocking.value = false;
 		}
 	}
 
@@ -287,6 +288,7 @@ async function clickAccept() {
 }
 
 function showUI(state: 'success' | 'denied' | 'failed') {
+	cancelUnlock();
 	phase.value = state;
 	waiting.value = false;
 }

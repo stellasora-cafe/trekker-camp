@@ -4,13 +4,12 @@
  */
 
 import { errorCode } from './transport.js';
-import type { StorageMode } from './idb-store.js';
 import type { Args, Method, Result, RuntimePins } from './operations.js';
 import type { ApiTransport, HeartlinkErrorCode } from './transport.js';
 
 export type Priority = 'visible' | 'normal' | 'background';
 export interface RpcOptions { priority?: Priority; signal?: AbortSignal; transfer?: Transferable[] }
-export type Ready = { storageMode: StorageMode; hasIdentity: boolean; hasPendingOnboarding?: boolean };
+export type Ready = Result<'localState'>;
 export type Job = { [K in Method]: { method: K; args: Args<K> } }[Method] | { method: 'open'; args: [string, string, RuntimePins] };
 export type WorkerRequest = { id: number; job: Job; port: MessagePort; priority: Priority } | { cancel: number };
 export type WorkerEvent = { type: 'result'; value: unknown } | { type: 'error'; code: HeartlinkErrorCode; detail?: string } |
@@ -30,9 +29,12 @@ export class HeartlinkWorkerClient {
 	private active = new Set<AbortController>();
 	private stopped = false;
 
-	constructor(private api: ApiTransport) {
-		this.worker.onerror = () => this.terminate('WORKER_FAILED');
-		this.worker.onmessageerror = () => this.terminate('WORKER_FAILED');
+	constructor(private api: ApiTransport, onFailure: () => void) {
+		this.worker.onerror = this.worker.onmessageerror = () => {
+			if (this.stopped) return;
+			this.terminate('WORKER_FAILED');
+			onFailure();
+		};
 	}
 
 	open(origin: string, userId: string, pins: RuntimePins) {
@@ -64,7 +66,9 @@ export class HeartlinkWorkerClient {
 				const params = data.data;
 				try {
 					if (data.endpoint === 'heartlink/files/put-part' && params.ciphertext instanceof ArrayBuffer) params.ciphertext = toBase64(params.ciphertext);
-					const value = await this.api(data.endpoint, params, controller.signal);
+					const signal = data.endpoint.startsWith('heartlink/files/') ? controller.signal :
+						AbortSignal.any([controller.signal, AbortSignal.timeout(data.endpoint === 'heartlink/vault/ticket' ? 8000 : 25000)]);
+					const value = await this.api(data.endpoint, params, signal);
 					const transfers: Transferable[] = [];
 					if (data.endpoint === 'heartlink/files/get' && value && typeof value === 'object' && 'ciphertext' in value && typeof value.ciphertext === 'string') {
 						const raw = atob(value.ciphertext.replaceAll('-', '+').replaceAll('_', '/'));
@@ -74,7 +78,9 @@ export class HeartlinkWorkerClient {
 					}
 					port1.postMessage({ id: data.id, ok: true, value } satisfies ApiReply, transfers);
 				} catch (err) {
-					port1.postMessage({ id: data.id, ok: false, code: errorCode(err, 'NETWORK_ERROR') } satisfies ApiReply);
+					const code = err instanceof DOMException && err.name === 'TimeoutError' && data.endpoint !== 'heartlink/vault/ticket'
+						? 'NETWORK_ERROR' : errorCode(err, 'NETWORK_ERROR');
+					port1.postMessage({ id: data.id, ok: false, code } satisfies ApiReply);
 				}
 			};
 			this.worker.postMessage({ id, job, priority, port: port2 } satisfies WorkerRequest, [port2, ...transfer]);

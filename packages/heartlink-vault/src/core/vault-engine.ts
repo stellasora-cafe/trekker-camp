@@ -76,6 +76,11 @@ export class VaultNodeEngine {
 						const [gen, requestId] = tuple(clear, 4);
 						tx.put('session', key, ['confirm', expires, session.suspend(), [gen, requestId]], expires);
 					} else tx.delete('session', key);
+					// The relay needs only the same signed receipt obtainable via status.
+					// The client still authenticates the sealed reply on its own channel.
+					if ((op === 'register' || op === 'replace') && Array.isArray(clear) && clear[6] === 'receipt' && Array.isArray(response)) {
+						return [encrypted, response];
+					}
 					return encrypted;
 				} finally {
 					session.close();

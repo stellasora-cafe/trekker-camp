@@ -59,7 +59,7 @@ export class ChatRoomChannel extends Channel {
 			this.dispose();
 			return;
 		}
-		if (data.type === 'accessChanged') return;
+		if (data.type === 'accessChanged' && this.connection.token) return;
 		if (data.type === 'message' && !await this.chatService.canReadRoomMessage(this.user!.id, data.body.id)) return;
 		if (this.connection.token && data.type === 'message' && data.body.encryptionVersion === 1) return;
 		this.send(data.type, data.body);

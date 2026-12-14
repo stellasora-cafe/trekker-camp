@@ -471,6 +471,9 @@ export * as 'heartlink/agents/revoke' from './endpoints/heartlink/agents/revoke.
 export * as 'heartlink/kt/proof' from './endpoints/heartlink/kt/proof.js';
 export * as 'heartlink/directory/get' from './endpoints/heartlink/directory/get.js';
 export * as 'heartlink/devices/list' from './endpoints/heartlink/devices/list.js';
+export * as 'heartlink/dm/plain-history' from './endpoints/heartlink/dm/plain-history.js';
+export * as 'heartlink/dm/status' from './endpoints/heartlink/dm/status.js';
+export * as 'heartlink/dm/request' from './endpoints/heartlink/dm/request.js';
 export * as 'heartlink/vault/ticket' from './endpoints/heartlink/vault/ticket.js';
 export * as 'heartlink/vault/blobs/get' from './endpoints/heartlink/vault/blobs/get.js';
 export * as 'heartlink/vault/blobs/put' from './endpoints/heartlink/vault/blobs/put.js';
@@ -479,6 +482,7 @@ export * as 'heartlink/envelopes/list' from './endpoints/heartlink/envelopes/lis
 export * as 'heartlink/rooms/reserve' from './endpoints/heartlink/rooms/reserve.js';
 export * as 'heartlink/rooms/invitations/revoke' from './endpoints/heartlink/rooms/invitations/revoke.js';
 export * as 'heartlink/rooms/join-context' from './endpoints/heartlink/rooms/join-context.js';
+export * as 'heartlink/rooms/pending-history' from './endpoints/heartlink/rooms/pending-history.js';
 export * as 'heartlink/envelopes/grant' from './endpoints/heartlink/envelopes/grant.js';
 export * as 'chat/rooms/kick' from './endpoints/chat/rooms/kick.js';
 export * as 'heartlink/files/begin' from './endpoints/heartlink/files/begin.js';

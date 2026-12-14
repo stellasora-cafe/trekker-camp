@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<MkModal ref="modal" :preferType="'dialog'" @click="close" @closed="emit('closed')">
+<MkModal ref="modal" preferType="dialog" @click="close" @esc="close" @closed="emit('closed')">
 	<div :class="$style.root" class="_gaps">
 		<div :class="$style.header">
 			<MkAvatar :user="peer" :class="$style.avatar"/>
@@ -16,13 +16,18 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 		</div>
 
-		<MkInfo :warn="status === 'identity_changed'">
+		<MkInfo v-if="!loading && !problem" :warn="status === 'identity_changed'">
 			{{ statusLabel }}
 		</MkInfo>
 
 		<div v-if="loading">
 			<MkLoading/>
 		</div>
+
+		<template v-else-if="problem">
+			<MkInfo warn>{{ problem }}</MkInfo>
+			<MkButton @click="load">{{ i18n.ts.retry }}</MkButton>
+		</template>
 
 		<template v-else>
 			<p :class="$style.description">{{ i18n.ts._heartlink.verifyContactDescription }}</p>
@@ -82,6 +87,7 @@ import * as os from '@/os.js';
 import { ensureSignin } from '@/i.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
 import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
+import { heartlinkError } from '@/utility/heartlink/access.js';
 
 const props = defineProps<{
 	peer: Misskey.entities.UserLite;
@@ -94,6 +100,7 @@ const emit = defineEmits<{
 const $i = ensureSignin();
 const modal = useTemplateRef('modal');
 const loading = ref(true);
+const problem = ref('');
 const status = ref<'pending' | 'verified' | 'identity_changed'>('pending');
 const myPublicCode = ref<string | null>(null);
 const bilateralCode = ref<string | null>(null);
@@ -106,7 +113,9 @@ const statusLabel = computed(() => {
 	return i18n.ts._heartlink.statusPending;
 });
 
-onMounted(async () => {
+async function load() {
+	loading.value = true;
+	problem.value = '';
 	try {
 		await heartlinkRuntime.unlock($i.id);
 		const info = await heartlinkRuntime.getVerifiedContactInfo(props.peer.id);
@@ -114,10 +123,14 @@ onMounted(async () => {
 		myPublicCode.value = info.myPublicCode;
 		bilateralCode.value = info.bilateralCode;
 		qrPayloadB64.value = info.qrBytes ? toBase64Url(info.qrBytes) : null;
+	} catch (error) {
+		problem.value = error instanceof Error && error.message === 'UPGRADE_REQUIRED' ? i18n.ts._heartlink.readonlyPeerNotUpgraded : heartlinkError(error);
 	} finally {
 		loading.value = false;
 	}
-});
+}
+
+onMounted(load);
 
 function copyCode(value: string) {
 	copyToClipboard(value);
@@ -161,6 +174,9 @@ function close() {
 	position: relative;
 	margin: auto;
 	width: min(480px, calc(100vw - 32px));
+	max-height: calc(100dvh - 64px);
+	overflow-y: auto;
+	overflow-wrap: anywhere;
 	padding: 24px;
 	background: var(--MI_THEME-panel);
 	border-radius: var(--MI-radius);

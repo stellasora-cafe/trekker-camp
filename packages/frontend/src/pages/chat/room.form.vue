@@ -14,22 +14,36 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<span>{{ i18n.ts._heartlink.memoryOnlyWarning }}</span>
 	</div>
 
-	<div v-if="readonlyReason" :class="$style.readonlyBanner">
+	<div v-if="user && (dmMode === 'request' || dmMode === 'reply')" :class="$style.dmNotice" role="status">
+		<i :class="dmMode === 'request' ? 'ti ti-lock-open' : 'ti ti-lock'" aria-hidden="true"></i>
+		<span>{{ dmMode === 'request' ? i18n.ts._heartlink.dmRequestNotice : i18n.ts._heartlink.dmReplyNotice }}</span>
+	</div>
+
+	<div v-if="readonlyReason" :class="$style.readonlyBanner" role="status">
 		<div :class="$style.readonlyText">
 			<i class="ti ti-lock"></i>
 			<span>{{ readonlyMessage }}</span>
 		</div>
 		<MkButton
-			v-if="readonlyReason === 'need_setup' || readonlyReason === 'need_unlock'"
+			v-if="(readonlyReason === 'dm_denied' || readonlyReason === 'dm_failed') && access === 'unlock'"
+			small
+			:class="$style.readonlyAction"
+			@click="openHeartlinkDialog($i.id, 'unlock')"
+		>
+			{{ i18n.ts._heartlink.readonlyUnlockNow }}
+		</MkButton>
+		<MkButton
+			v-if="readonlyReason !== 'checking'"
 			primary
 			small
-			@click="openPinModal(readonlyReason === 'need_setup' ? 'setup' : 'unlock')"
+			:class="$style.readonlyAction"
+			@click="resolveReadonly"
 		>
-			{{ readonlyReason === 'need_setup' ? i18n.ts._heartlink.readonlySetupNow : i18n.ts._heartlink.readonlyUnlockNow }}
+			{{ readonlyAction }}
 		</MkButton>
 	</div>
 
-	<div v-if="legacyDraftAvailable" :class="$style.legacyDraftBar">
+	<div v-if="legacyDraftAvailable && draftReady && !readonlyReason" :class="$style.legacyDraftBar">
 		<span>{{ i18n.ts._heartlink.legacyDraftNotice }}</span>
 		<div class="_buttons">
 			<MkButton small @click="claimLegacy">{{ i18n.ts._heartlink.legacyDraftClaim }}</MkButton>
@@ -49,8 +63,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 		@paste="onPaste"
 	></textarea>
 	<footer :class="$style.footer">
+		<div v-if="driveFile && driveFile.name == null" :class="$style.file" role="status">
+			<MkLoading v-if="loadingFile" :em="true"/>
+			<template v-else>
+				{{ i18n.ts._heartlink.draftFileUnavailable }}
+				<button class="_textButton" @click="loadDriveFile(driveFile.id)">{{ i18n.ts.retry }}</button>
+			</template>
+			<button class="_textButton" @click="clearFile">{{ i18n.ts.remove }}</button>
+		</div>
 		<div v-if="selectedFileName" :class="$style.file" @click="clearFile">
-			<i :class="isPlainRoom ? 'ti ti-file' : 'ti ti-lock'"></i> {{ selectedFileName }}
+			<i :class="isPlainRoom || (user && dmMode === 'request') ? 'ti ti-file' : 'ti ti-lock'"></i> {{ selectedFileName }}
 		</div>
 		<div :class="$style.buttons">
 			<button class="_button" :class="$style.button" :disabled="readonlyReason != null" @click="chooseFile"><i class="ti ti-photo-plus"></i></button>
@@ -65,8 +87,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { onMounted, watch, ref, shallowRef, computed, nextTick, onBeforeUnmount } from 'vue';
+import { onBeforeUnmount, onMounted, watch, ref, shallowRef, computed, nextTick } from 'vue';
 import * as Misskey from 'misskey-js';
+import type { DmMode } from './room.vue';
 import { formatTimeString } from '@/utility/format-time-string.js';
 import { selectFile, uploadFile } from '@/utility/drive.js';
 import * as os from '@/os.js';
@@ -77,6 +100,7 @@ import { emojiPicker } from '@/utility/emoji-picker.js';
 import { checkDragDataType, getDragData } from '@/drag-and-drop.js';
 import MkButton from '@/components/MkButton.vue';
 import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
+import { heartlinkError, openHeartlinkDialog, renewHeartlinkInbox, useHeartlinkAccess } from '@/utility/heartlink/access.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 
 const $i = ensureSignin();
@@ -86,6 +110,8 @@ const emit = defineEmits<{ roomUpgraded: [] }>();
 const props = defineProps<{
 	user?: Misskey.entities.UserDetailed | null;
 	room?: Misskey.entities.ChatRoom | null;
+	dmMode: DmMode;
+	refreshDm: () => Promise<DmMode>;
 }>();
 
 const textareaEl = shallowRef<HTMLTextAreaElement>();
@@ -93,34 +119,60 @@ const fileEl = shallowRef<HTMLInputElement>();
 
 const text = ref<string>('');
 const localFile = ref<File | null>(null);
-const driveFile = ref<Misskey.entities.DriveFile | null>(null);
+const driveFile = ref<{ id: string; name: string | null } | null>(null);
+const loadingFile = ref(false);
+const draftReady = ref(hasDraftAccess());
+let applyingDraft = false;
+let encryptedDraft = false;
 const sending = ref(false);
 const textareaReadOnly = ref(false);
-const runtimeStatus = ref(heartlinkRuntime.state.status);
-const storageMode = ref(heartlinkRuntime.state.storageMode);
-const hasPendingOnboarding = ref(heartlinkRuntime.state.hasPendingOnboarding);
-const hasCloudIdentity = ref(false);
-const serverReadonly = ref<'peer_not_upgraded' | 'room_not_upgraded' | 'rekey_pending' | null>(null);
+const serverReadonly = ref<'peer_not_upgraded' | 'room_not_upgraded' | 'rekey_pending' | 'inbox_expired' | 'peer_inbox_expired' | null>(null);
 const legacyDraftAvailable = ref(false);
 
 const selectedFileName = computed(() => localFile.value?.name ?? driveFile.value?.name ?? null);
-const canSend = computed(() => (text.value != null && text.value !== '') || localFile.value != null || driveFile.value != null);
+const canSend = computed(() => driveFile.value ? driveFile.value.name != null : !!text.value.trim() || localFile.value != null);
 const isPlainRoom = computed(() => props.room?.protocolVersion === 0);
+const { access, storageMode, problem, refresh } = useHeartlinkAccess($i.id, () => !isPlainRoom.value);
 
 const readonlyReason = computed(() => {
-	if (isPlainRoom.value) return serverReadonly.value;
-	if (runtimeStatus.value === 'setup') return hasCloudIdentity.value && !hasPendingOnboarding.value ? 'need_unlock' : 'need_setup';
-	if (runtimeStatus.value === 'locked') return 'need_unlock';
+	if (props.user) {
+		if (props.dmMode === 'failed') return 'dm_failed';
+		if (props.dmMode === 'denied') return 'dm_denied';
+		if (props.dmMode === 'checking') return 'checking';
+	}
+	if (!isPlainRoom.value && access.value !== 'unlocked') return access.value;
 	return serverReadonly.value;
+});
+
+// Start public reads and one-use handshakes when the composer offers the action.
+watch(readonlyReason, reason => {
+	if (reason === 'setup' || reason === 'unlock') heartlinkRuntime.preparePin(reason);
+});
+
+const readonlyAction = computed(() => {
+	switch (readonlyReason.value) {
+		case 'setup': return i18n.ts._heartlink.readonlySetupNow;
+		case 'unlock': return i18n.ts._heartlink.readonlyUnlockNow;
+		case 'reset': return i18n.ts._heartlink.pinResumeReset;
+		case 'inbox_expired': return i18n.ts._heartlink.renewInbox;
+		default: return i18n.ts.retry;
+	}
 });
 
 const readonlyMessage = computed(() => {
 	switch (readonlyReason.value) {
-		case 'need_setup': return i18n.ts._heartlink.readonlyNeedSelfSetup;
-		case 'need_unlock': return i18n.ts._heartlink.readonlyNeedUnlock;
+		case 'checking': return i18n.ts.loading;
+		case 'failed': return problem.value;
+		case 'dm_failed': return i18n.ts._heartlink.dmStatusFailed;
+		case 'dm_denied': return i18n.ts._heartlink.accessDenied;
+		case 'setup': return i18n.ts._heartlink.readonlyNeedSelfSetup;
+		case 'unlock': return i18n.ts._heartlink.readonlyNeedUnlock;
+		case 'reset': return i18n.ts._heartlink.pinResetWarning;
 		case 'peer_not_upgraded': return i18n.ts._heartlink.readonlyPeerNotUpgraded;
 		case 'room_not_upgraded': return i18n.ts._heartlink.readonlyRoomNotUpgraded;
 		case 'rekey_pending': return i18n.ts._heartlink.readonlyRekeyPending;
+		case 'inbox_expired': return i18n.ts._heartlink.inboxExpired;
+		case 'peer_inbox_expired': return i18n.ts._heartlink.peerInboxExpired;
 		default: return '';
 	}
 });
@@ -129,30 +181,39 @@ function getDraftKey() {
 	return props.user ? 'user:' + props.user.id : 'room:' + props.room?.id;
 }
 
-function syncRuntimeStatus() {
-	runtimeStatus.value = heartlinkRuntime.state.status;
-	storageMode.value = heartlinkRuntime.state.storageMode;
-	hasPendingOnboarding.value = heartlinkRuntime.state.hasPendingOnboarding;
-}
-
 function clearFile() {
 	localFile.value = null;
 	driveFile.value = null;
 }
 
-async function openPinModal(mode: 'setup' | 'unlock') {
-	const { dispose } = await os.popupAsyncWithDialog(import('@/components/HeartlinkPinModal.vue').then(x => x.default), {
-		mode,
-	}, {
-		done: () => {
-			syncRuntimeStatus();
-			serverReadonly.value = null;
-		},
-		closed: () => dispose(),
-	});
+async function resolveReadonly() {
+	const reason = readonlyReason.value;
+	if (reason === 'failed') return refresh();
+	if (reason === 'dm_failed' || reason === 'dm_denied') return props.refreshDm();
+	if (reason === 'inbox_expired' && !await renewHeartlinkInbox()) return;
+	if (reason === 'setup' || reason === 'unlock' || reason === 'reset') {
+		if (!await openHeartlinkDialog($i.id, reason)) return;
+	} else if (reason === 'room_not_upgraded' && isPlainRoom.value) {
+		emit('roomUpgraded');
+		return;
+	}
+	serverReadonly.value = null;
+	await nextTick();
+	textareaEl.value?.focus();
 }
 
-watch([text, driveFile], saveDraft);
+watch([text, driveFile, localFile], () => {
+	if (applyingDraft) return;
+	if (!text.value && !driveFile.value && !localFile.value) encryptedDraft = false;
+	else if (props.user && (props.dmMode === 'reply' || props.dmMode === 'encrypted')) encryptedDraft = true;
+	saveDraft();
+});
+watch(() => props.dmMode, mode => {
+	if (props.user && (mode === 'reply' || mode === 'encrypted') && (text.value || driveFile.value || localFile.value)) {
+		encryptedDraft = true;
+		saveDraft();
+	}
+});
 watch(isPlainRoom, (plain, previous) => {
 	if (previous && !plain && serverReadonly.value === 'room_not_upgraded') serverReadonly.value = null;
 });
@@ -262,7 +323,7 @@ function chooseFile(ev: PointerEvent) {
 				multiple: false,
 				label: i18n.ts.selectFile,
 			}).then(selectedFile => {
-				if (selectedFile) {
+				if (selectedFile && readonlyReason.value == null) {
 					driveFile.value = selectedFile;
 					localFile.value = null;
 				}
@@ -287,72 +348,119 @@ async function send() {
 	if (!target) return;
 
 	sending.value = true;
+	const draftKey = getDraftKey();
+	const sentText = text.value;
+	const sentLocalFile = localFile.value;
+	const sentDriveFile = driveFile.value;
 	try {
-		if (isPlainRoom.value && props.room) {
-			let fileId = driveFile.value?.id ?? null;
-			if (localFile.value) {
-				const uploaded = await uploadFile(localFile.value).filePromise;
-				fileId = uploaded.id;
+		// Only the explicitly labelled request path may send a readable DM.
+		// Recheck before uploading anything, including after a missed reply on another device.
+		const previousMode = props.dmMode;
+		const mode = props.user && previousMode !== 'encrypted' ? await props.refreshDm() : previousMode;
+		if (props.user && (mode === 'failed' || mode === 'denied' || mode === 'checking' || !hasDraftAccess())) return;
+		if (props.user && mode === 'request') {
+			if (new TextEncoder().encode(sentText).byteLength > 3036) {
+				os.alert({ type: 'warning', text: i18n.ts._heartlink.dmRequestTooLong });
+				return;
 			}
+			if (previousMode === 'reply' || encryptedDraft) {
+				const { canceled } = await os.confirm({ type: 'warning', text: i18n.ts._heartlink.dmDraftConfirm });
+				if (canceled || !hasDraftAccess() || await props.refreshDm() !== 'request') return;
+			}
+			const uploaded = sentLocalFile ? await uploadFile(sentLocalFile).filePromise : null;
+			try {
+				if (props.dmMode !== 'request' || !hasDraftAccess() || getDraftKey() !== draftKey) throw new Error('UPGRADE_REQUIRED');
+				await heartlinkRuntime.call('sendDmRequest', [props.user.id, sentText || undefined, uploaded?.id ?? sentDriveFile?.id]);
+			} catch (error) {
+				if (uploaded && hasDraftAccess() && localFile.value === sentLocalFile && getDraftKey() === draftKey) {
+					driveFile.value = uploaded;
+					localFile.value = null;
+				}
+				const code = (error as { code?: string })?.code ?? (error instanceof Error ? error.message : '');
+				if (code !== 'UPGRADE_REQUIRED') throw error;
+				await props.refreshDm();
+				os.alert({ type: 'warning', text: uploaded ? i18n.ts._heartlink.dmUploadChanged : i18n.ts._heartlink.dmRequestChanged });
+				return;
+			}
+		} else if (isPlainRoom.value && props.room) {
+			const fileId = sentLocalFile ? (await uploadFile(sentLocalFile).filePromise).id : sentDriveFile?.id;
 			await misskeyApi('chat/messages/create-to-room', {
 				toRoomId: props.room.id,
-				text: text.value ? text.value : undefined,
-				fileId: fileId ?? undefined,
+				text: sentText || undefined,
+				fileId,
 			});
-			clear();
-			return;
+		} else {
+			await heartlinkRuntime.sendEncryptedMessage(target, {
+				text: sentText || undefined,
+				localFile: sentLocalFile,
+				driveFileId: sentDriveFile?.id ?? null,
+			});
+			if (props.user && props.dmMode !== 'encrypted') void props.refreshDm();
 		}
-		await heartlinkRuntime.sendEncryptedMessage(target, {
-			text: text.value ? text.value : undefined,
-			localFile: localFile.value,
-			driveFileId: driveFile.value?.id ?? null,
-		});
-		clear();
+		if (hasDraftAccess()) {
+			void heartlinkRuntime.call('clearDraft', [draftKey, { text: sentText, fileId: sentDriveFile?.id ?? null }]).catch(() => {});
+		}
+		if (getDraftKey() !== draftKey) return;
+		const unchanged = text.value === sentText && localFile.value === sentLocalFile && driveFile.value === sentDriveFile;
+		applyingDraft = unchanged;
+		if (unchanged) encryptedDraft = false;
+		if (text.value === sentText) text.value = '';
+		if (localFile.value === sentLocalFile && driveFile.value === sentDriveFile) clearFile();
+		await nextTick();
+		applyingDraft = false;
 	} catch (err) {
+		if (err == null) return; // The drive uploader already displayed the rejection.
 		const code = (err as { code?: string; message?: string })?.code ?? (err instanceof Error ? err.message : '');
 		if (code.includes('UPGRADE_REQUIRED')) {
 			serverReadonly.value = props.user ? 'peer_not_upgraded' : 'room_not_upgraded';
 			if (isPlainRoom.value) emit('roomUpgraded');
+		} else if (props.user && code === 'HEARTLINK_ACCESS_DENIED') {
+			if (await props.refreshDm() !== 'denied') os.alert({ type: 'error', text: heartlinkError(err) });
+		} else if (code === 'INBOX_EXPIRED' || code === 'PEER_INBOX_EXPIRED') {
+			serverReadonly.value = code === 'INBOX_EXPIRED' ? 'inbox_expired' : 'peer_inbox_expired';
 		} else if (code.includes('REKEY_REQUIRED')) {
 			serverReadonly.value = 'rekey_pending';
 		} else {
-			os.alert({ type: 'error', text: code || i18n.ts.somethingHappened });
+			os.alert({ type: 'error', text: heartlinkError(err) });
 		}
 	} finally {
 		sending.value = false;
 	}
 }
 
-function clear() {
-	text.value = '';
-	localFile.value = null;
-	driveFile.value = null;
-	deleteDraft();
-}
-
 function saveDraft() {
-	if (heartlinkRuntime.state.status !== 'unlocked') return;
+	if (!hasDraftAccess() || applyingDraft) return;
+	if (!text.value && !driveFile.value) {
+		void heartlinkRuntime.call('clearDraft', [getDraftKey()]).catch(() => {});
+		return;
+	}
 	void heartlinkRuntime.call('saveDraft', [getDraftKey(), {
 		text: text.value,
 		fileId: driveFile.value?.id ?? null,
+		encryptedDraft,
 	}]).catch(() => {});
 }
 
-function deleteDraft() {
-	if (heartlinkRuntime.state.status !== 'unlocked') return;
-	void heartlinkRuntime.call('clearDraft', [getDraftKey()]).catch(() => {});
+function hasDraftAccess() {
+	const state = heartlinkRuntime.state;
+	return state.status === 'unlocked' && state.userId === $i.id;
 }
 
 async function claimLegacy() {
+	if (!hasDraftAccess() || readonlyReason.value != null) return;
 	const key = getDraftKey();
-	const drafts = heartlinkRuntime.inspectLegacyDrafts();
-	const entry = drafts[key] as { data?: { text?: string; file?: Misskey.entities.DriveFile | null } } | undefined;
-	if (entry?.data) {
-		text.value = entry.data.text ?? '';
-		driveFile.value = entry.data.file ?? null;
+	try {
+		const draft = await heartlinkRuntime.claimLegacyDraft(key);
+		if (draft && hasDraftAccess() && key === getDraftKey()) {
+			encryptedDraft = !!props.user;
+			text.value = draft.text;
+			driveFile.value = draft.file;
+			localFile.value = null;
+		}
+		legacyDraftAvailable.value = false;
+	} catch (error) {
+		os.alert({ type: 'error', text: heartlinkError(error) });
 	}
-	await heartlinkRuntime.claimLegacyDraft(key, key).catch(() => {});
-	legacyDraftAvailable.value = false;
 }
 
 function clearLegacy() {
@@ -371,6 +479,7 @@ async function insertEmoji(ev: MouseEvent) {
 	emojiPicker.show(
 		target as HTMLElement,
 		emoji => {
+			if (readonlyReason.value != null) return;
 			const textBefore = text.value.substring(0, pos);
 			const textAfter = text.value.substring(posEnd);
 			text.value = textBefore + emoji + textAfter;
@@ -384,30 +493,55 @@ async function insertEmoji(ev: MouseEvent) {
 	);
 }
 
-onMounted(async () => {
-	heartlinkRuntime.addEventListener('change', syncRuntimeStatus);
-	await heartlinkRuntime.unlock($i.id).catch(() => {});
-	syncRuntimeStatus();
-
-	if (heartlinkRuntime.state.status === 'setup' || heartlinkRuntime.state.status === 'locked') {
-		hasCloudIdentity.value = await misskeyApi('heartlink/directory/get', { userId: $i.id }).then(() => true).catch(() => false);
-	}
-
+async function loadDraft(signal: AbortSignal) {
 	const key = getDraftKey();
-	const legacy = heartlinkRuntime.inspectLegacyDrafts();
-	legacyDraftAvailable.value = Object.hasOwn(legacy, key);
+	const saved = await heartlinkRuntime.call('loadDraft', [key]).catch(() => null) as { text?: string; fileId?: string; encryptedDraft?: boolean } | null;
+	if (!saved || signal.aborted || !hasDraftAccess() || key !== getDraftKey() || canSend.value || driveFile.value) return;
+	applyingDraft = true;
+	encryptedDraft = !!props.user && (saved.encryptedDraft !== false || props.dmMode === 'reply' || props.dmMode === 'encrypted');
+	text.value = saved.text ?? '';
+	if (saved.fileId) driveFile.value = { id: saved.fileId, name: null };
+	await nextTick();
+	applyingDraft = false;
+	if (saved.fileId && !signal.aborted) void loadDriveFile(saved.fileId);
+}
 
-	if (heartlinkRuntime.state.status === 'unlocked') {
-		const saved = await heartlinkRuntime.call('loadDraft', [key]).catch(() => null) as { text?: string } | null;
-		if (saved?.text) {
-			text.value = saved.text;
-		}
+async function loadDriveFile(fileId: string) {
+	loadingFile.value = true;
+	try {
+		const file = await misskeyApi('drive/files/show', { fileId });
+		if (hasDraftAccess() && driveFile.value?.id === fileId) driveFile.value.name = file.name;
+	} catch {
+		// Keep the original ID in the encrypted draft until the user explicitly removes it.
+	} finally {
+		loadingFile.value = false;
+	}
+}
+
+function syncDraftAccess() {
+	draftReady.value = hasDraftAccess();
+}
+
+watch(draftReady, (ready, previous, onCleanup) => {
+	if (ready) {
+		const controller = new AbortController();
+		onCleanup(() => controller.abort());
+		void loadDraft(controller.signal);
+	} else if (previous && !isPlainRoom.value) {
+		text.value = '';
+		clearFile();
+	}
+}, { immediate: true });
+onMounted(() => {
+	heartlinkRuntime.addEventListener('change', syncDraftAccess);
+	syncDraftAccess();
+	try {
+		legacyDraftAvailable.value = Object.hasOwn(heartlinkRuntime.inspectLegacyDrafts(), getDraftKey());
+	} catch {
+		// Legacy local storage can be disabled or contain invalid data.
 	}
 });
-
-onBeforeUnmount(() => {
-	heartlinkRuntime.removeEventListener('change', syncRuntimeStatus);
-});
+onBeforeUnmount(() => heartlinkRuntime.removeEventListener('change', syncDraftAccess));
 </script>
 
 <style lang="scss" module>
@@ -425,6 +559,7 @@ onBeforeUnmount(() => {
 	min-width: 100%;
 	max-width: 100%;
 	min-height: 80px;
+	max-height: min(32dvh, 14em);
 	margin: 0;
 	padding: 16px 16px 0 16px;
 	resize: none;
@@ -449,6 +584,9 @@ onBeforeUnmount(() => {
 	padding: 8px 14px;
 	cursor: pointer;
 	font-size: 0.88em;
+	overflow-wrap: anywhere;
+	max-height: 3em;
+	overflow-y: auto;
 }
 
 .buttons {
@@ -480,8 +618,20 @@ onBeforeUnmount(() => {
 	border-bottom: 1px solid var(--MI_THEME-divider);
 }
 
+.dmNotice {
+	display: flex;
+	align-items: center;
+	gap: 0.55em;
+	padding: 8px 14px;
+	font-size: 0.85em;
+	line-height: 1.5;
+	background: var(--MI_THEME-panel);
+	border-bottom: 1px solid var(--MI_THEME-divider);
+}
+
 .readonlyBanner {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
@@ -493,8 +643,68 @@ onBeforeUnmount(() => {
 
 .readonlyText {
 	display: flex;
+	flex: 1 1 180px;
 	align-items: center;
 	gap: 8px;
+}
+
+.readonlyAction {
+	flex-shrink: 0;
+	margin-inline-start: auto;
+}
+
+@media (max-height: 520px) {
+	.root {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		max-height: min(45dvh, max(84px, 100dvh - 188px));
+		overflow-y: auto;
+		background: var(--MI_THEME-panel);
+	}
+
+	.root > div,
+	.file {
+		grid-column: 1 / -1;
+		padding: 4px 10px;
+	}
+
+	.footer {
+		display: contents;
+	}
+
+	.file {
+		order: 1;
+	}
+
+	.textarea {
+		min-width: 0;
+		min-height: 40px;
+		height: 40px;
+		padding: 9px 10px;
+	}
+
+	.button {
+		height: 40px;
+	}
+
+	.textarea:disabled,
+	.textarea:disabled + .footer {
+		display: none;
+	}
+
+	.readonlyBanner {
+		gap: 6px;
+	}
+
+	.readonlyText {
+		flex-basis: 140px;
+	}
+}
+
+@media (max-height: 340px) {
+	.root:has(.readonlyBanner) .dmNotice {
+		display: none;
+	}
 }
 
 .legacyDraftBar {

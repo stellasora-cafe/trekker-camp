@@ -28,7 +28,7 @@ export const paramDef = {
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
 	constructor(identity: HeartlinkIdentityService) {
 		super(meta, paramDef, async (ps, me) => {
-			return (await identity.directory(me.id)).devices;
+			return identity.listOwnDevices(me.id);
 		});
 	}
 }

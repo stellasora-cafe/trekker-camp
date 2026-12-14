@@ -6,7 +6,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Config } from '@/config.js';
 import { check, integer, tuple, unpack } from '@/core/heartlink/protocol.js';
-import { decryptRoomTextAtRest } from '@/core/heartlink/room-at-rest.js';
+import { decryptRoomTextAtRest, textStorageScope } from '@/core/heartlink/room-at-rest.js';
 import { DI } from '@/di-symbols.js';
 import type { MiUser, ChatMessagesRepository, MiChatMessage, ChatRoomsRepository, MiChatRoom, MiChatRoomInvitation, ChatRoomInvitationsRepository, MiChatRoomMembership, ChatRoomMembershipsRepository } from '@/models/_.js';
 import { awaitAll } from '@/misc/prelude/await-all.js';
@@ -18,6 +18,11 @@ import { UserEntityService } from './UserEntityService.js';
 import { DriveFileEntityService } from './DriveFileEntityService.js';
 import { In, type Repository } from 'typeorm';
 import type { HeartlinkMessageTombstone } from '@/models/_.js';
+
+export function isPendingRoomInvitation(invitation: MiChatRoomInvitation | null | undefined) {
+	return !!invitation && !invitation.ignored && !invitation.consumedAt &&
+		(invitation.expiresAt ? invitation.expiresAt.getTime() > Date.now() : !invitation.signedInvite);
+}
 
 @Injectable()
 export class ChatEntityService {
@@ -95,7 +100,7 @@ export class ChatEntityService {
 			...await this.encryptionProjection(message),
 			id: message.id,
 			createdAt: this.idService.parse(message.id).date.toISOString(),
-			text: message.encryptionVersion === 1 ? null : decryptRoomTextAtRest(this.origin, message.toRoomId, message.text),
+			text: message.encryptionVersion === 1 ? null : decryptRoomTextAtRest(this.origin, textStorageScope(message), message.text),
 			fromUserId: message.fromUserId,
 			fromUser: packedUsers?.get(message.fromUserId) ?? (await this.userEntityService.pack(message.fromUser ?? message.fromUserId, me)),
 			toUserId: message.toUserId,
@@ -175,7 +180,7 @@ export class ChatEntityService {
 			...await this.encryptionProjection(message),
 			id: message.id,
 			createdAt: this.idService.parse(message.id).date.toISOString(),
-			text: message.encryptionVersion === 1 ? null : message.text,
+			text: message.encryptionVersion === 1 ? null : decryptRoomTextAtRest(this.origin, textStorageScope(message), message.text),
 			fromUserId: message.fromUserId,
 			toUserId: message.toUserId!,
 			fileId: message.encryptionVersion === 1 ? null : message.fileId,
@@ -293,7 +298,7 @@ export class ChatEntityService {
 			ownerId: room.ownerId,
 			owner: options?._hint_?.packedOwners.get(room.ownerId) ?? (await this.userEntityService.pack(room.owner ?? room.ownerId, me)),
 			isMuted: membership != null ? membership.isMuted : false,
-			invitationExists: invitation != null,
+			invitationExists: !membership && isPendingRoomInvitation(invitation),
 		};
 	}
 
@@ -350,8 +355,8 @@ export class ChatEntityService {
 		},
 	): Promise<Packed<'ChatRoomInvitation'>> {
 		const invitation = typeof src === 'object' ? src : await this.chatRoomInvitationsRepository.findOneByOrFail({ id: src });
-		if (invitation.signedInvite && invitation.userId === me.id) {
-			check(!invitation.ignored && !invitation.consumedAt && invitation.expiresAt && invitation.expiresAt.getTime() > Date.now(), 'denied');
+		if (invitation.userId === me.id) {
+			check(isPendingRoomInvitation(invitation), 'denied');
 		}
 
 		return {

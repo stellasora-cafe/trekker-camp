@@ -6,6 +6,7 @@
 import * as hl from '@trekker-camp/heartlink-crypto';
 import { pack, unpack } from './account-keys.js';
 import type { AccountKeys } from './account-keys.js';
+import type { DirectoryClient } from './directory.js';
 import type { ApiTransport } from './transport.js';
 import type { InitialCommit } from './runtime.js';
 
@@ -31,6 +32,7 @@ export interface SendReceipt extends StampedMessage { id: string; convId: string
 
 interface FrozenSend {
 	binding: string;
+	intent?: string;
 	endpoint: string;
 	params: Record<string, unknown>;
 	reactionKey?: string;
@@ -43,7 +45,14 @@ export function readStamped(msg: StampedMessage) {
 }
 
 export class Conversations {
-	constructor(private account: AccountKeys) {}
+	constructor(private account: AccountKeys, private directory: DirectoryClient) {}
+
+	private async recipientKey(envelope: hl.Envelope, rows: readonly (readonly hl.Cbor[])[]) {
+		const hash = hl.hashStructure(envelope);
+		const row = rows.find(r => r[0] === 'account' && r[1] === this.account.userId && hl.sameCbor(r[3], hash));
+		hl.requireValid(row && row.length === 4 && typeof row[2] === 'number');
+		return this.account.inboxFor(this.directory, row[2]);
+	}
 
 	async epoch(hash: string) {
 		const raw = await this.account.store.loadSecret('epoch:' + hash);
@@ -79,9 +88,7 @@ export class Conversations {
 		const { origin, userId } = this.account;
 		const commit = unpack(commitBytes) as hl.EpochCommit;
 		const envelope = unpack(envelopeBytes) as hl.Envelope;
-		const [, , , , , , inbox, gen] = await this.account.keys();
-		const row = ['account', userId, gen, hl.hashStructure(envelope)];
-		hl.requireValid(envelopes.some(r => hl.sameCbor(r, row)));
+		const { inbox, gen } = await this.recipientKey(envelope, envelopes);
 		const pair = hl.xwingKeyGenFromSeed(inbox);
 		const ek = await hl.unwrapKey(origin, pair.secretKey, pair.publicKey, envelope, ['epoch-key', hl.hashStructure(commit[0]), 'account', userId, gen]);
 		hl.requireValid(hl.verifyEpochCommit(origin, commit, signerKey, ek, envelopes));
@@ -91,9 +98,9 @@ export class Conversations {
 	// The appeal path authenticates the exact commit hash with the pinned delivery key.
 	async acceptStampedEpoch(commit: hl.EpochCommit, rows: readonly (readonly hl.Cbor[])[], encoded: string) {
 		const { origin, userId } = this.account;
-		const [, , , , , , inbox, gen] = await this.account.keys();
 		const envelope = unpack(encoded) as hl.Envelope;
-		hl.requireValid(hl.sameCbor(commit[2], hl.T(origin, 'envelopes', rows)) && rows.some(r => hl.sameCbor(r, ['account', userId, gen, hl.hashStructure(envelope)])));
+		hl.requireValid(hl.sameCbor(commit[2], hl.T(origin, 'envelopes', rows)));
+		const { inbox, gen } = await this.recipientKey(envelope, rows);
 		const pair = hl.xwingKeyGenFromSeed(inbox);
 		const header = commit[0];
 		const key = await hl.unwrapKey(origin, pair.secretKey, pair.publicKey, envelope, ['epoch-key', hl.hashStructure(header), 'account', userId, gen]);
@@ -121,13 +128,22 @@ export class Conversations {
 		return bytes && JSON.parse(new TextDecoder().decode(bytes));
 	}
 
-	async prepareSend(requestId: string, target: MessageTarget, input: SendInput, initialCommit?: InitialCommit) {
+	async discard(requestId: string) {
+		await this.account.store.transaction('readwrite', async tx => tx.remove('secret:outgoing:' + requestId));
+	}
+
+	async prepareSend(requestId: string, target: MessageTarget, input: SendInput, initialCommit?: InitialCommit, intent?: string) {
 		const binding = pack(hl.hashStructure(['toRoomId' in target ? ['room', target.toRoomId] : ['dm', target.toUserId],
 			input.epochHash, input.body, input.capabilities ?? [], input.kind ?? 'message', input.targetId ?? null, input.prevDeviceMsgHash ?? null,
 			input.reactionEventId ?? null, initialCommit ? [initialCommit.opId, initialCommit.commit, initialCommit.expectedAccessRev, initialCommit.expectedParent,
 				initialCommit.envelopes.map(e => [e.recipientId, e.envelope])] : null]));
 		const existing = await this.frozen(requestId);
-		if (existing) {
+		if (existing && intent) {
+			// One encrypted outbox entry per locked device/conversation. Only a
+			// retry of the same action may reuse its signed wire and client ID.
+			if (existing.intent === intent) return;
+			await this.discard(requestId);
+		} else if (existing) {
 			hl.requireValid(binding === existing.binding, 'HEARTLINK_CONFLICT');
 			return;
 		}
@@ -138,7 +154,7 @@ export class Conversations {
 		const params = { ...fields, wire, encryptionVersion: 1, expectedEpochHash: input.epochHash, initialCommit };
 		const reactionKey = input.kind === 'react' || input.kind === 'unreact' ? 'reaction:' + pack(hl.hashStructure([hl.toBase64Url((unpack(wire) as hl.MessageWire)[0][2]), input.targetId!, input.body[2]])) : undefined;
 		try {
-			await this.account.store.saveSecret('outgoing:' + requestId, new TextEncoder().encode(JSON.stringify({ binding, endpoint, params, reactionKey })), true);
+			await this.account.store.saveSecret('outgoing:' + requestId, new TextEncoder().encode(JSON.stringify({ binding, intent, endpoint, params, reactionKey })), true);
 		} catch (error) {
 			if ((error as Error).message !== 'HEARTLINK_CONFLICT' || (await this.frozen(requestId))?.binding !== binding) throw error;
 		}
@@ -156,14 +172,20 @@ export class Conversations {
 			stamp[0][2] === result.id && hl.toBase64Url(stamp[0][1]) === result.convId && String(stamp[0][3]) === result.convSeq);
 		hl.requireValid(hl.verifyDeliveryStamp(this.account.origin, stamp, wire, siteKey));
 		if (item.reactionKey && wire[0][5] === 'react') await this.account.store.saveSecret(item.reactionKey, hl.encodeCbor(result.id));
-		await this.account.store.transaction('readwrite', async tx => {
-			if (item.reactionKey && wire[0][5] === 'unreact') tx.remove('secret:' + item.reactionKey);
+		await this.recordDelivery(wire, result.convSeq, requestId, item.reactionKey);
+		return result;
+	}
+
+	async recordDelivery(wire: hl.MessageWire, seq: string, requestId?: string, reactionKey?: string) {
+		return this.account.store.transaction('readwrite', async tx => {
+			if (reactionKey && wire[0][5] === 'unreact') tx.remove('secret:' + reactionKey);
 			const id = 'chain:' + hl.toBase64Url(wire[0][4]) + ':' + wire[0][8];
 			const prior = await tx.get<{ seq: string }>(id);
-			if (!prior || BigInt(prior.seq) < BigInt(result.convSeq)) tx.put(id, { seq: result.convSeq, hash: hl.computeWireHash(wire) });
-			tx.remove('secret:outgoing:' + requestId);
+			if (requestId) tx.remove('secret:outgoing:' + requestId);
+			if (prior && BigInt(prior.seq) >= BigInt(seq)) return false;
+			tx.put(id, { seq, hash: hl.computeWireHash(wire) });
+			return true;
 		});
-		return result;
 	}
 
 	async decrypt(msg: StampedMessage, deviceKey: hl.HybridPair, siteKey: hl.HybridPair) {
@@ -200,9 +222,9 @@ export class Conversations {
 		return records;
 	}
 
-	async acceptHistory(input: Omit<HistoryGrant, 'grantee' | 'epochs'>, grant: { envelope: string; record: string }, commitBytes: string, trustedEpochHash: string, issuer: hl.HybridPair) {
+	async acceptHistory(input: Omit<HistoryGrant, 'grantee' | 'epochs'>, grant: { envelope: string; record: string; keyGen?: number }, commitBytes: string, trustedEpochHash: string, issuer: hl.HybridPair) {
 		const { origin, userId } = this.account;
-		const [, , , , , , inbox, gen] = await this.account.keys();
+		const { inbox, gen } = await this.account.inboxFor(this.directory, grant.keyGen);
 		const commit = unpack(commitBytes) as hl.EpochCommit;
 		const header = commit[0];
 		hl.requireValid(input.historyVisibleToNewMembers && Number(header[1]) < input.joinEpoch &&

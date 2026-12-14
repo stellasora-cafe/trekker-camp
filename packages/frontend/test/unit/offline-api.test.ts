@@ -37,6 +37,24 @@ async function seed() {
 }
 
 describe('offline API behavior', () => {
+	test('a slow Heartlink witness or a structured vault failure does not take the desktop offline', async () => {
+		const timeout = vi.spyOn(AbortSignal, 'timeout');
+		try {
+			fetcher.mockResolvedValueOnce(Response.json({ error: { code: 'WITNESS_UNAVAILABLE' } }, { status: 503 }));
+			await expect(misskeyApi('heartlink/directory/get', { userId: 'alice' })).rejects.toMatchObject({ code: 'WITNESS_UNAVAILABLE' });
+			expect(timeout).toHaveBeenCalledWith(25000);
+			expect(offline.value).toBe(false);
+			fetcher.mockResolvedValueOnce(Response.json([]));
+			await expect(misskeyApi('heartlink/devices/list')).resolves.toEqual([]);
+			expect(memory.size).toBe(0);
+			fetcher.mockResolvedValueOnce(new Response('<html>maintenance</html>', { status: 503 }));
+			await expect(misskeyApi('heartlink/devices/list')).rejects.toThrow('HTTP 503');
+			expect(offline.value).toBe(true);
+		} finally {
+			timeout.mockRestore();
+		}
+	});
+
 	test('network failure reuses cached timeline and detail while writes fail immediately', async () => {
 		await seed();
 		fetcher.mockRejectedValueOnce(new TypeError('network lost'));

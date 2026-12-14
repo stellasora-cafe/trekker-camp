@@ -68,6 +68,14 @@ function verifyRejoin(cfg: NodeConfig, user: string, expected: number, binding: 
 	requireValid(sameCbor(hashes[0], hashes[1]) && sameCbor(hashes[0][1], binding[5]));
 }
 
+function evalState(tx: Transaction, active: Slot, now: number) {
+	if (active.activeChallenge && now >= active.activeChallenge[2]) {
+		settle(active, active.activeChallenge[2]);
+		writeSlot(tx, 'active', active);
+	}
+	return [active.locked || active.remainingAttempts < 1, active.remainingAttempts, active.nextAllowedAt];
+}
+
 export async function changeSlot(cfg: NodeConfig, tx: Transaction, user: string, action: string, input: Cbor, now: number) {
 	if (action === 'status' && Array.isArray(input) && input[0] === 'attest-active' && input[1] === 1 && (input.length === 2 || input.length === 3)) {
 		const active = await readSlot(tx, 'active');
@@ -75,16 +83,15 @@ export async function changeSlot(cfg: NodeConfig, tx: Transaction, user: string,
 		const body = input.length === 3
 			? [cfg.origin, user, cfg.nodeId, ...active.binding.slice(3), now, now + 60000, name(input[2])]
 			: [cfg.origin, user, cfg.nodeId, ...active.binding.slice(3), now, now + 60000];
-		return [body, hybridSign(cfg.origin, 'vault-slot-attestation', body, cfg.nodeSecret)];
+		const signature = hybridSign(cfg.origin, 'vault-slot-attestation', body, cfg.nodeSecret);
+		// Rejoin evidence is exactly a signed pair. An ordinary status read can also
+		// return the attempt state inside this authenticated channel.
+		return input.length === 3 ? [body, signature] : [body, signature, evalState(tx, active, now)];
 	}
 	if (action === 'status' && sameCbor(input, ['eval-state', 1])) {
 		const active = await readSlot(tx, 'active');
 		if (!active) return null;
-		if (active.activeChallenge && now >= active.activeChallenge[2]) {
-			settle(active, active.activeChallenge[2]);
-			writeSlot(tx, 'active', active);
-		}
-		return [active.locked || active.remainingAttempts < 1, active.remainingAttempts, active.nextAllowedAt];
+		return evalState(tx, active, now);
 	}
 	if (action === 'status') return tx.get('receipt', name(tuple(input, 1)[0]));
 	const preparing = action === 'register' || action === 'replace';
@@ -244,5 +251,6 @@ export async function confirmPin(cfg: NodeConfig, tx: Transaction, user: string,
 		settle(slot, Math.min(now, challenge[2]));
 	}
 	writeSlot(tx, 'active', slot);
+	if (!valid && Array.isArray(input) && sameCbor(input, ['eval-state', 1])) return evalState(tx, slot, now);
 	return valid;
 }

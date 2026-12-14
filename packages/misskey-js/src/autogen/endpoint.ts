@@ -461,6 +461,12 @@ import type {
 	HeartlinkDevicesRevokeResponse,
 	HeartlinkDirectoryGetRequest,
 	HeartlinkDirectoryGetResponse,
+	HeartlinkDmPlainHistoryRequest,
+	HeartlinkDmPlainHistoryResponse,
+	HeartlinkDmRequestRequest,
+	HeartlinkDmRequestResponse,
+	HeartlinkDmStatusRequest,
+	HeartlinkDmStatusResponse,
 	HeartlinkEnvelopesGrantRequest,
 	HeartlinkEnvelopesGrantResponse,
 	HeartlinkEnvelopesListRequest,
@@ -487,6 +493,8 @@ import type {
 	HeartlinkRoomsInvitationsRevokeRequest,
 	HeartlinkRoomsJoinContextRequest,
 	HeartlinkRoomsJoinContextResponse,
+	HeartlinkRoomsPendingHistoryRequest,
+	HeartlinkRoomsPendingHistoryResponse,
 	HeartlinkRoomsReserveResponse,
 	HeartlinkSyncRequest,
 	HeartlinkSyncResponse,
@@ -1062,6 +1070,9 @@ export type Endpoints = {
 	'heartlink/devices/register': { req: HeartlinkDevicesRegisterRequest; res: HeartlinkDevicesRegisterResponse };
 	'heartlink/devices/revoke': { req: HeartlinkDevicesRevokeRequest; res: HeartlinkDevicesRevokeResponse };
 	'heartlink/directory/get': { req: HeartlinkDirectoryGetRequest; res: HeartlinkDirectoryGetResponse };
+	'heartlink/dm/plain-history': { req: HeartlinkDmPlainHistoryRequest; res: HeartlinkDmPlainHistoryResponse };
+	'heartlink/dm/request': { req: HeartlinkDmRequestRequest; res: HeartlinkDmRequestResponse };
+	'heartlink/dm/status': { req: HeartlinkDmStatusRequest; res: HeartlinkDmStatusResponse };
 	'heartlink/envelopes/grant': { req: HeartlinkEnvelopesGrantRequest; res: HeartlinkEnvelopesGrantResponse };
 	'heartlink/envelopes/list': { req: HeartlinkEnvelopesListRequest; res: HeartlinkEnvelopesListResponse };
 	'heartlink/epochs/commit': { req: HeartlinkEpochsCommitRequest; res: HeartlinkEpochsCommitResponse };
@@ -1076,6 +1087,7 @@ export type Endpoints = {
 	'heartlink/kt/proof': { req: HeartlinkKtProofRequest; res: HeartlinkKtProofResponse };
 	'heartlink/rooms/invitations/revoke': { req: HeartlinkRoomsInvitationsRevokeRequest; res: EmptyResponse };
 	'heartlink/rooms/join-context': { req: HeartlinkRoomsJoinContextRequest; res: HeartlinkRoomsJoinContextResponse };
+	'heartlink/rooms/pending-history': { req: HeartlinkRoomsPendingHistoryRequest; res: HeartlinkRoomsPendingHistoryResponse };
 	'heartlink/rooms/reserve': { req: EmptyRequest; res: HeartlinkRoomsReserveResponse };
 	'heartlink/sync': { req: HeartlinkSyncRequest; res: HeartlinkSyncResponse };
 	'heartlink/vault/blobs/get': { req: HeartlinkVaultBlobsGetRequest; res: HeartlinkVaultBlobsGetResponse };

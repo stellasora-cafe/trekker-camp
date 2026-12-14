@@ -211,6 +211,19 @@ export class AccountStore {
 		return page && openPage(this.key(), key, page);
 	}
 
+	// A different tab may replace an encrypted record while it is being decrypted.
+	async clearMatchingSecrets(id: string, matches: (value: Uint8Array) => boolean, related: string[] = []) {
+		const key = 'secret:' + id;
+		const page = await this.transaction('readonly', tx => tx.get<CipherPage>(key));
+		if (!page || !matches(await openPage(this.key(), key, page))) return;
+		await this.transaction('readwrite', async tx => {
+			const current = await tx.get<CipherPage>(key);
+			if (!current || !current.iv.every((byte, i) => byte === page.iv[i])) return;
+			tx.remove(key);
+			for (const item of related) tx.remove('secret:' + item);
+		});
+	}
+
 	async saveIdentity(data: Uint8Array, registration?: Uint8Array, recovered?: Uint8Array, staging = false) {
 		const key = this.key();
 		const identityId = staging ? 'secret:reset-identity' : 'secret:identity';
@@ -226,12 +239,21 @@ export class AccountStore {
 		});
 	}
 
-	async activateDevice(clear: string[], staging = false) {
+	async activateDevice(clear: string[], staging = false, replaced = false) {
 		const staged = staging && await this.loadSecret('reset-identity');
 		const newIdentity = staged && await sealPage(this.key(), 'secret:identity', staged);
 		const marker = await sealPage(this.key(), 'secret:active-device', Uint8Array.of(1));
 		await this.transaction('readwrite', async tx => {
 			if (newIdentity) {
+				if (replaced) {
+					// Reset discards the old identity's message keys and local search index. A
+					// replacement device for the same identity retains its history and drafts.
+					for (const prefix of ['secret:epoch:', 'secret:inbox-key:', 'secret:outgoing:', 'secret:reaction:', 'doc:', 'posting:', 'refs:', 'progress:', 'index-version:']) {
+						for (const key of await tx.keys(prefix)) tx.remove(key);
+					}
+					tx.remove('secret:agent-manifest');
+					tx.remove('agent-manifest-head');
+				}
 				tx.put('secret:identity', newIdentity);
 				for (const id of ['reset-identity', 'reset-registration', 'registration']) tx.remove('secret:' + id);
 			}
@@ -284,8 +306,13 @@ export class AccountStore {
 		return data && JSON.parse(decoder.decode(data));
 	}
 
-	clearDraft(id: string) {
-		return this.transaction('readwrite', async tx => tx.remove('secret:draft:' + id));
+	async clearDraft(id: string, sent?: { text: string; fileId: string | null }) {
+		const key = 'secret:draft:' + id;
+		if (!sent) return this.transaction('readwrite', async tx => tx.remove(key));
+		return this.clearMatchingSecrets('draft:' + id, value => {
+			const draft = JSON.parse(decoder.decode(value));
+			return draft?.text === sent.text && draft?.fileId === sent.fileId;
+		});
 	}
 
 	evidenceCacheEnabled() {

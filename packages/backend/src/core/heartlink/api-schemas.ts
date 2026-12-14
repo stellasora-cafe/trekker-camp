@@ -109,6 +109,7 @@ export const siteKeysResponse = {
 export const ticketResponse = {
 	type: 'object', properties: {
 		ticket: { type: 'string', optional: false, nullable: false },
+		hello: { type: 'string', optional: true, nullable: false },
 	},
 } as const;
 
@@ -131,6 +132,7 @@ export const directoryResponse = {
 		signedHead: { type: 'string' },
 		genesis: { type: 'string' },
 		devices: { type: 'array', items: deviceResponse },
+		previousSignerCert: { type: 'string', optional: true, nullable: false },
 		history: { type: 'array', items: historyResponse },
 		siteKeys: siteKeysResponse,
 	},

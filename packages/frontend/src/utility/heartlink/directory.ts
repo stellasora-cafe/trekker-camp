@@ -88,11 +88,12 @@ export class DirectoryClient {
 		return pair(key);
 	}
 
-	async get(userId: string, convId?: string, afterRevision?: number) {
+	async get(userId: string, convId?: string, afterRevision?: number, signerId?: string) {
 		const { origin } = this.account;
 		const headId = 'directory-head:' + userId;
 		const prior = await this.account.store.transaction('readonly', tx => tx.get<{ size: number; root: Uint8Array }>(headId));
-		const dir = await this.api<Directory>('heartlink/directory/get', { userId, ...(prior ? { oldTreeSize: prior.size } : {}), ...(convId ? { convId } : {}), ...(afterRevision === undefined ? {} : { afterRevision }) }, this.signal);
+		const dir = await this.api<Directory>('heartlink/directory/get', { userId, ...(prior ? { oldTreeSize: prior.size } : {}), ...(convId ? { convId } : {}),
+			...(afterRevision === undefined ? {} : { afterRevision }), ...(signerId ? { signerId } : {}) }, this.signal);
 		const { identity, kt } = dir;
 		const key = await this.pin('directory', dir.siteKeys.directory, this.pins.directoryKey);
 		const [head, signature] = unpack(kt.signedHead) as readonly [readonly [string, number, Uint8Array, Uint8Array, string], hl.HybridPair];

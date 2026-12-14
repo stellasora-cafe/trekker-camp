@@ -7,6 +7,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 <div class="_gaps">
 	<MkInfo>{{ i18n.ts._initialAccountSetting.theseSettingsCanEditLater }}</MkInfo>
 
+	<MkSelect v-if="$i && $i.policies.chatAvailability !== 'unavailable'" v-model="chatScope" :items="chatScopeDef" :disabled="savingChatScope" data-testid="setup-chat-scope" @update:modelValue="saveChatScope">
+		<template #label>{{ i18n.ts._chat.chatAllowedUsers }}</template>
+		<template #caption>{{ i18n.ts._chat.chatAllowedUsers_note }}</template>
+	</MkSelect>
+
 	<MkFolder>
 		<template #label>{{ i18n.ts.makeFollowManuallyApprove }}</template>
 		<template #icon><i class="ti ti-lock"></i></template>
@@ -49,12 +54,16 @@ import { i18n } from '@/i18n.js';
 import MkSwitch from '@/components/MkSwitch.vue';
 import MkInfo from '@/components/MkInfo.vue';
 import MkFolder from '@/components/MkFolder.vue';
+import MkSelect from '@/components/MkSelect.vue';
+import { useChatScope } from '@/composables/use-chat-scope.js';
+import { $i } from '@/i.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 
-const isLocked = ref(false);
-const hideOnlineStatus = ref(false);
-const noCrawle = ref(false);
-const preventAiLearning = ref(true);
+const { chatScope, chatScopeDef, savingChatScope, saveChatScope } = useChatScope();
+const isLocked = ref($i?.isLocked ?? false);
+const hideOnlineStatus = ref($i?.hideOnlineStatus ?? false);
+const noCrawle = ref($i?.noCrawle ?? false);
+const preventAiLearning = ref($i?.preventAiLearning ?? true);
 
 watch([isLocked, hideOnlineStatus, noCrawle, preventAiLearning], () => {
 	misskeyApi('i/update', {

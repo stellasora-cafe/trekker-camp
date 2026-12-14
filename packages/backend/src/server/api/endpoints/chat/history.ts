@@ -36,6 +36,8 @@ export const paramDef = {
 	properties: {
 		limit: { type: 'integer', minimum: 1, maximum: 100, default: 10 },
 		room: { type: 'boolean', default: false },
+		requests: { type: 'boolean' },
+		untilId: { type: 'string', format: 'misskey:id' },
 	},
 } as const;
 
@@ -48,7 +50,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		super(meta, paramDef, async (ps, me, token) => {
 			await this.chatService.checkChatAvailability(me.id, 'read');
 
-			const history = ps.room ? await this.chatService.roomHistory(me.id, ps.limit, Boolean(token)) : await this.chatService.userHistory(me.id, ps.limit, Boolean(token));
+			const history = ps.room ? await this.chatService.roomHistory(me.id, ps.limit, Boolean(token)) : await this.chatService.userHistory(me.id, ps.limit, Boolean(token), ps.requests, ps.untilId);
 
 			if (history.length === 0) return [];
 

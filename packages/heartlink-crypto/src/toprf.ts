@@ -72,7 +72,7 @@ type Sodium = typeof import('libsodium-wrappers-sumo').default;
 let workerSodium: Sodium | undefined;
 let workerSodiumLoading: Promise<void> | undefined;
 
-function warmPinWorker(): void {
+export function warmPinWorker(): void {
 	if (workerSodiumLoading || isHeartlinkWasmReady() || typeof DedicatedWorkerGlobalScope === 'undefined' || !(globalThis instanceof DedicatedWorkerGlobalScope) || canUseNativePin()) return;
 	workerSodiumLoading = import('libsodium-wrappers-sumo').then(async ({ default: api }) => {
 		await api.ready;

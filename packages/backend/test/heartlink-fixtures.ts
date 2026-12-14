@@ -8,7 +8,7 @@ import * as hl from '@trekker-camp/heartlink-crypto';
 import { pack, zeroHash } from '@/core/heartlink/protocol.js';
 import type { HeartlinkIdentityService } from '@/core/heartlink/HeartlinkIdentityService.js';
 
-export async function enrollHeartlink(directory: HeartlinkIdentityService, origin: string, userId: string) {
+export async function heartlinkRegistration(origin: string, userId: string) {
 	const ik = hl.generateHybridSignKeyPair();
 	const dk = hl.generateHybridSignKeyPair();
 	const inbox = hl.xwingKeyGen();
@@ -29,6 +29,18 @@ export async function enrollHeartlink(directory: HeartlinkIdentityService, origi
 		archiveSignature: pack(hl.hybridSign(origin, 'inbox-archive', [userId, 1, 1, hl.hashStructure(signedBundle), hl.hashStructure(archive)], ik.secretKey)), ik: pack(ik.publicKey),
 		inboxBundle: pack([...bundle, hl.hybridSign(origin, 'inbox', bundle, ik.secretKey)]), deviceCert: pack(cert),
 		proofOfPossession: pack(hl.hybridSign(origin, 'device-possession', [userId, 1, deviceId, opId, hl.hashStructure(cert)], dk.secretKey)) };
+	return { request, mutation, userId, ik, dk, inbox, deviceId, cert, opaque, signedBundle };
+}
+
+export async function enrollHeartlink(directory: HeartlinkIdentityService, origin: string, userId: string) {
+	const { request, mutation, ...account } = await heartlinkRegistration(origin, userId);
 	await directory.change(userId, request, mutation);
-	return { userId, ik, dk, inbox, deviceId, cert, opaque, signedBundle };
+	return account;
+}
+
+export function signedDmRequest(origin: string, sender: { userId: string; deviceId: string; dk: { secretKey: hl.HybridPair } }, toUserId: string,
+	text = 'Hello from Camp', fileId?: string, clientMsgId = hl.toBase64Url(hl.randomBytes(16))) {
+	const { userId, deviceId, dk } = sender;
+	const signature = pack(hl.hybridSign(origin, 'dm-request', [userId, toUserId, deviceId, clientMsgId, text.trim() ? text : null, fileId ?? null], dk.secretKey));
+	return { toUserId, deviceId, clientMsgId, signature, text, fileId };
 }

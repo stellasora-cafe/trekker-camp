@@ -9,24 +9,26 @@ import { Brackets, IsNull } from 'typeorm';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import { ApiError } from '@/server/api/error.js';
-import { check, errors } from '@/core/heartlink/protocol.js';
+import { check, errors, lockUsers } from '@/core/heartlink/protocol.js';
 import { QueueService } from '@/core/QueueService.js';
 import { IdService } from '@/core/IdService.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
-import { ChatEntityService } from '@/core/entities/ChatEntityService.js';
+import { ChatEntityService, isPendingRoomInvitation } from '@/core/entities/ChatEntityService.js';
 import { ApRendererService } from '@/core/activitypub/ApRendererService.js';
 import { PushNotificationService } from '@/core/PushNotificationService.js';
 import { bindThis } from '@/decorators.js';
-import type { ChatApprovalsRepository, ChatMessagesRepository, ChatRoomInvitationsRepository, ChatRoomMembershipsRepository, ChatRoomsRepository, MiChatMessage, MiDriveFile, MiUser, MutingsRepository, UsersRepository } from '@/models/_.js';
+import type { ChatApprovalsRepository, ChatMessagesRepository, ChatRoomInvitationsRepository, ChatRoomMembershipsRepository, ChatRoomsRepository, MiDriveFile, MiUser, MutingsRepository, UsersRepository } from '@/models/_.js';
 import { UserBlockingService } from '@/core/UserBlockingService.js';
 import { QueryService } from '@/core/QueryService.js';
 import { RoleService } from '@/core/RoleService.js';
 import { UserFollowingService } from '@/core/UserFollowingService.js';
+import { MiChatMessage } from '@/models/ChatMessage.js';
 import { MiChatRoom } from '@/models/ChatRoom.js';
 import { MiChatRoomMembership } from '@/models/ChatRoomMembership.js';
 import { MiChatRoomInvitation } from '@/models/ChatRoomInvitation.js';
-import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
+import { HeartlinkDeliveryOutbox } from '@/models/HeartlinkDeliveryOutbox.js';
+import { HeartlinkConversation } from '@/models/HeartlinkConversation.js';
 import { NotificationService } from '@/core/NotificationService.js';
 import { ModerationLogService } from '@/core/ModerationLogService.js';
 
@@ -110,33 +112,23 @@ export class ChatService {
 	public async checkChatAvailability(userId: MiUser['id'], permission: 'read' | 'write') {
 		const policy = await this.getChatAvailability(userId);
 		if (policy[permission] === false) {
-			throw new Error('ROLE_PERMISSION_DENIED');
+			throw new ApiError(errors.denied);
 		}
 	}
 
 	@bindThis
 	public async checkDmPermission(fromUser: { id: string }, toUser: MiUser) {
 		await this.checkChatAvailability(fromUser.id, 'write');
-		if (toUser.host !== null) throw new ApiError(errors.denied);
+		if (toUser.host !== null || toUser.isSuspended || toUser.isDeleted) throw new ApiError(errors.denied);
 		if (fromUser.id === toUser.id) {
 			throw new ApiError(errors.denied);
 		}
 
-		const approvals = await this.chatApprovalsRepository.createQueryBuilder('approval')
-			.where(new Brackets(qb => { // 自分が相手を許可しているか
-				qb.where('approval.userId = :fromUserId', { fromUserId: fromUser.id })
-					.andWhere('approval.otherId = :toUserId', { toUserId: toUser.id });
-			}))
-			.orWhere(new Brackets(qb => { // 相手が自分を許可しているか
-				qb.where('approval.userId = :toUserId', { toUserId: toUser.id })
-					.andWhere('approval.otherId = :fromUserId', { fromUserId: fromUser.id });
-			}))
-			.take(2)
-			.getMany();
-
-		const otherApprovedMe = approvals.some(approval => approval.userId === toUser.id);
-
-		if (!otherApprovedMe) {
+		// An unanswered request permits exactly the reverse direction. It grants no
+		// lasting permission until a reply has actually been committed.
+		if (toUser.chatScope !== 'everyone' &&
+			!await this.chatApprovalsRepository.existsBy({ userId: toUser.id, otherId: fromUser.id }) &&
+			!await this.chatMessagesRepository.existsBy({ fromUserId: toUser.id, toUserId: fromUser.id, encryptionVersion: 0, kind: 'request' })) {
 			if (toUser.chatScope === 'none') {
 				throw new ApiError(errors.denied);
 			} else if (toUser.chatScope === 'followers') {
@@ -161,8 +153,11 @@ export class ChatService {
 			throw new ApiError(errors.denied);
 		}
 
-		const blocked = await this.userBlockingService.checkBlocked(toUser.id, fromUser.id);
-		if (blocked) {
+		const blocked = await Promise.all([
+			this.userBlockingService.checkBlocked(toUser.id, fromUser.id),
+			this.userBlockingService.checkBlocked(fromUser.id, toUser.id),
+		]);
+		if (blocked.some(Boolean)) {
 			throw new ApiError(errors.denied);
 		}
 	}
@@ -289,20 +284,27 @@ export class ChatService {
 	}
 
 	@bindThis
-	public async publishEncryptedDm(inserted: MiChatMessage) {
+	public async publishDm(inserted: MiChatMessage) {
 		const fromUser = { id: inserted.fromUserId };
 		const toUser = { id: inserted.toUserId! };
 		const packedMessage = await this.chatEntityService.packMessageLiteFor1on1(inserted);
+		const visible = inserted.kind === 'message' || inserted.kind === 'request';
+		const notify = visible && !await this.mutingsRepository.existsBy({ muterId: toUser.id, muteeId: fromUser.id });
+		if (notify) {
+			const detailed = await this.chatEntityService.packMessageDetailed(inserted, toUser);
+			const unread = this.redisClient.multi()
+				.set(`newUserChatMessageExists:${toUser.id}:${fromUser.id}`, inserted.id)
+				.sadd(`newChatMessagesExists:${toUser.id}`, `user:${fromUser.id}`);
+			if (inserted.kind === 'request') unread.sadd(`unreadDmRequests:${toUser.id}:${fromUser.id}`, inserted.id);
+			await unread.exec();
+			// An open conversation can immediately acknowledge the channel message.
+			this.globalEventService.publishMainStream(toUser.id, 'newChatMessage', detailed);
+		}
 		this.globalEventService.publishChatUserStream(fromUser.id, toUser.id, 'message', packedMessage);
 		this.globalEventService.publishChatUserStream(toUser.id, fromUser.id, 'message', packedMessage);
-		if (inserted.kind !== 'message') return;
-		await this.redisClient.pipeline()
-			.set(`newUserChatMessageExists:${toUser.id}:${fromUser.id}`, inserted.id)
-			.sadd(`newChatMessagesExists:${toUser.id}`, `user:${fromUser.id}`)
-			.exec();
-		const detailed = await this.chatEntityService.packMessageDetailed(inserted, toUser);
-		this.globalEventService.publishMainStream(toUser.id, 'newChatMessage', detailed);
-		await this.pushNotificationService.pushNotification(toUser.id, 'heartlinkWake', undefined);
+		if (visible || inserted.kind === 'delete') this.globalEventService.publishMainStream(fromUser.id, 'chatHistoryChanged', { userId: toUser.id });
+		if (inserted.kind === 'delete') this.globalEventService.publishMainStream(toUser.id, 'chatHistoryChanged', { userId: fromUser.id });
+		if (notify) await this.pushNotificationService.pushNotification(toUser.id, 'heartlinkWake', undefined);
 	}
 
 	@bindThis
@@ -310,10 +312,14 @@ export class ChatService {
 		readerId: MiUser['id'],
 		senderId: MiUser['id'],
 	): Promise<void> {
-		const redisPipeline = this.redisClient.pipeline();
-		redisPipeline.del(`newUserChatMessageExists:${readerId}:${senderId}`);
+		const redisPipeline = this.redisClient.multi();
+		redisPipeline.del(`newUserChatMessageExists:${readerId}:${senderId}`, `unreadDmRequests:${readerId}:${senderId}`);
 		redisPipeline.srem(`newChatMessagesExists:${readerId}`, `user:${senderId}`);
-		await redisPipeline.exec();
+		redisPipeline.scard(`newChatMessagesExists:${readerId}`);
+		const cleared = await redisPipeline.exec();
+		if (Number(cleared?.[1]?.[1]) > 0) {
+			this.globalEventService.publishMainStream(readerId, 'chatHistoryChanged', { userId: senderId, hasUnread: Number(cleared?.[2]?.[1]) > 0 });
+		}
 	}
 
 	@bindThis
@@ -332,8 +338,13 @@ export class ChatService {
 		readerId: MiUser['id'],
 	): Promise<void> {
 		const redisPipeline = this.redisClient.pipeline();
-		// TODO: newUserChatMessageExists とか newRoomChatMessageExists も消したい(けどキーの列挙が必要になって面倒)
-		redisPipeline.del(`newChatMessagesExists:${readerId}`);
+		const key = `newChatMessagesExists:${readerId}`;
+		for (const entry of await this.redisClient.smembers(key)) {
+			const [type, id] = entry.split(':');
+			if (type === 'user') redisPipeline.del(`newUserChatMessageExists:${readerId}:${id}`, `unreadDmRequests:${readerId}:${id}`);
+			if (type === 'room') redisPipeline.del(`newRoomChatMessageExists:${readerId}:${id}`);
+			redisPipeline.srem(key, entry);
+		}
 		await redisPipeline.exec();
 	}
 
@@ -372,7 +383,32 @@ export class ChatService {
 	@bindThis
 	public async deleteMessage(message: MiChatMessage) {
 		if (message.encryptionVersion !== 0) throw new ApiError(errors.upgrade);
-		await this.chatMessagesRepository.delete(message.id);
+		const peer = message.toUserId;
+		if (peer && message.kind === 'request') {
+			await this.chatMessagesRepository.manager.transaction(async tx => {
+				await lockUsers(tx, [message.fromUserId, peer]);
+				await tx.delete(HeartlinkDeliveryOutbox, { messageId: message.id });
+				await tx.delete(MiChatMessage, message.id);
+			});
+			// A newer message may already have replaced the withdrawn unread marker.
+			const remaining = await this.redisClient.eval(`
+				redis.call('srem', KEYS[3], ARGV[1])
+				if redis.call('get', KEYS[1]) == ARGV[1] then
+					local other = redis.call('srandmember', KEYS[3])
+					if other then
+						redis.call('set', KEYS[1], other)
+					else
+						redis.call('del', KEYS[1])
+						redis.call('srem', KEYS[2], ARGV[2])
+					end
+				end
+				return redis.call('scard', KEYS[2])
+			`, 3, `newUserChatMessageExists:${peer}:${message.fromUserId}`, `newChatMessagesExists:${peer}`, `unreadDmRequests:${peer}:${message.fromUserId}`, message.id, `user:${message.fromUserId}`);
+			this.globalEventService.publishMainStream(message.fromUserId, 'chatHistoryChanged', { userId: peer });
+			this.globalEventService.publishMainStream(peer, 'chatHistoryChanged', { userId: message.fromUserId, hasUnread: Number(remaining) > 0 });
+		} else {
+			await this.chatMessagesRepository.delete(message.id);
+		}
 
 		if (message.toUserId) {
 			const [fromUser, toUser] = await Promise.all([
@@ -432,46 +468,30 @@ export class ChatService {
 	}
 
 	@bindThis
-	public async userHistory(meId: MiUser['id'], limit: number, legacyOnly = false): Promise<MiChatMessage[]> {
-		const history: MiChatMessage[] = [];
-
-		const mutingQuery = this.mutingsRepository.createQueryBuilder('muting')
-			.select('muting.muteeId')
-			.where('muting.muterId = :muterId', { muterId: meId });
-
-		for (let i = 0; i < limit; i++) {
-			const found = history.map(m => (m.fromUserId === meId) ? m.toUserId! : m.fromUserId!);
-
-			const query = this.chatMessagesRepository.createQueryBuilder('message')
-				.orderBy('message.id', 'DESC')
-				.where(new Brackets(qb => {
-					qb
-						.where('message.fromUserId = :meId', { meId: meId })
-						.orWhere('message.toUserId = :meId', { meId: meId });
-				}))
-				.andWhere('message.toRoomId IS NULL')
-				.andWhere("(message.encryptionVersion = 0 OR (message.kind = 'message' AND message.wire IS NOT NULL))")
-				.andWhere(`message.fromUserId NOT IN (${ mutingQuery.getQuery() })`)
-				.andWhere(`message.toUserId NOT IN (${ mutingQuery.getQuery() })`);
-
-			if (legacyOnly) query.andWhere('message.encryptionVersion = 0');
-			if (found.length > 0) {
-				query.andWhere('message.fromUserId NOT IN (:...found)', { found: found });
-				query.andWhere('message.toUserId NOT IN (:...found)', { found: found });
-			}
-
-			query.setParameters(mutingQuery.getParameters());
-
-			const message = await query.limit(1).getOne();
-
-			if (message) {
-				history.push(message);
-			} else {
-				break;
-			}
+	public async userHistory(meId: MiUser['id'], limit: number, legacyOnly = false, requests?: boolean, untilId?: string): Promise<MiChatMessage[]> {
+		const query = this.chatMessagesRepository.createQueryBuilder('message');
+		const muted = this.mutingsRepository.createQueryBuilder('muting').select('muting.muteeId')
+			.where('muting.muterId = :meId').getQuery();
+		// Classify the latest visible message per peer, so a request cannot also appear
+		// in regular history because of an older message, or vice versa.
+		const latest = query.subQuery().select('MAX(dm.id)').from(MiChatMessage, 'dm')
+			.where('(dm.fromUserId = :meId OR dm.toUserId = :meId)')
+			.andWhere('dm.toUserId IS NOT NULL AND dm.toRoomId IS NULL')
+			.andWhere("(dm.encryptionVersion = 0 OR (dm.kind = 'message' AND dm.wire IS NOT NULL))")
+			.groupBy('CASE WHEN dm.fromUserId = :meId THEN dm.toUserId ELSE dm.fromUserId END');
+		if (legacyOnly) latest.andWhere('dm.encryptionVersion = 0');
+		query.where('message.id IN ' + latest.getQuery(), { meId })
+			.andWhere('message.fromUserId NOT IN (' + muted + ')')
+			.andWhere('message.toUserId NOT IN (' + muted + ')');
+		if (requests != null) {
+			const accepted = query.subQuery().select('1').from(HeartlinkConversation, 'conv')
+				.where('((conv.userA = :meId AND conv.userB = message.fromUserId) OR (conv.userB = :meId AND conv.userA = message.fromUserId))')
+				.andWhere('conv.nextConvSeq > conv.currentEpoch + 1').getQuery();
+			const pending = "(message.toUserId = :meId AND message.encryptionVersion = 0 AND COALESCE(message.kind, '') = 'request' AND NOT EXISTS " + accepted + ')';
+			query.andWhere(requests ? pending : 'NOT ' + pending);
 		}
-
-		return history;
+		if (untilId) query.andWhere('message.id < :untilId', { untilId });
+		return query.orderBy('message.id', 'DESC').limit(limit).getMany();
 	}
 
 	@bindThis
@@ -592,15 +612,15 @@ export class ChatService {
 		}
 
 		if (room.terminatedAt) return false;
-		if (room.protocolVersion === 1) return this.isRoomMember(room, meId);
 		if (await this.isRoomMember(room, meId)) {
 			return true;
 		}
 
-		if (await this.chatRoomInvitationsRepository.findOneBy({ roomId: room.id, userId: meId })) {
+		if (isPendingRoomInvitation(await this.chatRoomInvitationsRepository.findOneBy({ roomId: room.id, userId: meId }))) {
 			return true;
 		}
 
+		if (room.protocolVersion === 1) return false;
 		if (await this.roleService.isModerator({ id: meId })) {
 			return true;
 		}
@@ -721,7 +741,8 @@ export class ChatService {
 	@bindThis
 	public async getSentRoomInvitationsWithPagination(roomId: MiChatRoom['id'], limit: number, sinceId?: MiChatRoomInvitation['id'] | null, untilId?: MiChatRoomInvitation['id'] | null) {
 		const query = this.queryService.makePaginationQuery(this.chatRoomInvitationsRepository.createQueryBuilder('invitation'), sinceId, untilId)
-			.andWhere('invitation.roomId = :roomId', { roomId });
+			.andWhere('invitation.roomId = :roomId', { roomId })
+			.andWhere('invitation.ignored = FALSE AND invitation.consumedAt IS NULL AND (invitation.expiresAt IS NULL OR invitation.expiresAt > CURRENT_TIMESTAMP)');
 
 		const invitations = await query.take(limit).getMany();
 
@@ -871,29 +892,25 @@ export class ChatService {
 		q.andWhere('message.encryptionVersion = 0').andWhere('(message.toRoomId IS NULL OR ' + visibleRoomMessage + ')', { viewer: meId });
 
 		const needle = query.toLowerCase();
-		if (params.userId) {
-			q.andWhere('LOWER(message.text) LIKE :q', { q: `%${sqlLikeEscape(needle)}%` });
-		} else {
-			// Search visible v0 text in bounded batches, including older rows and searches across rooms.
-			// Hydrate only the matches, rechecking membership and history floors in the final query.
-			const origin = new URL(this.config.url).origin;
-			const matches: string[] = [];
-			const batchSize = 500;
-			const scan = q.clone().select(['message.id', 'message.toRoomId', 'message.text'])
-				.andWhere('message.text IS NOT NULL')
-				.orderBy('message.id', 'DESC').take(batchSize);
-			let before: string | undefined;
-			while (matches.length < limit) {
-				const batch = scan.clone();
-				if (before != null) batch.andWhere('message.id < :before', { before });
-				const rows = await batch.getMany();
-				matches.push(...findRoomTextMatches(origin, rows, needle, limit - matches.length));
-				if (rows.length < batchSize) break;
-				before = rows[rows.length - 1].id;
-			}
-			if (matches.length === 0) return [];
-			q.andWhere('message.id IN (:...matches)', { matches });
+		// Search visible v0 text in bounded batches, including older rows and searches across rooms.
+		// Hydrate only the matches, rechecking membership and history floors in the final query.
+		const origin = new URL(this.config.url).origin;
+		const matches: string[] = [];
+		const batchSize = 500;
+		const scan = q.clone().select(['message.id', 'message.toRoomId', 'message.kind', 'message.text'])
+			.andWhere('message.text IS NOT NULL')
+			.orderBy('message.id', 'DESC').take(batchSize);
+		let before: string | undefined;
+		while (matches.length < limit) {
+			const batch = scan.clone();
+			if (before != null) batch.andWhere('message.id < :before', { before });
+			const rows = await batch.getMany();
+			matches.push(...findRoomTextMatches(origin, rows, needle, limit - matches.length));
+			if (rows.length < batchSize) break;
+			before = rows[rows.length - 1].id;
 		}
+		if (matches.length === 0) return [];
+		q.andWhere('message.id IN (:...matches)', { matches });
 
 		return q.leftJoinAndSelect('message.file', 'file')
 			.leftJoinAndSelect('message.fromUser', 'fromUser')

@@ -25,13 +25,16 @@ export class HeartlinkRetentionService {
 	// A worker retries this same queue after a crash. Consumers deduplicate by messageId.
 	public async deliver(convId: string) {
 		await this.db.transaction(async tx => {
-			await tx.findOneOrFail(HeartlinkConversation, { where: { convId }, lock: { mode: 'pessimistic_write' } });
-			const pending = await tx.find(HeartlinkDeliveryOutbox, { where: { convId }, order: { convSeq: 'ASC' }, take: 100 });
+			// Requests can be queued before a conversation has its first epoch.
+			const pending = await tx.createQueryBuilder(HeartlinkDeliveryOutbox, 'item')
+				.where('item.convId = :convId', { convId })
+				.orderBy('item.convSeq', 'ASC').addOrderBy('item.messageId', 'ASC')
+				.setLock('pessimistic_write').limit(100).getMany();
 			for (const item of pending) {
 				const message = await tx.findOneBy(MiChatMessage, { id: item.messageId });
-				if (message?.wire) {
+				if (message?.wire || message?.kind === 'request') {
 					if (message.toRoomId) await this.chat.publishEncryptedRoom(message);
-					else await this.chat.publishEncryptedDm(message);
+					else await this.chat.publishDm(message);
 				}
 				await tx.delete(HeartlinkDeliveryOutbox, { messageId: item.messageId });
 			}

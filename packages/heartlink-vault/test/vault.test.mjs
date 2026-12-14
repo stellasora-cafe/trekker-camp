@@ -81,7 +81,7 @@ test('client discards a node with authenticated transport and an invalid DLEQ an
 		session.close();
 		return reply(result);
 	};
-	assert.deepEqual(await f.client.recoverWithPin(f.opts.pin, meta), f.opts.bk);
+	assert.deepEqual(await f.client.recoverWithPin(f.opts.pin, meta, ['vps', 'cf']), f.opts.bk);
 	assert.deepEqual(queried.sort(), [...nodes].sort());
 });
 

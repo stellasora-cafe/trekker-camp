@@ -3,16 +3,16 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { enrollHeartlink } from '../heartlink-fixtures.js';
+import { enrollHeartlink, heartlinkRegistration, signedDmRequest } from '../heartlink-fixtures.js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
-import { verifySth, authenticateTicket } from '@trekker-camp/heartlink-vault';
+import { verifySth, authenticateTicket, ThresholdVaultClient } from '@trekker-camp/heartlink-vault';
 import { DataSource } from 'typeorm';
 import * as hl from '@trekker-camp/heartlink-crypto';
 import { loadConfig } from '@/config.js';
 import { entities } from '@/postgres.js';
-import { MiUser, MiChatMessage, HeartlinkMessageTombstone, HeartlinkConversation, HeartlinkCaseHold, HeartlinkAbuseCase } from '@/models/_.js';
+import { MiUser, MiChatMessage, HeartlinkIdentity, HeartlinkDevice, HeartlinkVaultBlob, HeartlinkKtLog, HeartlinkDeliveryOutbox, HeartlinkMessageTombstone, HeartlinkConversation, HeartlinkCaseHold, HeartlinkAbuseCase } from '@/models/_.js';
 import { HeartlinkVaultService } from '@/core/heartlink/HeartlinkVaultService.js';
 import { registerHeartlinkVaultProxy } from '@/server/heartlink-vault-proxy.js';
 import { HeartlinkKeyService } from '@/core/heartlink/HeartlinkKeyService.js';
@@ -45,7 +45,7 @@ const native = { id: 'alice' } as MiLocalUser;
 const origin = 'https://heartlink.example';
 const keys = new HeartlinkKeyService({ ...config, url: origin });
 const events = { publishMainStream: vi.fn() } as unknown as GlobalEventService;
-const chat = { checkDmPermission: vi.fn(), checkChatAvailability: vi.fn(), publishEncryptedDm: vi.fn() } as unknown as ChatService;
+const chat = { checkDmPermission: vi.fn(), checkChatAvailability: vi.fn(), publishDm: vi.fn() } as unknown as ChatService;
 const ids = { gen: () => randomUUID().replaceAll('-', '') } as IdService;
 const dm = new HeartlinkDmService(db, keys, ids, chat, events, new HeartlinkRetentionService(db, chat));
 const directory = new HeartlinkIdentityService(db, keys, events, {} as UserAuthService);
@@ -71,7 +71,85 @@ describe('Heartlink Stage 1', () => {
 		}
 	});
 
-	it('rejects plaintext DM and v1 room writes while allowing server-managed v0 rooms and owner deletes', async () => {
+	it('commits the directory and both initial backups atomically and replays the same signed writes', async () => {
+		const userId = 'newvault';
+		await db.manager.insert(MiUser, { id: userId, username: userId, usernameLower: userId });
+		const { request, mutation, deviceId, dk } = await heartlinkRegistration(origin, userId);
+		const providerId = 'fixture';
+		const profileId = 'v1';
+		const commitments = hl.splitOprfSecret().shares.map(share => share.commitment);
+		const root = pack(await hl.seal(hl.randomBytes(32), origin, ['root', userId, 1], hl.randomBytes(64)));
+		const wrapped = await hl.seal(hl.randomBytes(32), origin, ['pin-slot', userId, 'slot', 1, providerId], hl.randomBytes(32));
+		const slotBody = [userId, 'slot', 1, providerId, profileId, commitments, wrapped];
+		const binding = [userId, randomUUID(), 0, 1, hl.hashStructure(slotBody), hl.hashStructure(unpack(root)), hl.hashStructure(commitments)];
+		const slot = pack([binding, 'slot', commitments, wrapped]);
+		const sign = (kind: string, blob: string) => pack(hl.hybridSign(origin, 'vault-blob', [userId, kind, '1', hl.toBase64Url(zeroHash),
+			providerId, 1, deviceId, blob, (kind === 'root' ? 'root-' : 'slot-') + request.opId], dk.secretKey));
+		const nodeKeys = Array.from({ length: 3 }, () => hl.generateHybridSignKeyPair().publicKey);
+		const envelopes = nodeKeys.map(() => [hl.randomBytes(16), hl.randomBytes(32), [0, wrapped]]);
+		const vault = new HeartlinkVaultService(db, keys, events);
+		for (const node of ['VPS', 'CF', 'VERCEL']) vi.stubEnv('HEARTLINK_VAULT_' + node + '_URL', 'https://vault.example');
+		try {
+			const register = (slotSig: string) => vault.initialRegistration(userId, request.opId, mutation.deviceCert, pack([
+				providerId, profileId, deviceId, root, sign('root', root), slot, slotSig, nodeKeys, envelopes,
+			]));
+			const invalid = register(sign('pin-slot', root));
+			await expect(directory.change(userId, request, mutation, invalid.save)).rejects.toMatchObject({ code: 'INVALID_HEARTLINK_REQUEST' });
+			for (const entity of [HeartlinkIdentity, HeartlinkDevice, HeartlinkVaultBlob, HeartlinkKtLog]) {
+				expect(await db.manager.countBy(entity, { userId })).toBe(0);
+			}
+			const valid = register(sign('pin-slot', slot));
+			const first = await directory.change(userId, request, mutation, valid.save);
+			expect(await directory.change(userId, request, mutation, valid.save)).toEqual(first);
+			expect(await db.manager.countBy(HeartlinkVaultBlob, { userId })).toBe(3);
+			expect(await db.manager.countBy(HeartlinkKtLog, { userId })).toBe(1);
+			let head = (await vault.get(userId, 'pin-slot', '1', 1)).headHash;
+			const replacement = (rootHash: hl.Cbor, generation = 2) => {
+				const hash = hl.hashStructure([userId, 'next', generation, providerId, profileId, commitments, wrapped]);
+				const next = [userId, randomUUID(), generation - 1, generation, hash, rootHash, hl.hashStructure(commitments)];
+				const blob = pack([next, 'next', commitments, wrapped]);
+				const opId = randomUUID();
+				const signature = pack(hl.hybridSign(origin, 'vault-blob', [userId, 'pin-slot', '1', head, providerId, 2, deviceId, blob, opId], dk.secretKey));
+				return { kind: 'pin-slot', objectId: '1', expectedHead: head, deviceId, providerId, keyGen: 2, blob, signature, opId,
+					pinRelay: pack([profileId, nodeKeys, envelopes]) };
+			};
+			const relay = vi.spyOn(ThresholdVaultClient.prototype, 'relayRegistration');
+			try {
+				const update = replacement(binding[5]);
+				await expect(vault.put(userId, { ...update, pinRelay: pack([profileId, nodeKeys, []]) })).rejects.toMatchObject({ code: 'INVALID_HEARTLINK_REQUEST' });
+				await expect(vault.put(userId, replacement(hl.randomBytes(48)))).rejects.toMatchObject({ code: 'HEARTLINK_CONFLICT' });
+				await expect(vault.put(userId, replacement(binding[5], 3))).rejects.toMatchObject({ code: 'HEARTLINK_CONFLICT' });
+				expect(relay).not.toHaveBeenCalled();
+				expect(await db.manager.countBy(HeartlinkVaultBlob, { userId, kind: 'pin-slot' })).toBe(1);
+				relay.mockRejectedValueOnce(new Error('Node unavailable')).mockResolvedValueOnce([[], [], []]);
+				await expect(vault.put(userId, update)).rejects.toMatchObject({ code: 'PIN_UNAVAILABLE' });
+				const stored = await vault.get(userId, 'pin-slot', '1', 2);
+				expect(stored).not.toHaveProperty('pinRelay');
+				expect(stored).not.toHaveProperty('pinReceipts');
+				expect(await vault.put(userId, update)).toMatchObject({ headHash: stored.headHash, pinReceipts: pack([[], [], []]) });
+				head = stored.headHash;
+			} finally {
+				relay.mockRestore();
+			}
+			for (let i = 3; i <= 10; i++) {
+				const opId = randomUUID();
+				const signature = pack(hl.hybridSign(origin, 'vault-blob',
+					[userId, 'pin-slot', '1', head, providerId, i, deviceId, slot, opId], dk.secretKey));
+				const row = await vault.put(userId, { kind: 'pin-slot', objectId: '1', expectedHead: head, deviceId, providerId, keyGen: i, blob: slot, signature, opId });
+				head = row.headHash;
+			}
+			expect(await vault.get(userId, 'pin-slot', '1', 1, true)).toMatchObject({
+				revision: 1, more: true, updates: Array.from({ length: 7 }, (_, index) => ({ revision: index + 2 })),
+			});
+			expect(await vault.get(userId, 'pin-slot', '1', 9, true)).toMatchObject({ revision: 9, more: false, updates: [{ revision: 10, headHash: head }] });
+			expect(await vault.get(userId, 'pin-slot', '1', 1)).not.toHaveProperty('updates');
+			await expect(vault.get(userId, 'pin-slot', '1', 11, true)).rejects.toMatchObject({ code: 'HEARTLINK_ACCESS_DENIED' });
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
+	it('rejects unsigned plaintext DM and v1 room writes while allowing server-managed v0 rooms and owner deletes', async () => {
 		const message = { id: 'v0', fromUserId: native.id, encryptionVersion: 0, text: 'legacy', toRoomId: null };
 		const roomMessage = { id: 'room-v0', fromUserId: native.id, encryptionVersion: 0, text: 'hello', toRoomId: 'plainroom', reactions: [] };
 		const legacyChat = {
@@ -104,8 +182,35 @@ describe('Heartlink Stage 1', () => {
 	});
 
 	it('atomically accepts offline genesis, detects stale heads and replaces the original slot on deletion', async () => {
-		const users = await Promise.all(['bob', 'alice'].map(enroll));
-		const [bob, alice] = users;
+		const bob = await enroll('bob');
+		const request = signedDmRequest(origin, bob, 'alice', 'First contact 📨');
+		await expect(dm.sendRequest('alice', { ...request, toUserId: 'bob' })).rejects.toMatchObject({ code: 'UPGRADE_REQUIRED' });
+		await expect(dm.sendRequest('bob', { ...request, text: 'changed' })).rejects.toMatchObject({ code: 'HEARTLINK_ACCESS_DENIED' });
+		await expect(dm.sendRequest('bob', signedDmRequest(origin, bob, 'alice', ' ', 'unknown'))).rejects.toMatchObject({ code: 'HEARTLINK_ACCESS_DENIED' });
+		await expect(dm.sendRequest('bob', signedDmRequest(origin, bob, 'alice', ' '))).rejects.toMatchObject({ code: 'INVALID_HEARTLINK_REQUEST' });
+		vi.mocked(chat.publishDm).mockRejectedValueOnce(new Error('temporary notification outage'));
+		const initial = await dm.sendRequest('bob', request);
+		expect(await db.manager.existsBy(HeartlinkDeliveryOutbox, { messageId: initial.id })).toBe(true);
+		const [duplicate] = await Promise.all([dm.sendRequest('bob', request), dm.sendRequest('bob', request)]);
+		expect(await db.manager.existsBy(HeartlinkDeliveryOutbox, { messageId: initial.id })).toBe(false);
+		expect(chat.publishDm).toHaveBeenCalledTimes(2);
+		const lookup = new Show({ ...chat, findMessageById: async () => initial } as unknown as ChatService, { isModerator: async () => true } as unknown as RoleService, {} as ChatEntityService);
+		await expect(lookup.exec({ messageId: initial.id }, { id: 'vaultuser' } as MiLocalUser, null)).rejects.toMatchObject({ code: 'NO_SUCH_MESSAGE' });
+		expect(initial.id).toBe(duplicate.id);
+		expect(initial).toMatchObject({ encryptionVersion: 0, kind: 'request', fromUserId: 'bob', toUserId: 'alice' });
+		expect(initial.text).toMatch(/^hl-srv-v1:/);
+		expect(initial.text).not.toContain(request.text);
+		expect(await dm.plainHistory('alice', 'bob', undefined, 100)).toEqual([{ id: initial.id, text: request.text }]);
+		expect(await dm.plainHistory('vaultuser', undefined, undefined, 100)).toEqual([]);
+		expect(await dm.status('bob', 'alice')).toEqual({ mode: 'request' });
+		expect(await dm.status('alice', 'bob')).toEqual({ mode: 'reply' });
+		await expect(dm.sendRequest('bob', signedDmRequest(origin, bob, 'alice', 'changed', undefined, request.clientMsgId))).rejects.toMatchObject({ code: 'HEARTLINK_CONFLICT' });
+		const alice = await enroll('alice');
+		const users = [bob, alice];
+		expect(await dm.status('bob', 'alice')).toEqual({ mode: 'request' });
+		await expect(dm.sendRequest('alice', signedDmRequest(origin, alice, 'bob'))).rejects.toMatchObject({ code: 'UPGRADE_REQUIRED' });
+		await dm.sendRequest('bob', signedDmRequest(origin, bob, 'alice', 'Still waiting'));
+		expect(await db.manager.existsBy(HeartlinkConversation, { convId })).toBe(false);
 		const dir = users.map(u => [u.userId, 1] as const);
 		const roster = hl.computeRosterHash(origin, users.map(u => [u.userId, 1, 'dm', 1]));
 		const accounts = users.map(u => [u.userId, 1, 1, hl.sha384(u.inbox.publicKey), 1, hl.T(origin, 'device', [[u.deviceId, hl.hashStructure(u.cert), 'active']])]);
@@ -118,6 +223,7 @@ describe('Heartlink Stage 1', () => {
 		const expectedEpochHash = hl.toBase64Url(head);
 		const initialCommit = { expectedParent: hl.toBase64Url(zeroHash), expectedAccessRev: 0, opId: randomUUID(), commit: pack(commit),
 			envelopes: users.map((u, index) => ({ recipientId: u.userId, envelope: pack(envelopes[index]) })) };
+		await expect(dm.commit('bob', 'alice', initialCommit)).rejects.toMatchObject({ code: 'HEARTLINK_ACCESS_DENIED' });
 		const wire = await hl.encryptMessageWire(origin, ek, [1, 1, id, 1, head, 'message', null, 'alice', alice.deviceId, null, hl.randomBytes(16), 0, null, null],
 			[['offline message', null], [], null], [], alice.dk.secretKey);
 		const input = { wire: pack(wire), expectedEpochHash, initialCommit };
@@ -125,6 +231,11 @@ describe('Heartlink Stage 1', () => {
 		expect(await db.manager.existsBy(HeartlinkConversation, { convId })).toBe(false);
 		const [first, retry] = await Promise.all([dm.send('alice', 'bob', input, 'message', null), dm.send('alice', 'bob', input, 'message', null)]);
 		expect(first.id).toBe(retry.id);
+		expect(await dm.status('alice', 'bob')).toEqual({ mode: 'encrypted' });
+		expect(await dm.status('bob', 'alice')).toEqual({ mode: 'encrypted' });
+		expect((await dm.sendRequest('bob', request)).id).toBe(initial.id);
+		await expect(dm.sendRequest('bob', signedDmRequest(origin, bob, 'alice'))).rejects.toMatchObject({ code: 'UPGRADE_REQUIRED' });
+		await expect(dm.sendRequest('alice', signedDmRequest(origin, alice, 'bob'))).rejects.toMatchObject({ code: 'UPGRADE_REQUIRED' });
 		expect(first.convSeq).toBe('2');
 		const page = await dm.sync('bob', convId, undefined, 1);
 		expect(page.hasMore).toBe(true);
@@ -220,6 +331,39 @@ describe('Heartlink Stage 1', () => {
 			signedRevocation: pack(hl.hybridSign(origin, 'device-revoke', [userId, 1, otherId, 1, revokeId], ik.secretKey)) });
 		expect((await db.manager.findOneByOrFail(HeartlinkConversation, { convId: conv.convId })).pendingRekey).toBe(true);
 		await expect(vault.put(userId, blob)).rejects.toMatchObject({ code: 'HEARTLINK_ACCESS_DENIED' });
+	});
+
+	it('binds a relayed public handshake to the account and selected node and keeps legacy tickets usable', async () => {
+		const vault = new HeartlinkVaultService(db, keys, events);
+		const client = hl.createVaultClientHello('alice', 'cf', 'test', 'v1');
+		const node = hl.generateHybridSignKeyPair();
+		for (const name of ['VPS', 'CF', 'VERCEL']) vi.stubEnv('HEARTLINK_VAULT_' + name + '_URL', 'https://vault.example');
+		const fetcher = vi.fn(async (request: Request) => {
+			expect(request.headers.get('x-heartlink-user')).toBe('alice');
+			expect(request.url).toBe('https://vault.example/heartlink-vault/v1/nodes/cf/hello');
+			const [op, proof, hello] = hl.decodeCbor(new Uint8Array(await request.arrayBuffer())) as hl.Cbor[];
+			expect(op).toBe('eval');
+			expect(hello).toEqual(client);
+			const claims = authenticateTicket(proof, { origin, userId: 'alice', op: 'eval', nodeId: 'cf' },
+				unpack(keys.publicKeys().vault) as hl.HybridPair, Date.now());
+			expect(claims.jti).toBeTruthy();
+			const response = hl.respondVaultServerHello(origin, client, 'cf', node.secretKey, Date.now() + 60000);
+			return new Response(hl.encodeCbor(response.hello));
+		});
+		vi.stubGlobal('fetch', fetcher);
+		try {
+			expect((await vault.ticket('alice', 'eval', 'cf')).ticket).toBeTruthy();
+			await expect(vault.ticket('bob', 'eval', 'cf', pack(client))).rejects.toMatchObject({ code: 'INVALID_HEARTLINK_REQUEST' });
+			await expect(vault.ticket('alice', 'eval', 'vps', pack(client))).rejects.toMatchObject({ code: 'INVALID_HEARTLINK_REQUEST' });
+			expect(fetcher).not.toHaveBeenCalled();
+			const result = await vault.ticket('alice', 'eval', 'cf', pack(client));
+			if (!('hello' in result) || !result.hello) throw new Error('Missing signed hello');
+			hl.establishVaultClientSession(origin, client, unpack(result.hello) as hl.ServerHello, node.publicKey).session.close();
+			expect(fetcher).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.unstubAllGlobals();
+			vi.unstubAllEnvs();
+		}
 	});
 
 	it('forwards only the selected vault node and caps request and response bodies', async () => {

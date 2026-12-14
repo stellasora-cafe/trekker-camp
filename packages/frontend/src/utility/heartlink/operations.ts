@@ -9,7 +9,7 @@ import { AccountKeys, pack, unpack } from './account-keys.js';
 import { coversDm, day, renewAgents } from './agent-renewer.js';
 import { downloadAttachment, copyDriveAttachment, uploadAttachment } from './attachments-client.js';
 import { caseOperations } from './cases.js';
-import { ChatClient } from './chat.js';
+import { ChatClient, VerifiedHistory } from './chat.js';
 import { Conversations } from './conversations.js';
 import { DirectoryClient, eventOf, grantRoots, nextDirectorySignature } from './directory.js';
 import { disclosureOperations } from './disclosure.js';
@@ -59,7 +59,7 @@ export async function openSession(origin: string, userId: string, pins: RuntimeP
 	const merged: RuntimePins = { ...parseEnvPins(), ...pins };
 	const store = await AccountStore.open(origin, userId);
 	try {
-		return { store, account: new AccountKeys(origin, userId, store, merged.vault), search: await LocalSearchIndex.open(store), pins: merged };
+		return { store, account: new AccountKeys(origin, userId, store, merged.vault), search: await LocalSearchIndex.open(store), pins: merged, history: new VerifiedHistory() };
 	} catch (error) {
 		store.close();
 		throw error;
@@ -67,11 +67,11 @@ export async function openSession(origin: string, userId: string, pins: RuntimeP
 }
 export type WorkerSession = Awaited<ReturnType<typeof openSession>>;
 
-export function operations({ account, store, search, pins }: WorkerSession, api: ApiTransport, signal: AbortSignal) {
+export function operations({ account, store, search, pins, history }: WorkerSession, api: ApiTransport, signal: AbortSignal) {
 	const { origin, userId } = account;
-	const conversations = new Conversations(account);
 	const directory = new DirectoryClient(account, api, signal, pins);
-	const chat = new ChatClient(directory, conversations, search);
+	const conversations = new Conversations(account, directory);
+	const chat = new ChatClient(directory, conversations, search, history);
 
 	async function retrySend(requestId: string, suppliedKey?: hl.HybridPair) {
 		const key = await directory.siteKey('delivery');
@@ -176,7 +176,14 @@ export function operations({ account, store, search, pins }: WorkerSession, api:
 	}
 
 	return {
+		localState: () => account.localState(),
+		checkDevice: () => account.checkDevice(directory),
+		inboxNeedsRenewal: () => account.renewInbox(directory),
+		renewInbox: (auth: { password: string; token?: string }) => account.renewInbox(directory, auth),
 		generateIdentity: (opId: string) => account.generate(opId),
+		preparePin: account.preparePin.bind(account, directory),
+		prepareRegistration: account.prepareRegistration.bind(account),
+		clearPinPreparation: () => account.clearPreparation(),
 		completeOnboardingWithPin: account.onboard.bind(account, directory),
 		recoverDeviceWithPin: account.recoverDevice.bind(account, directory),
 		rotatePinWithCurrentDevice: account.rotate.bind(account, directory),
@@ -203,6 +210,7 @@ export function operations({ account, store, search, pins }: WorkerSession, api:
 		acceptRoomHistory: conversations.acceptHistory.bind(conversations),
 		...roomOperations(account, conversations), ...disclosureOperations(account, conversations, pins.moderation),
 		...caseOperations(chat),
+		sendDmRequest: chat.sendDmRequest.bind(chat),
 		sendEncryptedMessage: chat.sendEncryptedMessage.bind(chat),
 		sendEncryptedReaction: chat.sendEncryptedReaction.bind(chat),
 		sendEncryptedDelete: chat.sendEncryptedDelete.bind(chat),
@@ -213,6 +221,8 @@ export function operations({ account, store, search, pins }: WorkerSession, api:
 		inviteToEncryptedRoom: chat.inviteToRoom.bind(chat),
 		joinEncryptedRoom: chat.joinRoom.bind(chat),
 		leaveEncryptedRoom: chat.leaveRoom.bind(chat),
+		shareRoomHistory: chat.shareRoomHistory.bind(chat),
+		terminateEncryptedRoom: chat.terminateRoom.bind(chat),
 		prepareOAuthDelegationPayload,
 		signDelegation: (grant: AgentGrant) => delegation(grant, 1, Date.now()),
 		async prepareDelegation(grant: AgentGrant, missing: AgentEpoch[]) {
@@ -235,7 +245,8 @@ export function operations({ account, store, search, pins }: WorkerSession, api:
 		copyDriveAttachment: (convId: string, id: string) => copyDriveAttachment(origin, api, convId, id, signal),
 		downloadAttachment: (convId: string, stream: Parameters<typeof downloadAttachment>[3]) => downloadAttachment(origin, api, convId, stream, signal),
 		indexMessage: (conv: string, msg: SearchMessage) => search.add(conv, msg, signal),
-		search: (conv: string, query: string) => search.search(conv, query, signal), tombstone: search.tombstone.bind(search),
+		syncSearchPage: chat.syncSearchPage.bind(chat),
+		search: (conv: string | null, query: string) => search.search(conv, query, signal), tombstone: search.tombstone.bind(search),
 		pruneThrough: search.pruneThrough.bind(search), setIndexProgress: search.setProgress.bind(search), indexProgress: search.progress.bind(search),
 		saveDraft: store.saveDraft.bind(store), loadDraft: store.loadDraft.bind(store), clearDraft: store.clearDraft.bind(store),
 		evidenceCacheEnabled: store.evidenceCacheEnabled.bind(store), setEvidenceCacheEnabled: store.setEvidenceCacheEnabled.bind(store),

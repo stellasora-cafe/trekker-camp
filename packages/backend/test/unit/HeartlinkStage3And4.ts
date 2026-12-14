@@ -25,7 +25,7 @@ import { DataSource } from 'typeorm';
 import * as hl from '@trekker-camp/heartlink-crypto';
 import { KtWitnessEngine, StagedTransaction } from '@trekker-camp/heartlink-vault';
 import type { Transaction, VaultNodeStore } from '@trekker-camp/heartlink-vault';
-import { enrollHeartlink } from '../heartlink-fixtures.js';
+import { enrollHeartlink, signedDmRequest } from '../heartlink-fixtures.js';
 import { loadConfig } from '@/config.js';
 import { entities } from '@/postgres.js';
 import { HeartlinkAbuseAppeal, HeartlinkAbuseCase, HeartlinkAbuseEvidence, HeartlinkAbuseSubmission, HeartlinkAgentDelegation, HeartlinkBlob, HeartlinkCaseHold, HeartlinkConversation, HeartlinkConversationEpoch,
@@ -61,7 +61,7 @@ const keys = new HeartlinkKeyService({ ...config, url: origin });
 const ids = { gen: () => randomUUID().replaceAll('-', '') } as IdService;
 const sent = vi.fn();
 const events = { publishMainStream: sent, publishAdminStream: sent } as unknown as GlobalEventService;
-const chat = { checkChatAvailability: vi.fn(), checkDmPermission: vi.fn(), publishEncryptedDm: vi.fn() } as unknown as ChatService;
+const chat = { checkChatAvailability: vi.fn(), checkDmPermission: vi.fn(), publishDm: vi.fn() } as unknown as ChatService;
 const kt = new HeartlinkKtService(db, keys);
 const directory = new HeartlinkIdentityService(db, keys, events, {} as UserAuthService, kt);
 const dm = new HeartlinkDmService(db, keys, ids, chat, events, new HeartlinkRetentionService(db, chat));
@@ -160,6 +160,7 @@ describe('Heartlink Stage 3 and 4 on PostgreSQL', () => {
 		const envelopes = await Promise.all(users.map(u => hl.wrapKey(origin, u.inbox.publicKey, ek, ['epoch-key', hl.hashStructure(hdr), 'account', u.userId, 1])));
 		const commit = hl.buildEpochCommit(origin, hdr, zeroHash, users.map((u, i) => ['account', u.userId, 1, hl.hashStructure(envelopes[i])]), alice.dk.secretKey);
 		epochHash = hl.hashStructure(commit);
+		await dm.sendRequest('bob', signedDmRequest(origin, bob, 'alice'));
 		await dm.commit('alice', 'bob', { expectedParent: hl.toBase64Url(zeroHash), expectedAccessRev: 0, opId: randomUUID(), commit: pack(commit),
 			envelopes: users.map((u, i) => ({ recipientId: u.userId, envelope: pack(envelopes[i]) })) });
 		const disclosed = await uploadAttachment(attachment, 'selected evidence attachment');
@@ -193,9 +194,14 @@ describe('Heartlink Stage 3 and 4 on PostgreSQL', () => {
 			await session.init({});
 			await app.init({});
 			subscriber.emit(channel, { type: 'heartlinkAppealNotice', body: notice });
+			const request = { encryptionVersion: 0, text: 'private request', fromUserId: bob.userId, toUserId: user.id };
+			subscriber.emit(channel, { type: 'newChatMessage', body: request });
+			subscriber.emit(channel, { type: 'chatHistoryChanged', body: { userId: bob.userId } });
 			subscriber.emit(channel, { type: 'registryUpdated', body: update });
 			expect(sendToSession.mock.calls).toEqual([
 				['channel', { id: 'session', type: 'heartlinkAppealNotice', body: notice }],
+				['channel', { id: 'session', type: 'newChatMessage', body: request }],
+				['channel', { id: 'session', type: 'chatHistoryChanged', body: { userId: bob.userId } }],
 				['channel', { id: 'session', type: 'registryUpdated', body: update }],
 			]);
 			expect(sendToApp).toHaveBeenCalledExactlyOnceWith('channel', { id: 'app', type: 'registryUpdated', body: update });
@@ -533,8 +539,34 @@ describe('Heartlink Stage 3 and 4 on PostgreSQL', () => {
 			engines.set(node + '.test', new KtWitnessEngine({ nodeId: node, origin, logId: 'heartlink-directory-v1', setId: 'dual',
 				keyId: keys.directoryKeyId, directoryKey: unpack(keys.publicKeys().directory) as hl.HybridPair, witnessSecret: signing.secretKey }, store()));
 		}
-		vi.stubGlobal('fetch', async (url: URL, init: RequestInit) => engines.get(url.hostname)!.fetch(new Request(url, init)));
-		const current = await kt.get('alice', 'bob', convId, proofBefore.treeSize);
+		let lostRace = true;
+		let submissions = 0;
+		vi.stubGlobal('fetch', async (url: URL, init: RequestInit) => {
+			const response = await engines.get(url.hostname)!.fetch(new Request(url, init));
+			if (url.pathname.endsWith('/submit-sth')) {
+				submissions++;
+				if (lostRace && response.ok) {
+					// Simulate another worker submitting the same prefix immediately before ours.
+					lostRace = false;
+					return new Response(null, { status: 400 });
+				}
+			}
+			return response;
+		});
+		const [requestA, requestB] = await Promise.all([0, 1].map(() => kt.witnessed(async () => proofBefore)));
+		expect(requestA.evidence.witnesses).toEqual(requestB.evidence.witnesses);
+		expect(submissions).toBe(2 * Math.ceil(proofBefore.treeSize / 4));
+		const [current, own] = await Promise.all([
+			kt.get('alice', 'bob', convId, proofBefore.treeSize),
+			directory.directory('alice'),
+		]);
+		expect(own.kt.convProof).toBeNull();
+		expect(own.kt.witnesses).toEqual(current.witnesses);
+		expect(lostRace).toBe(false);
+		// A newer head won the race. Regenerate the proof, never reuse the old snapshot.
+		const read = vi.fn().mockResolvedValueOnce(proofBefore).mockResolvedValueOnce(current);
+		expect((await kt.witnessed(read)).result.signedHead).toBe(current.signedHead);
+		expect(read).toHaveBeenCalledTimes(2);
 		const head = (unpack(current.signedHead) as hl.Cbor[][])[0];
 		const p = unpack(current.accountProof) as hl.SmtProof;
 		expect(hl.verifySmtProof(origin, 'kt-account', p[1], p[2], p, head[3] as Uint8Array)).toBe(true);
@@ -577,6 +609,8 @@ describe('Heartlink Stage 3 and 4 on PostgreSQL', () => {
 		expect((await kt.get('alice', 'bob', convId)).witnesses).toHaveLength(2);
 		vi.stubGlobal('fetch', async () => { throw new Error('Witness offline'); });
 		await expect(kt.get('alice', 'bob', convId)).rejects.toMatchObject({ code: 'WITNESS_UNAVAILABLE' });
+		await expect(directory.listOwnDevices('alice')).resolves.toEqual(own.devices);
+		await expect(directory.listOwnDevices('missing')).rejects.toMatchObject({ code: 'UPGRADE_REQUIRED' });
 		for (const fresh of current.witnesses) {
 			const [body, sig] = unpack(fresh) as [hl.Cbor[], hl.HybridPair];
 			expect(hl.sameCbor(body[4], hl.hashStructure(head))).toBe(true);

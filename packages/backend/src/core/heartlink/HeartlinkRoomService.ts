@@ -9,7 +9,7 @@ import type { EntityManager } from 'typeorm';
 import { buildInclusionProof, computeRoomConvId, fromBase64Url, hashStructure, hybridVerify, sameCbor, sha384, T, toBase64Url } from '@trekker-camp/heartlink-crypto';
 import type { Cbor } from '@trekker-camp/heartlink-crypto';
 import { DI } from '@/di-symbols.js';
-import { HeartlinkBlob, HeartlinkConversation, HeartlinkConversationEpoch, HeartlinkIdentity, HeartlinkKeyEnvelope, HeartlinkRoomControl, MiChatRoom, MiChatRoomInvitation, MiChatRoomMembership } from '@/models/_.js';
+import { HeartlinkBlob, HeartlinkConversation, HeartlinkConversationEpoch, HeartlinkDevice, HeartlinkIdentity, HeartlinkKeyEnvelope, HeartlinkRoomControl, HeartlinkSyncSlot, MiChatMessage, MiChatRoom, MiChatRoomInvitation, MiChatRoomMembership } from '@/models/_.js';
 import { IdService } from '@/core/IdService.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { ChatService, MAX_ROOM_MEMBERS } from '@/core/ChatService.js';
@@ -253,7 +253,7 @@ export class HeartlinkRoomService {
 				room.metaRev++;
 			}
 			return tx.save(room);
-		});
+		}, true);
 	}
 
 	private async control(tx: EntityManager, ctx: RoomContext, actor: string, kind: string, record: string) {
@@ -322,6 +322,49 @@ export class HeartlinkRoomService {
 		}, true);
 	}
 
+	public async pendingHistory(actor: string, roomId: string) {
+		await this.chat.checkChatAvailability(actor, 'write');
+		return this.db.transaction('REPEATABLE READ', async tx => {
+			const room = await tx.findOneBy(MiChatRoom, { id: roomId, ownerId: actor, protocolVersion: 1, terminatedAt: IsNull() });
+			check(room, 'denied');
+			const convId = toBase64Url(computeRoomConvId(this.keys.origin, roomId));
+			const metadataEpoch = room.metadataRecord ? integer(tuple(tuple(unpack(room.metadataRecord), 3)[0], 4)[2]) : 0;
+			const refreshMetadata = metadataEpoch > 0 && await tx.existsBy(MiChatRoomMembership, { roomId, historyFloor: MoreThan(metadataEpoch) });
+			// Only suggest missing envelopes for the identity that accepted the invitation.
+			// The client verifies the signed join before wrapping, and grant rechecks membership under lock.
+			const recipients = await tx.createQueryBuilder(HeartlinkIdentity, 'identity')
+				.innerJoin(MiChatRoomMembership, 'member', 'member.userId = identity.userId AND member.roomId = :roomId AND member.historyFloor = 1', { roomId })
+				.innerJoin(MiChatRoomInvitation, 'invite', 'invite.userId = member.userId AND invite.roomId = member.roomId AND invite.consumedAt IS NOT NULL AND invite.inviteeIdentityGen = identity.identityGen')
+				.where('identity.status = :active', { active: 'active' })
+				.select(['identity.userId', 'identity.inboxBundle']).getMany();
+			const keys: Record<string, string> = {};
+			for (const recipient of recipients) {
+				const bundle = tuple(unpack(recipient.inboxBundle), 8);
+				if (integer(bundle[4]) <= Date.now() && Date.now() < integer(bundle[5])) keys[recipient.userId] = toBase64Url(sha384(binary(bundle[3], 1216)));
+			}
+			if (!Object.keys(keys).length) return { items: [], refreshMetadata };
+			const prior = await tx.findOne(HeartlinkIdentity, { where: { userId: actor, status: 'reset' }, order: { identityGen: 'DESC' } });
+			const query = tx.createQueryBuilder(MiChatRoomMembership, 'member')
+				.innerJoin(HeartlinkKeyEnvelope, 'source', 'source.convId = :convId AND source.recipientKind = :account AND source.recipientId = :actor AND source.epoch < member.joinedEpoch', { convId, account: 'account', actor })
+				.where('member.roomId = :roomId AND member.userId IN (:...recipients)', { roomId, recipients: Object.keys(keys) })
+				.andWhere(qb => 'NOT EXISTS ' + qb.subQuery().select('1').from(HeartlinkKeyEnvelope, 'recipient')
+					.leftJoin(HeartlinkDevice, 'issuer', 'issuer.deviceId = recipient.issuerDeviceId')
+					.where('recipient.convId = source.convId AND recipient.epoch = source.epoch AND recipient.recipientKind = :account AND recipient.recipientId = member.userId')
+					.andWhere('recipient.recipientKeyHash = (CAST(:keys AS jsonb) ->> member."userId")')
+					.andWhere('(recipient.purpose = :direct OR (issuer.deviceId IS NOT NULL AND issuer.revokedAt IS NULL))').getQuery(),
+				{ keys: JSON.stringify(keys), direct: 'epoch-key' });
+			// Ownership survives a reset, but that identity can no longer open the earlier epochs.
+			if (prior) {
+				query.innerJoin(HeartlinkConversationEpoch, 'epoch', 'epoch.convId = source.convId AND epoch.epoch = source.epoch')
+					.andWhere('EXISTS (SELECT 1 FROM jsonb_array_elements(epoch."directoryRev") entry WHERE entry->>0 = :actor AND CAST(entry->>1 AS integer) > :after)', { after: prior.directoryRev });
+			}
+			const items = await query.select('member.userId', 'userId').addSelect('member.joinedEpoch', 'joinedEpoch').addSelect('source.epoch', 'epoch')
+				.orderBy('member.joinedEpoch', 'ASC').addOrderBy('source.epoch', 'DESC').limit(16)
+				.getRawMany<{ userId: string; joinedEpoch: number; epoch: number }>();
+			return { items, refreshMetadata };
+		});
+	}
+
 	public async grant(actor: string, input: Change & { userId: string; joinReceiptHash: string; epoch: number; envelope: string; grantId: string }) {
 		const result = await this.mutate(actor, input.roomId, [], async (tx, ctx) => {
 			const member = ctx.members.find(m => m.userId === input.userId);
@@ -334,9 +377,11 @@ export class HeartlinkRoomService {
 			check(input.joinReceiptHash === toBase64Url(receiptHash), 'denied');
 			const authorization = tuple(unpack(join.membershipAuth), 4)[3];
 			const [invite] = tuple(authorization, 2);
-			const policyRev = integer(tuple(tuple(invite, 3)[0], 11)[6]);
+			const fields = tuple(tuple(invite, 3)[0], 11);
+			const policyRev = integer(fields[6]);
 			check(await tx.existsBy(HeartlinkKeyEnvelope, { convId: ctx.convId, epoch: input.epoch, recipientKind: 'account', recipientId: actor }), 'denied');
 			const identity = ctx.identities.find(i => i.userId === member.userId)!;
+			check(fields[2] === member.userId && fields[3] === identity.identityGen && sameCbor(fields[4], hashStructure(unpack(identity.ik))), 'denied');
 			const keyHash = sha384(binary(validBundle(identity)[3], 1216));
 			const envelope = unpack(input.envelope);
 			const [kem, sealed] = tuple(envelope, 2);
@@ -347,7 +392,17 @@ export class HeartlinkRoomService {
 			const device = verifyRecord(this.keys.origin, ctx, actor, 'history-grant', input.record, [ctx.room.id, policyRev, member.userId, receiptHash, input.epoch, input.epoch, root]);
 			const key = { convId: ctx.convId, epoch: input.epoch, recipientKind: 'account', recipientId: member.userId, keyGen: identity.inboxGen, purpose: 'history', grantId: input.grantId };
 			const old = await tx.findOneBy(HeartlinkKeyEnvelope, key);
-			if (old) { check(old.grantSig === input.record && old.sealedKey === pack(sealed), 'conflict'); return old; }
+			if (old) check(old.grantSig === input.record && old.sealedKey === pack(sealed), 'conflict');
+			// A joining member had no sync slots when these messages were sent.
+			// Append only this authorized epoch after the recipient's cursor, under the same subject lock.
+			const prior = await tx.findOne(HeartlinkSyncSlot, { where: { userId: member.userId }, order: { position: 'DESC' } });
+			const missing = tx.createQueryBuilder(MiChatMessage, 'msg')
+				.select(':recipient, CAST(:position AS bigint) + ROW_NUMBER() OVER (ORDER BY msg."convSeq"), msg."convId", msg."convSeq"')
+				.leftJoin(HeartlinkSyncSlot, 'slot', 'slot.userId = :recipient AND slot.convId = msg.convId AND slot.convSeq = msg.convSeq')
+				.where('msg.convId = :convId AND msg.epoch = :epoch AND msg.kind = :kind AND msg.wire IS NOT NULL AND slot.position IS NULL')
+				.setParameters({ recipient: member.userId, position: prior?.position ?? '0', convId: ctx.convId, epoch: input.epoch, kind: 'message' });
+			await tx.createQueryBuilder().insert().into(HeartlinkSyncSlot, ['userId', 'position', 'convId', 'convSeq']).valuesFromSelect(missing).execute();
+			if (old) return old;
 			return tx.save(tx.create(HeartlinkKeyEnvelope, { ...key, issuerDeviceId: device.deviceId, recipientKeyHash: toBase64Url(keyHash), kemCt: toBase64Url(binary(kem, 1120)),
 				sealedKey: pack(sealed), proof: pack(['envelopes', 1, 0, row, buildInclusionProof(this.keys.origin, 'envelopes', [row], 0)]), grantSig: input.record }));
 		});

@@ -7,14 +7,15 @@ import { clearLegacyDraft, inspectLegacyDrafts, retryPendingWipe, wipeAccountDat
 import { accountApi, errorCode } from './transport.js';
 import { HeartlinkWorkerClient } from './worker-client.js';
 import type { HybridPair } from '@trekker-camp/heartlink-crypto';
+import type { entities } from 'misskey-js';
 import type { DevicePinInput, OnboardingInput } from './account-keys.js';
-import type { ChatTarget, ChatInput, RawMessage, RoomCreateInput, RoomUpdate } from './chat.js';
+import type { ChatTarget, ChatInput, RawMessage, RoomCreateInput, RoomMetadata, RoomUpdate } from './chat.js';
 import type { AbuseInput, AppealInput } from './cases.js';
 import type { MessageTarget, SendInput, StampedMessage } from './conversations.js';
 import type { StorageMode } from './idb-store.js';
 import type { Args, DelegationInput, Method, Result, RuntimePins } from './operations.js';
 import type { ApiTransport, HeartlinkErrorCode } from './transport.js';
-import type { RpcOptions } from './worker-client.js';
+import type { Ready, RpcOptions } from './worker-client.js';
 
 export type { DevicePinInput, OnboardingInput, ChatInput, ChatTarget, RawMessage, RoomCreateInput, RoomUpdate, AbuseInput, AppealInput, DelegationInput, RuntimePins };
 
@@ -23,6 +24,8 @@ export interface RuntimeState {
 	readonly status: 'locked' | 'opening' | 'setup' | 'unlocked';
 	readonly storageMode: StorageMode | null;
 	readonly hasPendingOnboarding: boolean;
+	readonly pendingAction: Ready['pendingAction'];
+	readonly pinPrepared: boolean;
 	readonly error: HeartlinkErrorCode | null;
 }
 
@@ -35,13 +38,15 @@ export interface InitialCommit {
 }
 
 export class HeartlinkRuntime extends EventTarget {
-	private snapshot: RuntimeState = { userId: null, status: 'locked', storageMode: null, hasPendingOnboarding: false, error: null };
+	private snapshot: RuntimeState = { userId: null, status: 'locked', storageMode: null, hasPendingOnboarding: false, pendingAction: null, pinPrepared: false, error: null };
 	private client: HeartlinkWorkerClient | undefined;
 	private channel?: BroadcastChannel;
 	private urls = new Map<string, Set<string>>();
 	private session = new AbortController();
 	private origin = '';
 	private opening?: Promise<void>;
+	private checking?: Promise<void>;
+	private warming?: { mode: 'setup' | 'unlock' | 'rotate' | 'reset'; controller: AbortController };
 	private erasing = new Set<string>();
 
 	constructor(private readonly transport?: ApiTransport, private readonly pins: RuntimePins = {}) {
@@ -68,23 +73,37 @@ export class HeartlinkRuntime extends EventTarget {
 			this.channel = new BroadcastChannel('heartlink-session');
 			this.channel.onmessage = ({ data }) => {
 				if (data?.type === 'lock' && data.userId === this.state.userId) this.lock();
+				if (data?.type === 'device-updated' && data.userId === this.state.userId) {
+					this.lock();
+					void this.unlock(data.userId).catch(() => {});
+				}
 			};
 		}
 	}
 
-	unlock(userId: string, origin = window.location.origin) {
+	private syncLocalState({ hasIdentity, ...state }: Ready) {
+		this.update({ ...state, status: hasIdentity ? 'unlocked' : 'setup' });
+	}
+
+	async unlock(userId: string, origin = window.location.origin) {
 		if (this.erasing.has(userId)) return Promise.reject(new Error('ACCOUNT_LOCKED'));
 		if (this.state.userId === userId && this.origin === origin && this.client) return this.opening ?? Promise.resolve();
 		this.lock();
 		this.origin = origin;
 		this.listen();
 		this.session = new AbortController();
-		const client = new HeartlinkWorkerClient(this.api);
+		const client = new HeartlinkWorkerClient(this.api, () => {
+			if (this.client === client) {
+				this.lock();
+				this.update({ error: 'WORKER_FAILED' });
+			}
+		});
 		this.client = client;
 		this.update({ userId, status: 'opening' });
-		this.opening = retryPendingWipe(origin, userId).then(() => client.open(origin, userId, this.pins)).then(ready => {
+		this.opening = retryPendingWipe(origin, userId).then(() => client.open(origin, userId, this.pins)).then(async ready => {
+			if (ready.hasIdentity) ready = await client.call('checkDevice', [], { signal: AbortSignal.timeout(5000) }).catch(() => ready);
 			if (this.client !== client) throw new Error('ACCOUNT_LOCKED');
-			this.update({ storageMode: ready.storageMode, status: ready.hasIdentity ? 'unlocked' : 'setup', hasPendingOnboarding: Boolean(ready.hasPendingOnboarding) });
+			this.syncLocalState(ready);
 			if (ready.hasIdentity) void this.call('resumeAgents', [], { priority: 'background' }).catch(() => {});
 		}).catch(error => {
 			if (this.client === client) {
@@ -96,17 +115,83 @@ export class HeartlinkRuntime extends EventTarget {
 		return this.opening;
 	}
 
+	async refreshDevice(userId: string) {
+		const client = this.client;
+		if (!client || this.state.userId !== userId || this.state.status !== 'unlocked') return;
+		if (this.checking) return this.checking;
+		this.checking = client.call('checkDevice', [], { priority: 'background' }).then(ready => {
+			if (this.client !== client || this.state.status !== 'unlocked' || ready.hasIdentity) return;
+			for (const convId of this.urls.keys()) this.releaseConversation(convId);
+			this.syncLocalState(ready);
+		}).catch(() => {
+			// Retry on reconnect. Losing connectivity does not revoke this device.
+		}).finally(() => {
+			if (this.client === client) this.checking = undefined;
+		});
+		return this.checking;
+	}
+
+	preparePin(mode: 'setup' | 'unlock' | 'rotate' | 'reset') {
+		if (this.warming?.mode === mode || !this.client) return;
+		this.warming?.controller.abort();
+		const controller = new AbortController();
+		this.warming = { mode, controller };
+		// The composer and the modal share one speculative request. Keep it bounded
+		// so it cannot occupy the worker queue during a node outage.
+		const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(2800)]);
+		void this.call('preparePin', [mode], { signal }).catch(() => {}).finally(() => {
+			if (this.warming?.controller === controller) this.warming = undefined;
+		});
+	}
+
+	clearPinPreparation() {
+		this.warming?.controller.abort();
+		this.warming = undefined;
+		if (this.client) void this.call('clearPinPreparation', []).catch(() => {});
+	}
+
+	async accessMode(userId: string): Promise<'setup' | 'unlock' | 'reset' | 'unlocked'> {
+		await this.unlock(userId);
+		if (this.state.status === 'unlocked') return 'unlocked';
+		if (this.state.pendingAction === 'reset') return 'reset';
+		if (this.state.pendingAction === 'setup' || this.state.pendingAction === 'unlock') return this.state.pendingAction;
+		const session = this.session;
+		try {
+			await this.api('heartlink/devices/list', {}, AbortSignal.any([session.signal, AbortSignal.timeout(10000)]));
+			if (session !== this.session) throw new Error('ACCOUNT_LOCKED');
+			return 'unlock';
+		} catch (error) {
+			if (session !== this.session) throw new Error('ACCOUNT_LOCKED');
+			if (errorCode(error, 'NETWORK_ERROR') === 'UPGRADE_REQUIRED') return 'setup';
+			throw error;
+		}
+	}
+
 	async call<K extends Method>(method: K, args: Args<K>, options: RpcOptions = {}): Promise<Result<K>> {
 		const client = this.client;
 		if (!client || this.state.status === 'opening') throw new Error('ACCOUNT_LOCKED');
 		try {
 			const value = await client.call(method, args, options);
 			if (this.client !== client) throw new Error('ACCOUNT_LOCKED');
-			if (method === 'completeOnboardingWithPin' || method === 'recoverDeviceWithPin') this.update({ status: 'unlocked', hasPendingOnboarding: false, error: null });
+			if (method === 'completeOnboardingWithPin' || method === 'recoverDeviceWithPin' || method === 'rotatePinWithCurrentDevice') {
+				this.update({ status: 'unlocked', hasPendingOnboarding: false, pendingAction: null, pinPrepared: false, error: null });
+				if (this.state.storageMode === 'indexeddb' && method !== 'rotatePinWithCurrentDevice') {
+					this.channel?.postMessage({ type: 'device-updated', userId: this.state.userId });
+				}
+			}
 			return value;
 		} catch (error) {
 			const rawMsg = error instanceof Error ? error.message : '';
 			const code = errorCode(error, 'VERIFICATION_FAILED');
+			if (this.client === client && (method === 'completeOnboardingWithPin' || method === 'recoverDeviceWithPin' || method === 'rotatePinWithCurrentDevice')) {
+				const local = await client.call('localState', []).catch(() => null);
+				if (local && this.client === client) {
+					if (method === 'completeOnboardingWithPin' && code === 'HEARTLINK_CONFLICT' && !local.hasIdentity && !local.pendingAction) {
+						local.pendingAction = 'unlock';
+					}
+					this.syncLocalState(local);
+				}
+			}
 			if (this.client === client && code !== 'ABORTED') this.update({ error: code });
 			if (code === 'PIN_WRONG' && rawMsg.startsWith('PIN_WRONG:')) throw new Error(rawMsg);
 			throw new Error(code);
@@ -174,8 +259,10 @@ export class HeartlinkRuntime extends EventTarget {
 		return this.call('createEncryptedRoom', [{ ...input }]);
 	}
 
-	decryptRoomInfo(roomId: string) {
-		return this.call('decryptRoomInfo', [roomId]);
+	decryptRoomInfo(roomId: string, room?: RoomMetadata, options?: RpcOptions) {
+		const snapshot = room && { id: room.id, ownerId: room.ownerId, protocolVersion: room.protocolVersion, name: room.name, description: room.description,
+			metaRev: room.metaRev, metadataCiphertext: room.metadataCiphertext, metadataRecord: room.metadataRecord };
+		return this.call('decryptRoomInfo', [roomId, snapshot], options);
 	}
 
 	buildAndSubmitRoomUpdate(roomId: string, input: RoomUpdate) {
@@ -226,11 +313,15 @@ export class HeartlinkRuntime extends EventTarget {
 		return inspectLegacyDrafts();
 	}
 
-	async claimLegacyDraft(legacyId: string, conversationId: string) {
+	async claimLegacyDraft(legacyId: string) {
 		const drafts = inspectLegacyDrafts();
 		if (!Object.hasOwn(drafts, legacyId)) return;
-		await this.call('saveDraft', [conversationId, drafts[legacyId]]);
+		const entry = drafts[legacyId] as { data?: { text?: string; file?: entities.DriveFile | null } } | null;
+		if (!entry?.data) throw new Error('INVALID_DRAFT');
+		const { text = '', file = null } = entry.data;
+		await this.call('saveDraft', [legacyId, { text, fileId: file?.id ?? null }]);
 		if (JSON.stringify(inspectLegacyDrafts()[legacyId]) === JSON.stringify(drafts[legacyId])) clearLegacyDraft(legacyId);
+		return { text, file };
 	}
 
 	clearLegacyDraft(legacyId: string) {
@@ -254,6 +345,9 @@ export class HeartlinkRuntime extends EventTarget {
 	}
 
 	lock() {
+		this.warming?.controller.abort();
+		this.warming = undefined;
+		this.checking = undefined;
 		this.session.abort();
 		this.client?.terminate();
 		this.client = undefined;
@@ -261,7 +355,7 @@ export class HeartlinkRuntime extends EventTarget {
 		for (const convId of this.urls.keys()) this.releaseConversation(convId);
 		this.channel?.close();
 		this.channel = undefined;
-		this.update({ userId: null, status: 'locked', storageMode: null, hasPendingOnboarding: false, error: null });
+		this.update({ userId: null, status: 'locked', storageMode: null, hasPendingOnboarding: false, pendingAction: null, pinPrepared: false, error: null });
 	}
 
 	async lockAndWipeForSignout(userId: string, origin = window.location.origin) {
