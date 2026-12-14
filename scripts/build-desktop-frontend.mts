@@ -94,9 +94,22 @@ function collectStyles(key: string) {
 	for (const imported of chunk.imports ?? []) collectStyles(imported);
 }
 collectStyles('src/_boot_.ts');
+const entry = manifest['src/_boot_.ts'].file;
+const langs = Object.keys(locales);
+// Host API 2 through desktop 0.1.4 accepts only zh-CN and zh-TW in bundle.json.
+// The packaged loader selects from all localized entries, including Japanese.
+const loaderPath = path.join(viteOutput, 'loader/boot.js');
+const loader = await fs.readFile(loaderPath, 'utf8');
+const langPlaceholder = 'const supportedLangs = LANGS;';
+if (!loader.includes(langPlaceholder)) throw new Error('Desktop bootloader language placeholder is missing');
+for (const lang of langs) {
+	await fs.access(path.join(viteOutput, entry.replace(/^scripts\//, `${lang}/`)));
+}
+await fs.writeFile(loaderPath, loader.replace(langPlaceholder, `const supportedLangs = ${JSON.stringify(langs)};`));
+
 await fs.writeFile(path.join(output, 'bundle.json'), JSON.stringify({
 	version: meta.version,
-	entry: manifest['src/_boot_.ts'].file,
+	entry,
 	css: [...styles],
-	langs: Object.keys(locales),
+	langs: ['zh-CN', 'zh-TW'],
 }, null, 2));
