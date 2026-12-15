@@ -106,6 +106,34 @@ describe('CustomEmojiService', () => {
 			expect(await emojisRepository.countBy({ name: 'stella_sora_2' })).toBe(1);
 		});
 
+		test('adds JP Fan Kit series to an existing catalog without changing administrator settings', async () => {
+			const additions = [
+				{ name: 'stella_sora_900510701', file: 'stella_sora_900510701.png', category: '星塔旅人 日服官方 第22期', aliases: ['日服', '第22期'], license: 'Test fixture' },
+				{ name: 'stella_sora_900533301', file: 'stella_sora_900533301.gif', category: '星塔旅人 日服官方 第23期', aliases: ['日服', '第23期', '动态'], license: 'Test fixture' },
+			];
+
+			expect(await service.importCampEmojis({ rootDir, url })).toBe(2);
+			await emojisRepository.update({ name: manifest[0].name }, { aliases: ['管理员别名'] });
+			try {
+				for (const entry of additions) await writeFile(join(directory, entry.file), 'test image');
+				await writeFile(join(directory, 'manifest.json'), JSON.stringify([...manifest, ...additions]));
+
+				expect(await service.importCampEmojis({ rootDir, url })).toBe(additions.length);
+				const emojis = await service.localEmojisCache.fetch();
+				for (const entry of additions) {
+					expect(emojis.get(entry.name)).toMatchObject({
+						publicUrl: `${url}/client-assets/camp/emojis/stella-sora/${entry.file}`,
+						category: entry.category, aliases: entry.aliases, localOnly: true,
+						type: entry.file.endsWith('.gif') ? 'image/gif' : 'image/png',
+					});
+				}
+				expect(await service.importCampEmojis({ rootDir, url })).toBe(0);
+				expect(await emojisRepository.findOneBy({ name: manifest[0].name })).toMatchObject({ aliases: ['管理员别名'] });
+			} finally {
+				for (const entry of additions) await emojisRepository.delete({ name: entry.name });
+			}
+		});
+
 		test('starts without private artwork', async () => {
 			expect(await service.importCampEmojis({ rootDir: join(rootDir, 'no-assets'), url })).toBe(0);
 		});
