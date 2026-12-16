@@ -79,6 +79,16 @@ export async function smokeArtwork(origin, request, expectCampAssets = false) {
 	};
 	await verifyImage('/client-assets/trekker-camp/branding/icon-v1.svg', 'image/svg+xml');
 	await verifyImage('/client-assets/trekker-camp/characters/maou/tutorial-avatar-v3.png', 'image/png');
+	if (new URL(origin).hostname === 'pr58-trekker-camp-preview.hepudding.workers.dev') {
+		const base = '/client-assets/camp/potentials/v1/';
+		for (const lang of ['zh-CN', 'zh-TW', 'ja-JP']) {
+			const catalog = await request(new URL(base + lang + '.json', origin));
+			if (!catalog.ok || (await catalog.json()).length !== 1249) throw new Error('Invalid potential catalog for ' + lang);
+		}
+		for (const image of ['rare_vestige_card_4', 'rare_vestige_card_5', 'generic_potential_icon']) {
+			await verifyImage(base + image + '.png', 'image/png');
+		}
+	}
 	const response = await request(new URL('/api/emojis', origin));
 	if (!response.ok) {
 		await response.body?.cancel();
