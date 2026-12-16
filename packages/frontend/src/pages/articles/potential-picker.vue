@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	ref="dialog"
 	:width="800"
 	:height="710"
-	:withOkButton="true"
+	:withOkButton="!binding"
 	:okButtonDisabled="!cards.length"
 	@click="close"
 	@close="close"
@@ -16,37 +16,33 @@ SPDX-License-Identifier: AGPL-3.0-only
 	@ok="done"
 	@closed="emit('closed')"
 >
-	<template #header>{{ active ? t.edit : t.library }}</template>
-	<div v-if="failed" role="alert" :class="$style.empty">
-		{{ t.unavailable }}
-		<button v-if="active" type="button" class="_textButton" @click="back">{{ t.back }}</button>
-		<button type="button" class="_textButton" @click="retry">{{ i18n.ts.retry }}</button>
-	</div>
-	<MkLoading v-else-if="!catalog"/>
-	<div v-else-if="active" :class="$style.editor">
+	<template #header>{{ binding ? t.bind : active ? t.edit : t.library }}</template>
+	<div v-if="active && !binding" :class="$style.editor">
 		<div :class="$style.actions">
 			<button ref="backButton" type="button" class="_textButton" @click="back"><i class="ti ti-arrow-left"></i> {{ t.back }}</button>
-			<button type="button" class="_textButton" :disabled="!fields.some(field => active?.[field])" @click="restoreAll">{{ t.restoreAll }}</button>
+			<button v-if="!customCard" type="button" class="_textButton" :disabled="!fields.some(field => active?.[field])" @click="restoreAll">{{ t.restoreAll }}</button>
 		</div>
 		<div :class="$style.preview">
 			<div :class="$style.sample"><PotentialTile :card="active" :entry="entry"/></div>
 			<div class="_gaps_s">
 				<button
-					v-if="entry" type="button" class="_button" :class="[$style.control, $style.menu]"
-					:aria-label="t.chooseLevel + ' · ' + levelLabel(active.level)" :disabled="entry.levels.length === 1"
-					aria-haspopup="menu" @click="chooseLevel($event, entry, active, true)"
+					v-if="editLevels.length" type="button" class="_button" :class="[$style.control, $style.menu]"
+					:aria-label="t.chooseLevel + ' · ' + levelLabel(active.level)" :disabled="editLevels.length === 1"
+					aria-haspopup="menu" @click="chooseLevel($event, editLevels, active, true)"
 				>
-					{{ levelLabel(active.level) }} <i v-if="entry.levels.length > 1" class="ti ti-chevron-down"></i>
+					{{ levelLabel(active.level) }} <i v-if="editLevels.length > 1" class="ti ti-chevron-down"></i>
 				</button>
-				<span v-else role="status">{{ t.unavailable }}</span>
-				<span :class="$style.hint">{{ t.languageHint }}</span>
+				<MkLoading v-else-if="!failed && !catalog"/>
+				<span v-else role="status">{{ t.unavailable }} <button v-if="failed" type="button" class="_textButton" @click="retry">{{ i18n.ts.retry }}</button></span>
+				<button v-if="customCard" type="button" class="_textButton" @click="startBinding"><i class="ti ti-link"></i> {{ t.bind }}</button>
+				<span v-else :class="$style.hint">{{ t.languageHint }}</span>
 			</div>
 		</div>
 		<div :class="$style.fields">
 			<div v-for="field in fields" :key="field" :class="$style.field">
 				<div :class="$style.actions">
 					<strong>{{ t[field] }}</strong>
-					<button v-if="active[field]" type="button" class="_textButton" :aria-label="t.restore + ' · ' + t[field]" @click="restore(field)">
+					<button v-if="!customCard && active[field]" type="button" class="_textButton" :aria-label="t.restore + ' · ' + t[field]" @click="restore(field)">
 						<i class="ti ti-restore"></i> {{ t.restore }}
 					</button>
 				</div>
@@ -63,6 +59,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</div>
 	</div>
 	<div v-else :class="$style.library">
+		<div v-if="binding" :class="$style.binding">
+			<button type="button" class="_textButton" @click="returnToEditor"><i class="ti ti-arrow-left"></i> {{ i18n.ts.goBack }}</button>
+			<span>{{ t.bindHint }}</span>
+		</div>
 		<div :class="$style.filters">
 			<input ref="search" v-model="query" type="search" :class="$style.control" :aria-label="t.search" :placeholder="t.search">
 			<button type="button" class="_button" :class="[$style.control, $style.menu]" aria-haspopup="menu" @click="chooseCategory">
@@ -70,7 +70,21 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</button>
 		</div>
 		<div ref="results" :class="$style.results">
-			<div v-if="!matches.length" :class="$style.empty" role="status">{{ t.noResults }}</div>
+			<div v-if="!binding && ((!query && !category) || !matches.length)" :class="$style.templates">
+				<button
+					v-for="item in templates" :key="item.label" type="button" class="_button" :class="$style.template"
+					@click="addBlank(item.card)"
+				>
+					<span aria-hidden="true" :class="$style.swatch" :style="{ backgroundImage: potentialFrame(item.card) }"><i class="ti ti-plus"></i></span>
+					{{ item.label }}
+				</button>
+			</div>
+			<div v-if="failed" role="alert" :class="$style.empty">
+				{{ t.unavailable }}
+				<button type="button" class="_textButton" @click="retry">{{ i18n.ts.retry }}</button>
+			</div>
+			<MkLoading v-else-if="!catalog"/>
+			<div v-else-if="!matches.length" :class="$style.empty" role="status">{{ t.noResults }}</div>
 			<div v-else :class="$style.grid">
 				<div v-for="choice in choices" :key="choice.entry.id" :class="$style.choice">
 					<button
@@ -83,16 +97,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<button
 							type="button" class="_button" :class="[$style.control, $style.menu]" aria-haspopup="menu"
 							:aria-label="t.chooseLevel + ' · ' + choice.entry.name + ' · ' + levelLabel(choice.card.level)"
-							:disabled="choice.entry.levels.length === 1" @click="chooseLevel($event, choice.entry, choice.card, false)"
+							:disabled="choice.entry.levels.length === 1" @click="chooseLevel($event, choice.entry.levels, choice.card, false)"
 						>
 							{{ levelLabel(choice.card.level) }} <i v-if="choice.entry.levels.length > 1" class="ti ti-chevron-down"></i>
 						</button>
 						<button
-							v-tooltip="choice.selected ? t.added : i18n.ts.add"
+							v-tooltip="choice.selected ? t.added : binding ? t.bind : i18n.ts.add"
 							type="button" class="_button" :class="$style.add"
 							:aria-label="addLabel(choice)" :disabled="choice.selected" @click="add(choice.card)"
 						>
-							<i :class="choice.selected ? 'ti ti-check' : 'ti ti-plus'"></i>
+							<i :class="choice.selected ? 'ti ti-check' : binding ? 'ti ti-link' : 'ti ti-plus'"></i>
 						</button>
 					</div>
 				</div>
@@ -113,7 +127,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</div>
 		<ol v-if="cards.length" ref="selected" :class="[$style.selected, { [$style.animated]: animated }]" @dragover="previewMove" @drop="dropCards">
 			<li
-				v-for="(card, index) in cards" :key="card.id + ':' + card.level"
+				v-for="(card, index) in cards" :key="index"
 				draggable="true" :class="{ [$style.placeholder]: placeholder === index }"
 				:style="{ transform: shifts[index] }"
 				@dragstart="startDrag($event, index)" @dragend="clearDrag"
@@ -147,7 +161,7 @@ import { i18n } from '@/i18n.js';
 import MkModalWindow from '@/components/MkModalWindow.vue';
 import MkButton from '@/components/MkButton.vue';
 import PotentialTile from './potential-tile.vue';
-import { usePotentialCatalog } from './potential-catalog.js';
+import { potentialFrame, usePotentialCatalog } from './potential-catalog.js';
 import { usePotentialSort } from './potential-sort.js';
 import { potentialText } from './potential.js';
 import type { PotentialCard, PotentialRef, PotentialRow } from './potential.js';
@@ -164,18 +178,27 @@ const emit = defineEmits<{
 const t = i18n.ts._potential;
 const fields = ['name', 'character', 'brief', 'full'] as const;
 const sizes = { s: i18n.ts.small, m: i18n.ts.medium, l: i18n.ts.large };
+const templates: { label: string; card: PotentialRef }[] = [
+	{ label: t.blankCore, card: { id: 'gold', level: 0 } },
+	{ label: t.blankGold, card: { id: 'gold', level: 1 } },
+	{ label: t.blankRainbow, card: { id: 'rainbow', level: 1 } },
+];
+const customLevels = Array.from({ length: 7 }, (_, level) => ({ level }));
 const pageSize = 20;
 const dialog = useTemplateRef('dialog');
 const search = useTemplateRef('search');
 const backButton = useTemplateRef('backButton');
 const results = useTemplateRef('results');
 const selected = useTemplateRef('selected');
-const { catalog, failed, retry } = usePotentialCatalog();
+const { catalog, lookup, failed, retry } = usePotentialCatalog();
 const size = ref<PotentialRow['size']>(props.initial?.size ?? 'm');
 const cards = ref<PotentialRef[]>(props.initial?.cards.map(card => ({ ...card })) ?? []);
 const editing = ref(props.editIndex);
 const active = computed(() => editing.value == null ? undefined : cards.value[editing.value]);
-const entry = computed(() => active.value && catalog.value?.get(active.value.id));
+const binding = ref(false);
+const customCard = computed(() => active.value && typeof active.value.id !== 'number');
+const entry = computed(() => active.value && lookup(active.value.id));
+const editLevels = computed(() => customCard.value ? customLevels : entry.value?.levels ?? []);
 const original = computed(() => entry.value && active.value
 	? potentialText({ id: entry.value.id, level: active.value.level }, entry.value)
 	: undefined);
@@ -196,7 +219,8 @@ const matches = computed(() => {
 	});
 });
 const choices = computed(() => matches.value.slice(0, shown.value).map(item => {
-	const card = { id: item.id, level: levels.value[item.id] ?? item.levels[0].level };
+	const preferred = binding.value ? item.levels.find(l => l.level === active.value?.level) : undefined;
+	const card = { id: item.id, level: levels.value[item.id] ?? preferred?.level ?? item.levels[0].level };
 	return { entry: item, card, selected: isSelected(card.id, card.level) };
 }));
 let libraryScroll = 0;
@@ -211,11 +235,11 @@ function levelLabel(level: number): string {
 }
 
 function cardLabel(card: PotentialRef): string {
-	return potentialText(card, catalog.value?.get(card.id)).name;
+	return potentialText(card, lookup(card.id)).name || t.blank;
 }
 
 function addLabel(choice: { entry: PotentialCard; card: PotentialRef; selected: boolean }): string {
-	return [choice.selected ? t.added : i18n.ts.add, choice.entry.character, choice.entry.name, levelLabel(choice.card.level)].join(' · ');
+	return [choice.selected ? t.added : binding.value ? t.bind : i18n.ts.add, choice.entry.character, choice.entry.name, levelLabel(choice.card.level)].join(' · ');
 }
 
 function isSelected(id: number, level: number, except?: number): boolean {
@@ -233,15 +257,15 @@ function chooseCategory(event: MouseEvent) {
 	})), event.currentTarget);
 }
 
-function chooseLevel(event: MouseEvent, item: PotentialCard, card: PotentialRef, editCurrent: boolean) {
-	const options = item.levels.filter(({ level }) => !editCurrent || !isSelected(item.id, level, editing.value));
+function chooseLevel(event: MouseEvent, available: { level: number }[], card: PotentialRef, editCurrent: boolean) {
+	const options = available.filter(({ level }) => !editCurrent || typeof card.id !== 'number' || !isSelected(card.id, level, editing.value));
 	os.popupMenu(options.map(({ level }) => ({
 		text: levelLabel(level),
 		active: level === card.level,
 		icon: level === card.level ? 'ti ti-check' : undefined,
 		action: () => {
 			if (editCurrent) card.level = level;
-			else levels.value[item.id] = level;
+			else if (typeof card.id === 'number') levels.value[card.id] = level;
 		},
 	})), event.currentTarget);
 }
@@ -253,8 +277,38 @@ async function move(from: number, to: number) {
 	selected.value?.children[to]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
+async function addBlank(card: PotentialRef) {
+	cards.value.push({ ...card });
+	await edit(cards.value.length - 1);
+}
+
+async function startBinding() {
+	binding.value = true;
+	query.value = '';
+	category.value = '';
+	levels.value = {};
+	await nextTick();
+	search.value?.focus();
+}
+
+async function returnToEditor() {
+	binding.value = false;
+	query.value = '';
+	category.value = '';
+	levels.value = {};
+	libraryScroll = 0;
+	await nextTick();
+	backButton.value?.focus();
+}
+
 async function add(card: PotentialRef) {
-	if (isSelected(card.id, card.level)) return;
+	if (typeof card.id !== 'number' || isSelected(card.id, card.level)) return;
+	if (binding.value && active.value) {
+		active.value.id = card.id;
+		active.value.level = card.level;
+		await returnToEditor();
+		return;
+	}
 	cards.value.push({ ...card });
 	await nextTick();
 	selected.value?.lastElementChild?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -296,6 +350,7 @@ function done() {
 }
 
 function close() {
+	if (binding.value) return void returnToEditor();
 	dialog.value?.close();
 }
 </script>
@@ -305,6 +360,53 @@ function close() {
 	display: flex;
 	flex-direction: column;
 	height: 100%;
+}
+
+.binding {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+	padding: var(--MI-margin) var(--MI-margin) 0;
+	background: var(--MI_THEME-panel);
+	font-size: 0.9em;
+}
+
+.templates {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 10px;
+	margin-bottom: 18px;
+}
+
+.template {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	padding: 10px 4px;
+	background: var(--MI_THEME-panel);
+	border: 1px solid var(--MI_THEME-divider);
+	border-radius: var(--MI-radius);
+	font-size: 0.95em;
+	font-weight: 700;
+
+	&:hover, &:focus-visible {
+		border-color: var(--MI_THEME-accent);
+		color: var(--MI_THEME-accent);
+	}
+}
+
+.swatch {
+	flex: none;
+	width: 30px;
+	aspect-ratio: 500 / 708;
+	background: Canvas center / 100% 100% no-repeat;
+	border-radius: 3px;
+	color: var(--MI_THEME-fgOnAccent);
+	font-size: 16px;
+	line-height: 20px;
+	box-shadow: 0 1px 3px var(--MI_THEME-shadow);
 }
 
 .filters {
@@ -579,6 +681,13 @@ function close() {
 }
 
 @container (max-width: 560px) {
+	.templates { gap: 6px; }
+	.template {
+		flex-direction: column;
+		font-size: 0.85em;
+		gap: 6px;
+	}
+
 	.editor {
 		grid-template-columns: minmax(0, 1fr);
 		gap: 12px;

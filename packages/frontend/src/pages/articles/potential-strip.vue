@@ -13,10 +13,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 			@dragstart="sortable && startDrag($event, index)" @dragend="clearDrag"
 			@click="select(index, $event)" @dblclick.prevent="editable && emit('edit', index)"
 		>
-			<PotentialTile :card="card" :entry="catalog?.get(card.id)"/>
+			<PotentialTile :card="card" :entry="lookup(card.id)"/>
 		</button>
 	</div>
-	<div v-if="failed" :class="$style.hint" role="status">
+	<div v-if="failed && needsCatalog()" :class="$style.hint" role="status">
 		{{ t.unavailable }}
 		<button type="button" class="_textButton" @click="retry">{{ i18n.ts.retry }}</button>
 	</div>
@@ -31,11 +31,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<template #header>{{ t.detail }}</template>
 		<div :class="$style.detail">
 			<div :class="$style.large"><PotentialTile :card="current" :entry="entry"/></div>
-			<div :class="$style.meta">{{ [text.character, entry?.categoryLabel, text.customized ? t.customized : null].filter(Boolean).join(' · ') }}</div>
-			<strong>{{ text.name }}</strong>
+			<div :class="$style.meta">{{ [text.character, entry?.categoryLabel, text.customCard ? t.creatorMade : text.customized ? t.customized : null].filter(Boolean).join(' · ') }}</div>
+			<strong>{{ text.name || t.blank }}</strong>
 			<p v-if="text.brief">{{ text.brief }}</p>
 			<p v-if="text.full && text.full !== text.brief">{{ text.full }}</p>
-			<p v-if="!entry && !text.full">{{ t.unavailable }}</p>
+			<p v-if="!text.customCard && !entry && !text.full">{{ t.unavailable }}</p>
 		</div>
 	</MkModalWindow>
 </div>
@@ -57,7 +57,8 @@ const emit = defineEmits<{
 	(ev: 'reorder', row: PotentialRow): void;
 }>();
 const t = i18n.ts._potential;
-const { catalog, failed, retry } = usePotentialCatalog();
+const needsCatalog = () => props.row.cards.some(card => typeof card.id === 'number');
+const { lookup, failed, retry } = usePotentialCatalog(needsCatalog);
 const dialog = useTemplateRef('dialog');
 const grid = useTemplateRef('grid');
 const sortable = computed(() => props.editable && props.row.cards.length > 1);
@@ -68,7 +69,7 @@ const { animated, placeholder, shifts, startDrag, clearDrag, previewMove, dropCa
 });
 const detail = ref<number | null>(null);
 const current = computed(() => detail.value == null ? null : props.row.cards[detail.value]);
-const entry = computed(() => current.value ? catalog.value?.get(current.value.id) : undefined);
+const entry = computed(() => current.value ? lookup(current.value.id) : undefined);
 const text = computed(() => current.value ? potentialText(current.value, entry.value) : null);
 
 function select(index: number, event: MouseEvent) {

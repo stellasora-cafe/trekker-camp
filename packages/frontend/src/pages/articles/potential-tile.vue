@@ -4,13 +4,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<span :class="$style.tile" :style="{ backgroundImage: 'url(' + potentialAssets + 'rare_vestige_card_' + (entry?.frame ?? 4) + '.png)' }">
+<span :class="$style.tile" :style="{ backgroundImage: potentialFrame(card, entry) }">
 	<span :class="$style.symbol" :style="{ backgroundImage: 'url(' + potentialAssets + 'generic_potential_icon.png)' }"></span>
 	<span v-if="text.character" class="_ellipsis" :class="$style.character">{{ text.character }}</span>
-	<span v-if="text.customized" :class="$style.custom" :title="i18n.ts._potential.customized">
-		<i class="ti ti-pencil" :aria-label="i18n.ts._potential.customized"></i>
+	<span v-if="badge" :class="$style.custom" :title="badge">
+		<i class="ti ti-pencil" :aria-label="badge"></i>
 	</span>
-	<strong :class="$style.title" class="_ellipsis">{{ text.name }}</strong>
+	<strong :class="$style.title" class="_ellipsis">{{ text.name || i18n.ts._potential.blank }}</strong>
 	<span :class="$style.level">{{ card.level ? i18n.tsx._potential.level({ n: card.level }) : i18n.ts._potential.core }}</span>
 	<span :class="$style.brief">{{ text.brief || text.full }}</span>
 </span>
@@ -19,12 +19,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { computed } from 'vue';
 import { i18n } from '@/i18n.js';
-import { potentialAssets } from './potential-catalog.js';
+import { potentialAssets, potentialFrame } from './potential-catalog.js';
 import { potentialText } from './potential.js';
 import type { PotentialCard, PotentialRef } from './potential.js';
 
 const props = defineProps<{ card: PotentialRef; entry?: PotentialCard }>();
 const text = computed(() => potentialText(props.card, props.entry));
+const badge = computed(() => text.value.customCard ? i18n.ts._potential.creatorMade : text.value.customized ? i18n.ts._potential.customized : null);
 </script>
 
 <style lang="scss" module>

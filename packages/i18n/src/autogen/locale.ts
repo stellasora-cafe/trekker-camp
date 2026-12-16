@@ -15858,6 +15858,34 @@ export interface Locale extends ILocale {
          */
         "library": string;
         /**
+         * 空白卡
+         */
+        "blank": string;
+        /**
+         * 空白核心卡
+         */
+        "blankCore": string;
+        /**
+         * 空白金卡
+         */
+        "blankGold": string;
+        /**
+         * 空白彩卡
+         */
+        "blankRainbow": string;
+        /**
+         * 作者自创
+         */
+        "creatorMade": string;
+        /**
+         * 绑定图鉴卡
+         */
+        "bind": string;
+        /**
+         * 手写内容会保留，留空的部分会按读者语言显示图鉴原文。
+         */
+        "bindHint": string;
+        /**
          * 插入潜能卡
          */
         "insert": string;

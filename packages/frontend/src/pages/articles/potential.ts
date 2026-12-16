@@ -6,7 +6,7 @@
 import type { MfmNode } from 'mfm-js';
 
 export type PotentialRef = {
-	id: number;
+	id: number | 'gold' | 'rainbow';
 	level: number;
 	name?: string;
 	character?: string;
@@ -31,8 +31,10 @@ const fields = ['name', 'character', 'brief', 'full'] as const;
 
 export function potentialText(card: PotentialRef, entry?: PotentialCard) {
 	const level = entry?.levels.find(item => item.level === card.level);
+	const customCard = typeof card.id !== 'number';
 	return {
-		name: card.name || entry?.name || '#' + card.id,
+		customCard,
+		name: card.name || entry?.name || (customCard ? '' : '#' + card.id),
 		character: card.character || entry?.character,
 		brief: card.brief || level?.brief,
 		full: card.full || level?.full,
@@ -61,9 +63,10 @@ export function parsePotentials(node?: MfmNode): PotentialRow | null {
 	for (const child of node.children) {
 		if (child.type === 'text') {
 			for (const token of child.props.text.trim().split(/\s+/)) {
-				const match = /^([1-9]\d{0,8}):([0-6])$/.exec(token);
+				const match = /^([1-9]\d{0,8}|gold|rainbow):([0-6])$/.exec(token);
 				if (!match) return null;
-				last = { id: Number(match[1]), level: Number(match[2]) };
+				const id = match[1] === 'gold' || match[1] === 'rainbow' ? match[1] : Number(match[1]);
+				last = { id, level: Number(match[2]) };
 				cards.push(last);
 			}
 		} else if (child.type === 'plain' && last) {

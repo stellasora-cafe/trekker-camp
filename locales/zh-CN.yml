@@ -4107,6 +4107,13 @@ _campEmail:
 
 _potential:
   library: "潜能卡图鉴"
+  blank: "空白卡"
+  blankCore: "空白核心卡"
+  blankGold: "空白金卡"
+  blankRainbow: "空白彩卡"
+  creatorMade: "作者自创"
+  bind: "绑定图鉴卡"
+  bindHint: "手写内容会保留，留空的部分会按读者语言显示图鉴原文。"
   insert: "插入潜能卡"
   edit: "编辑潜能卡"
   doubleClick: "双击卡片可编辑文字"

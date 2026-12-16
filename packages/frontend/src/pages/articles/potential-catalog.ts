@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { ref, shallowRef } from 'vue';
+import { ref, shallowRef, watch } from 'vue';
 import { lang } from '@@/js/config.js';
-import type { PotentialCard } from './potential.js';
+import type { PotentialCard, PotentialRef } from './potential.js';
 
 export const potentialAssets = '/client-assets/camp/potentials/v1/';
 const catalog = shallowRef<Map<number, PotentialCard> | null>(null);
@@ -28,7 +28,18 @@ async function load() {
 	}
 }
 
-export function usePotentialCatalog() {
-	if (!failed.value) void load();
-	return { catalog, failed, retry: load };
+export function potentialFrame(card: PotentialRef, entry?: PotentialCard) {
+	const frame = entry?.frame ?? (card.id === 'rainbow' ? 5 : 4);
+	return 'url(' + potentialAssets + 'rare_vestige_card_' + frame + '.png)';
+}
+
+function lookup(id: PotentialRef['id']) {
+	return typeof id === 'number' ? catalog.value?.get(id) : undefined;
+}
+
+export function usePotentialCatalog(needed = () => true) {
+	watch(needed, value => {
+		if (value && !failed.value) void load();
+	}, { immediate: true });
+	return { catalog, lookup, failed, retry: load };
 }

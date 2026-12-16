@@ -4086,6 +4086,13 @@ _campEmail:
 
 _potential:
   library: "潜在能力カード図鑑"
+  blank: "空白カード"
+  blankCore: "空白のコアカード"
+  blankGold: "空白の金カード"
+  blankRainbow: "空白の虹カード"
+  creatorMade: "作者オリジナル"
+  bind: "図鑑のカードに紐付ける"
+  bindHint: "入力した内容はそのまま残り、空欄には読者の言語で図鑑の原文が表示されます。"
   insert: "潜在能力カードを挿入"
   edit: "潜在能力カードを編集"
   doubleClick: "カードをダブルクリックするとテキストを編集できます"
