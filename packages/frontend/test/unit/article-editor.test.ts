@@ -24,7 +24,7 @@ test('long articles preserve MFM and image positions across visual editing', () 
 });
 
 test('potential rows keep only custom text across languages without referencing files', () => {
-	const cards = Array.from({ length: 6 }, (_, i) => ({ id: 510301 + i, level: i }));
+	const cards = Array.from({ length: 13 }, (_, i) => ({ id: 510301 + i, level: i % 7 }));
 	const name = '自定 ] </plain> #标签 $[img 7]';
 	const row: PotentialRow = { size: 'm', cards: [{ ...cards[0], name, full: '第一行\n第二行' }, ...cards.slice(1)] };
 	const source = potentialSource(row);
@@ -34,7 +34,7 @@ test('potential rows keep only custom text across languages without referencing 
 	expect(articleImages(body).size).toBe(0);
 	const parsed = parsePotentials(parse(source)[0]);
 	expect(parsed).toEqual(row);
-	expect(parsePotentials(parse('$[potentials ' + '510301:0 '.repeat(6) + '512028:2]')[0])).toBeNull();
+	expect(parsed?.cards).toHaveLength(13);
 	const card = parsed!.cards[0];
 	const entry = {
 		id: card.id, name: '原名', characterId: 1, character: '角色', frame: 4 as const,

@@ -75,7 +75,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<div v-for="choice in choices" :key="choice.entry.id" :class="$style.choice">
 					<button
 						type="button" class="_button" :class="[$style.tile, { [$style.picked]: choice.selected }]"
-						:aria-label="addLabel(choice)" :disabled="choice.selected || full" @click="add(choice.card)"
+						:aria-label="addLabel(choice)" :disabled="choice.selected" @click="add(choice.card)"
 					>
 						<PotentialTile :entry="choice.entry" :card="choice.card"/>
 					</button>
@@ -90,7 +90,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<button
 							v-tooltip="choice.selected ? t.added : i18n.ts.add"
 							type="button" class="_button" :class="$style.add"
-							:aria-label="addLabel(choice)" :disabled="choice.selected || full" @click="add(choice.card)"
+							:aria-label="addLabel(choice)" :disabled="choice.selected" @click="add(choice.card)"
 						>
 							<i :class="choice.selected ? 'ti ti-check' : 'ti ti-plus'"></i>
 						</button>
@@ -102,7 +102,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 	<template v-if="!active" #footer>
 		<div :class="$style.actions">
-			<strong role="status">{{ i18n.tsx._potential.selected({ n: cards.length, max: rowLimit }) }}</strong>
+			<strong role="status">{{ i18n.tsx._potential.selected({ n: cards.length }) }}</strong>
 			<div :class="$style.sizes" role="group" :aria-label="t.size">
 				<span>{{ t.size }}</span>
 				<button
@@ -112,7 +112,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 		</div>
 		<ol v-if="cards.length" ref="selected" :class="$style.selected">
-			<li v-for="(card, index) in cards" :key="index">
+			<li
+				v-for="(card, index) in cards" :key="card.id + ':' + card.level"
+				draggable="true" @dragstart="dragging = index" @dragend="dragging = null"
+				@dragover.prevent @drop.prevent.stop="move(dragging, index)"
+			>
+				<button type="button" class="_button" :class="$style.move" :disabled="index === 0" :aria-label="t.moveEarlier" @click="move(index, index - 1)"><i class="ti ti-chevron-left"></i></button>
 				<button
 					v-tooltip="t.editText" type="button" class="_button" :class="$style.edit"
 					:aria-label="t.editText + ' · ' + cardLabel(card) + ' · ' + levelLabel(card.level)" @click="edit(index)"
@@ -123,13 +128,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<small>{{ levelLabel(card.level) }} <i class="ti ti-pencil"></i></small>
 					</span>
 				</button>
+				<button type="button" class="_button" :class="$style.move" :disabled="index === cards.length - 1" :aria-label="t.moveLater" @click="move(index, index + 1)"><i class="ti ti-chevron-right"></i></button>
 				<button
 					type="button" class="_button" :class="$style.remove" :aria-label="i18n.ts.remove + ' · ' + cardLabel(card) + ' · ' + levelLabel(card.level)"
 					@click="cards.splice(index, 1)"
 				><i class="ti ti-x"></i></button>
 			</li>
 		</ol>
-		<div v-else :class="$style.hint">{{ i18n.tsx._potential.limit({ max: rowLimit }) }}</div>
+		<div :class="$style.hint">{{ i18n.tsx._potential.limit({ max: rowLimit }) }}</div>
 	</template>
 </MkModalWindow>
 </template>
@@ -172,7 +178,7 @@ const entry = computed(() => active.value && catalog.value?.get(active.value.id)
 const original = computed(() => entry.value && active.value
 	? potentialText({ id: entry.value.id, level: active.value.level }, entry.value)
 	: undefined);
-const full = computed(() => cards.value.length >= rowLimit);
+const dragging = ref<number | null>(null);
 const query = ref('');
 const category = ref('');
 const levels = ref<Record<number, number>>({});
@@ -239,11 +245,19 @@ function chooseLevel(event: MouseEvent, item: PotentialCard, card: PotentialRef,
 	})), event.currentTarget);
 }
 
+async function move(from: number | null, to: number) {
+	dragging.value = null;
+	if (from == null || from === to || to < 0 || to >= cards.value.length) return;
+	cards.value.splice(to, 0, ...cards.value.splice(from, 1));
+	await nextTick();
+	selected.value?.children[to]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
 async function add(card: PotentialRef) {
-	if (full.value || isSelected(card.id, card.level)) return;
+	if (isSelected(card.id, card.level)) return;
 	cards.value.push({ ...card });
 	await nextTick();
-	if (selected.value) selected.value.scrollLeft = selected.value.scrollWidth;
+	selected.value?.lastElementChild?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 async function edit(index: number) {
@@ -269,7 +283,7 @@ function restoreAll() {
 }
 
 function done() {
-	if (!cards.value.length || cards.value.length > rowLimit) return;
+	if (!cards.value.length) return;
 	const row = cards.value.map(card => {
 		const copy = { ...card };
 		for (const field of fields) {
@@ -421,21 +435,31 @@ function close() {
 	button:hover:not([aria-pressed=true]) { background: var(--MI_THEME-buttonHoverBg); }
 }
 
-.actions + .hint {
+.hint {
 	display: block;
 	margin-top: 6px;
 }
 
+.move {
+	width: 28px;
+	height: 38px;
+	&:disabled { opacity: 0.25; }
+	&:hover:not(:disabled) { color: var(--MI_THEME-accent); }
+}
+
 .selected {
 	display: flex;
+	flex-wrap: wrap;
+	max-height: min(22dvh, 158px);
+	overflow-y: auto;
 	list-style: none;
 	gap: 8px;
-	overflow-x: auto;
 	overscroll-behavior: contain;
 	padding: 4px 2px;
 	margin: 4px 0 0;
 
 	li {
+		cursor: grab;
 		flex: none;
 		display: flex;
 		align-items: center;

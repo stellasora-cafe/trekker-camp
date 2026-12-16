@@ -63,7 +63,7 @@ export function parsePotentials(node?: MfmNode): PotentialRow | null {
 		if (child.type === 'text') {
 			for (const token of child.props.text.trim().split(/\s+/)) {
 				const match = /^([1-9]\d{0,8}):([0-6])$/.exec(token);
-				if (!match || cards.length >= rowLimit) return null;
+				if (!match) return null;
 				last = { id: Number(match[1]), level: Number(match[2]) };
 				cards.push(last);
 			}

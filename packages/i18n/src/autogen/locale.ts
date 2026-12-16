@@ -15910,13 +15910,21 @@ export interface Locale extends ILocale {
          */
         "noResults": string;
         /**
-         * 已选 {n}/{max} 张
+         * 已选 {n} 张
          */
-        "selected": ParameterizedString<"n" | "max">;
+        "selected": ParameterizedString<"n">;
         /**
-         * 每行最多 {max} 张，可选同一张卡的不同等级。
+         * 每行最多 {max} 张，自动换行。拖动或点击箭头排序。
          */
         "limit": ParameterizedString<"max">;
+        /**
+         * 向前移动
+         */
+        "moveEarlier": string;
+        /**
+         * 向后移动
+         */
+        "moveLater": string;
         /**
          * 卡片大小
          */
