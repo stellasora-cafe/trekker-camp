@@ -208,7 +208,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<div v-show="!focused">
 			<button v-if="appearNote.article && $i && canInteract" class="_button" type="button" :class="$style.replyPrompt" @click="reply()">
 				<MkAvatar :class="$style.replyAvatar" :user="$i"/>
-				<span>{{ i18n.ts._article.replyHint }}</span>
+				<span :class="$style.replyHint">{{ i18n.ts._article.replyHint }}</span>
 				<strong>{{ i18n.ts.reply }}</strong>
 			</button>
 			<MkPostForm v-else-if="$i && canInteract" :class="$style.replyForm" :reply="appearNote" fixed :autofocus="false"/>
@@ -774,7 +774,7 @@ const galleryFiles = appearNote.article ? [] : filterUnreferencedFiles(appearNot
 	padding: 16px;
 	border-top: 1px solid var(--MI_THEME-divider);
 	text-align: start;
-	span { flex: 1; opacity: 0.65; }
+	.replyHint { flex: 1; min-width: 0; opacity: 0.65; }
 	strong {
 		border-radius: 99px;
 		background: var(--MI_THEME-accent);
@@ -783,7 +783,7 @@ const galleryFiles = appearNote.article ? [] : filterUnreferencedFiles(appearNot
 		padding: 8px 18px;
 	}
 }
-.replyAvatar { width: 40px; height: 40px; }
+.replyAvatar { flex: 0 0 40px; width: 40px; height: 40px; }
 
 @container (max-width: 500px) {
 	.root {
