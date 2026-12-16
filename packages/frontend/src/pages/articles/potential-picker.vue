@@ -111,10 +111,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 				>{{ label }}</button>
 			</div>
 		</div>
-		<ol v-if="cards.length" ref="selected" :class="[$style.selected, { [$style.animated]: prefer.s.animation && dragging != null }]" @dragover="previewMove" @drop="dropCards">
+		<ol v-if="cards.length" ref="selected" :class="[$style.selected, { [$style.animated]: animated }]" @dragover="previewMove" @drop="dropCards">
 			<li
 				v-for="(card, index) in cards" :key="card.id + ':' + card.level"
-				draggable="true" :class="{ [$style.placeholder]: target != null && dragging === index }"
+				draggable="true" :class="{ [$style.placeholder]: placeholder === index }"
 				:style="{ transform: shifts[index] }"
 				@dragstart="startDrag($event, index)" @dragend="clearDrag"
 			>
@@ -142,13 +142,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
-import { prefer } from '@/preferences.js';
 import * as os from '@/os.js';
 import { i18n } from '@/i18n.js';
 import MkModalWindow from '@/components/MkModalWindow.vue';
 import MkButton from '@/components/MkButton.vue';
 import PotentialTile from './potential-tile.vue';
 import { usePotentialCatalog } from './potential-catalog.js';
+import { usePotentialSort } from './potential-sort.js';
 import { potentialText } from './potential.js';
 import type { PotentialCard, PotentialRef, PotentialRow } from './potential.js';
 
@@ -179,9 +179,7 @@ const entry = computed(() => active.value && catalog.value?.get(active.value.id)
 const original = computed(() => entry.value && active.value
 	? potentialText({ id: entry.value.id, level: active.value.level }, entry.value)
 	: undefined);
-const dragging = ref<number | null>(null);
-const target = ref<number | null>(null);
-const shifts = ref<Record<number, string>>({});
+const { animated, placeholder, shifts, startDrag, clearDrag, previewMove, dropCards } = usePotentialSort(selected, move);
 const query = ref('');
 const category = ref('');
 const levels = ref<Record<number, number>>({});
@@ -246,58 +244,6 @@ function chooseLevel(event: MouseEvent, item: PotentialCard, card: PotentialRef,
 			else levels.value[item.id] = level;
 		},
 	})), event.currentTarget);
-}
-
-function startDrag(event: DragEvent, index: number) {
-	dragging.value = index;
-	if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-}
-
-function clearDrag() {
-	dragging.value = null;
-	target.value = null;
-	shifts.value = {};
-}
-
-function previewMove(event: DragEvent) {
-	const list = selected.value;
-	const from = dragging.value;
-	if (!list || from == null) return;
-	event.preventDefault();
-	if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-
-	// Hit-test the original grid slots, independent of the animated transforms.
-	const bounds = list.getBoundingClientRect();
-	const x = event.clientX - bounds.left + list.scrollLeft;
-	const y = event.clientY - bounds.top + list.scrollTop;
-	const slots = Array.from(list.children) as HTMLElement[];
-	let nearest = Infinity;
-	let to = from;
-	for (const [index, slot] of slots.entries()) {
-		const distance = Math.hypot(x - slot.offsetLeft - slot.offsetWidth / 2, y - slot.offsetTop - slot.offsetHeight / 2);
-		if (distance < nearest) {
-			nearest = distance;
-			to = index;
-		}
-	}
-	if (to === target.value) return;
-	target.value = to;
-	const offsets: Record<number, string> = {};
-	for (let i = Math.min(from, to); i <= Math.max(from, to); i++) {
-		const dest = slots[i === from ? to : i + Math.sign(from - to)];
-		offsets[i] = 'translate(' + (dest.offsetLeft - slots[i].offsetLeft) + 'px, ' + (dest.offsetTop - slots[i].offsetTop) + 'px)';
-	}
-	shifts.value = offsets;
-}
-
-function dropCards(event: DragEvent) {
-	if (dragging.value == null) return;
-	event.preventDefault();
-	event.stopPropagation();
-	const from = dragging.value;
-	const to = target.value ?? from;
-	clearDrag();
-	void move(from, to);
 }
 
 async function move(from: number, to: number) {

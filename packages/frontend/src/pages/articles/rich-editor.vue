@@ -43,7 +43,7 @@ import { computed, createVNode, defineAsyncComponent, getCurrentInstance, nextTi
 import { parse } from 'mfm-js';
 import { EditorView } from 'prosemirror-view';
 import { toggleMark } from 'prosemirror-commands';
-import { undo, redo } from 'prosemirror-history';
+import { closeHistory, undo, redo } from 'prosemirror-history';
 import { Slice } from 'prosemirror-model';
 import { TextSelection } from 'prosemirror-state';
 import type { Command, EditorState } from 'prosemirror-state';
@@ -203,34 +203,36 @@ async function embedNote() {
 	insert(url + '/notes/' + id, true);
 }
 
+function updatePotentials(row: PotentialRow, getPos: () => number | undefined) {
+	if (!view || props.disabled || source.value) return null;
+	const pos = getPos();
+	if (pos == null || view.state.doc.nodeAt(pos)?.type !== articleSchema.nodes.mfm) return null;
+	view.dispatch(closeHistory(view.state.tr.setNodeMarkup(pos, undefined, { source: potentialSource(row) })));
+	view.focus();
+	const dom = view.nodeDOM(pos);
+	return dom instanceof HTMLElement ? dom : null;
+}
+
 function pickPotentials(initial?: PotentialRow, editIndex?: number, getPos?: () => number | undefined) {
 	if (props.disabled) return;
 	let target: Element | null = null;
 	const { dispose } = os.popup(defineAsyncComponent(() => import('./potential-picker.vue')), { initial, editIndex }, {
 		done: (row: PotentialRow) => {
-			if (props.disabled) return;
-			const value = potentialSource(row);
-			if (!view) return;
-			const editor = view;
-			if (!getPos) {
-				const start = editor.state.selection.from;
-				insert(value, true);
-				if (source.value) return;
-				editor.state.doc.nodesBetween(start, editor.state.selection.to, (node, pos) => {
-					if (node.type !== articleSchema.nodes.mfm || node.attrs.source !== value) return;
-					const dom = editor.nodeDOM(pos);
-					if (dom instanceof HTMLElement) target = dom;
-				});
+			if (getPos) {
+				target = updatePotentials(row, getPos);
 				return;
 			}
-			const pos = getPos();
-			if (pos == null) return;
-			const node = editor.state.doc.nodeAt(pos);
-			if (node?.type !== articleSchema.nodes.mfm) return;
-			editor.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { source: value }));
-			editor.focus();
-			const dom = editor.nodeDOM(pos);
-			if (dom instanceof HTMLElement) target = dom;
+			if (!view || props.disabled) return;
+			const editor = view;
+			const value = potentialSource(row);
+			const start = editor.state.selection.from;
+			insert(value, true);
+			if (source.value) return;
+			editor.state.doc.nodesBetween(start, editor.state.selection.to, (node, pos) => {
+				if (node.type !== articleSchema.nodes.mfm || node.attrs.source !== value) return;
+				const dom = editor.nodeDOM(pos);
+				if (dom instanceof HTMLElement) target = dom;
+			});
 		},
 		closed: () => {
 			dispose();
@@ -342,6 +344,7 @@ onMounted(() => {
 						row,
 						editable: true,
 						onEdit: (index?: number) => pickPotentials(row, index, getPos),
+						onReorder: (next: PotentialRow) => updatePotentials(next, getPos),
 					});
 					cards.appContext = appContext;
 					render(cards, dom);

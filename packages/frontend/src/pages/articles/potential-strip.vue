@@ -5,10 +5,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <div :class="$style.group">
-	<div :class="[$style.strip, $style[row.size]]">
+	<div ref="grid" :class="[$style.strip, $style[row.size], { [$style.animated]: animated }]" @dragover="previewMove" @drop="dropCards">
 		<button
-			v-for="(card, index) in row.cards" :key="index" type="button" class="_button" :class="$style.card" :data-potential-index="index"
-			:title="editable ? t.doubleClick : t.detail"
+			v-for="(card, index) in row.cards" :key="index" type="button" class="_button" :data-potential-index="index"
+			:class="[$style.card, { [$style.placeholder]: placeholder === index }]" :draggable="sortable"
+			:style="{ transform: shifts[index] }" :title="editable ? t.doubleClick : t.detail"
+			@dragstart="sortable && startDrag($event, index)" @dragend="clearDrag"
 			@click="select(index, $event)" @dblclick.prevent="editable && emit('edit', index)"
 		>
 			<PotentialTile :card="card" :entry="catalog?.get(card.id)"/>
@@ -43,16 +45,27 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed, defineAsyncComponent, ref, useTemplateRef } from 'vue';
 import { i18n } from '@/i18n.js';
 import { usePotentialCatalog } from './potential-catalog.js';
+import { usePotentialSort } from './potential-sort.js';
 import { potentialText } from './potential.js';
 import type { PotentialRow } from './potential.js';
 import PotentialTile from './potential-tile.vue';
 
 const MkModalWindow = defineAsyncComponent(() => import('@/components/MkModalWindow.vue'));
 const props = defineProps<{ row: PotentialRow; editable?: boolean }>();
-const emit = defineEmits<{ (ev: 'edit', index?: number): void }>();
+const emit = defineEmits<{
+	(ev: 'edit', index?: number): void;
+	(ev: 'reorder', row: PotentialRow): void;
+}>();
 const t = i18n.ts._potential;
 const { catalog, failed, retry } = usePotentialCatalog();
 const dialog = useTemplateRef('dialog');
+const grid = useTemplateRef('grid');
+const sortable = computed(() => props.editable && props.row.cards.length > 1);
+const { animated, placeholder, shifts, startDrag, clearDrag, previewMove, dropCards } = usePotentialSort(grid, (from, to) => {
+	const cards = props.row.cards.slice();
+	cards.splice(to, 0, ...cards.splice(from, 1));
+	emit('reorder', { ...props.row, cards });
+});
 const detail = ref<number | null>(null);
 const current = computed(() => detail.value == null ? null : props.row.cards[detail.value]);
 const entry = computed(() => current.value ? catalog.value?.get(current.value.id) : undefined);
@@ -78,6 +91,7 @@ function close() {
 }
 
 .strip {
+	position: relative;
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr));
 	gap: 8px;
@@ -94,7 +108,19 @@ function close() {
 	max-width: calc(var(--card-min) * 1.35);
 	min-width: 0;
 	border-radius: 6px;
+
+	&[draggable=true] { cursor: grab; }
 	&:hover, &:focus-visible { outline: 2px solid var(--MI_THEME-accent); }
+
+	&.placeholder {
+		outline: 2px dashed var(--MI_THEME-accent);
+		background: var(--MI_THEME-accentedBg);
+		> * { opacity: 0.3; }
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.animated .card:not(.placeholder) { transition: transform 180ms cubic-bezier(0.2, 0, 0, 1); }
 }
 
 .hint {
