@@ -27,8 +27,8 @@ test('potential rows keep only custom text across languages without referencing 
 	const cards = Array.from({ length: 13 }, (_, i) => ({ id: 510301 + i, level: i % 7 }));
 	const name = '自定 ] </plain> #标签 $[img 7]';
 	const row: PotentialRow = { size: 'm', cards: [{ ...cards[0], name, full: '第一行\n第二行' }, ...cards.slice(1)] };
-	const custom: PotentialRef = { id: 'rainbow', level: 3, levelText: 'Lv. ∞', name, full: '自创效果' };
-	const mixed: PotentialRow = { size: 's', cards: [{ id: 'gold', level: 0 }, custom, { id: 'rainbow', level: 3 }, cards[0]] };
+	const custom: PotentialRef = { id: 'rainbow', levelText: '战力 ∞', name, full: '自创效果' };
+	const mixed: PotentialRow = { size: 's', cards: [{ id: 'gold', level: 0 }, custom, { id: 'rainbow', level: 3 }, { ...cards[0], levelText: '' }] };
 	const mixedSource = potentialSource(mixed);
 	expect(parsePotentials(parse(articleSource(articleDoc(mixedSource)))[0])).toEqual(mixed);
 	expect(articleImages(mixedSource).size).toBe(0);

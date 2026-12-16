@@ -30,7 +30,9 @@ async function load() {
 }
 
 export function levelLabel({ level, levelText }: Pick<PotentialRef, 'level' | 'levelText'>) {
-	return levelText || (level ? i18n.tsx._potential.level({ n: level }) : i18n.ts._potential.core);
+	if (levelText != null) return levelText;
+	if (level == null) return '';
+	return level ? i18n.tsx._potential.level({ n: level }) : i18n.ts._potential.core;
 }
 
 export function potentialFrame(card: PotentialRef, entry?: PotentialCard) {

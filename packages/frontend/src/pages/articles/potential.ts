@@ -5,9 +5,10 @@
 
 import type { MfmNode } from 'mfm-js';
 
-export type PotentialRef = {
-	id: number | 'gold' | 'rainbow';
-	level: number;
+export type PotentialRef = (
+	| { id: number; level: number }
+	| { id: 'gold' | 'rainbow'; level?: number }
+) & {
 	levelText?: string;
 	name?: string;
 	character?: string;
@@ -31,6 +32,11 @@ export type PotentialCard = {
 export const textFields = ['name', 'character', 'brief', 'full'] as const;
 export const fields = [...textFields, 'levelText'] as const;
 
+// An empty label explicitly hides the level, including on a catalog card.
+function hasOverride(field: typeof fields[number], value: unknown): value is string {
+	return typeof value === 'string' && (field === 'levelText' || value.trim() !== '');
+}
+
 export function potentialText(card: PotentialRef, entry?: PotentialCard) {
 	const level = entry?.levels.find(item => item.level === card.level);
 	const customCard = typeof card.id !== 'number';
@@ -40,15 +46,15 @@ export function potentialText(card: PotentialRef, entry?: PotentialCard) {
 		character: card.character || entry?.character,
 		brief: card.brief || level?.brief,
 		full: card.full || level?.full,
-		customized: fields.some(key => !!card[key]),
+		customized: fields.some(key => hasOverride(key, card[key])),
 	};
 }
 
 // Keep the ordinary case readable in MFM. Only user overrides need a plain literal.
 export function potentialSource(row: PotentialRow): string {
 	const tokens = row.cards.map(card => {
-		const key = card.id + ':' + card.level;
-		const overrides = Object.fromEntries(fields.filter(field => card[field]?.trim()).map(field => [field, card[field]]));
+		const key = card.level == null ? card.id : card.id + ':' + card.level;
+		const overrides = Object.fromEntries(fields.filter(field => hasOverride(field, card[field])).map(field => [field, card[field]]));
 		if (!Object.keys(overrides).length) return key;
 		const json = JSON.stringify(overrides).replaceAll('<', '\\u003c').replaceAll('$[', '\\u0024[');
 		return key + '<plain>\n' + json + '\n</plain>';
@@ -65,17 +71,22 @@ export function parsePotentials(node?: MfmNode): PotentialRow | null {
 	for (const child of node.children) {
 		if (child.type === 'text') {
 			for (const token of child.props.text.trim().split(/\s+/)) {
+				if (token === 'gold' || token === 'rainbow') {
+					last = { id: token };
+					cards.push(last);
+					continue;
+				}
 				const match = /^([1-9]\d{0,8}|gold|rainbow):([0-6])$/.exec(token);
 				if (!match) return null;
-				const id = match[1] === 'gold' || match[1] === 'rainbow' ? match[1] : Number(match[1]);
-				last = { id, level: Number(match[2]) };
+				const level = Number(match[2]);
+				last = match[1] === 'gold' || match[1] === 'rainbow' ? { id: match[1], level } : { id: Number(match[1]), level };
 				cards.push(last);
 			}
 		} else if (child.type === 'plain' && last) {
 			try {
 				const values = JSON.parse(child.children[0].props.text);
 				for (const key of fields) {
-					if (typeof values[key] === 'string' && values[key].trim()) last[key] = values[key];
+					if (hasOverride(key, values[key])) last[key] = values[key];
 				}
 			} catch {
 				return null;

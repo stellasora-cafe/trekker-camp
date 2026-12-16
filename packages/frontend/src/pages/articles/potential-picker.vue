@@ -20,22 +20,33 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<div v-if="active && !binding" :class="$style.editor">
 		<div :class="$style.actions">
 			<button ref="backButton" type="button" class="_textButton" @click="back"><i class="ti ti-arrow-left"></i> {{ t.back }}</button>
-			<button v-if="!customCard" type="button" class="_textButton" :disabled="!fields.some(field => active?.[field])" @click="restoreAll">{{ t.restoreAll }}</button>
+			<button v-if="!customCard" type="button" class="_textButton" :disabled="!fields.some(field => active?.[field] != null)" @click="restoreAll">{{ t.restoreAll }}</button>
 		</div>
 		<div :class="$style.preview">
 			<div :class="$style.sample"><PotentialTile :card="active" :entry="entry"/></div>
 			<div class="_gaps_s">
-				<button
-					v-if="editLevels.length" type="button" class="_button" :class="[$style.control, $style.menu]"
-					:aria-label="t.chooseLevel + ' · ' + levelLabel(active)"
-					aria-haspopup="menu" @click="chooseLevel($event, editLevels, active, true)"
-				>
-					<span class="_ellipsis">{{ levelLabel(active) }}</span><i class="ti ti-chevron-down"></i>
-				</button>
-				<MkLoading v-else-if="!failed && !catalog"/>
-				<span v-else role="status">{{ t.unavailable }} <button v-if="failed" type="button" class="_textButton" @click="retry">{{ i18n.ts.retry }}</button></span>
+				<div :class="$style.field">
+					<div :class="$style.actions">
+						<strong>{{ t.levelText }}</strong>
+						<button
+							v-if="!customCard && active.levelText != null" type="button" class="_textButton"
+							:aria-label="i18n.ts.reset + ' · ' + t.levelText" @click="restore('levelText')"
+						><i class="ti ti-restore"></i> {{ i18n.ts.reset }}</button>
+					</div>
+					<input v-model="levelText" type="text" :class="$style.control" :aria-label="t.levelText" :placeholder="t.hideLevel">
+				</div>
 				<button v-if="customCard" type="button" class="_textButton" @click="startBinding"><i class="ti ti-link"></i> {{ t.bind }}</button>
-				<span v-else :class="$style.hint">{{ t.languageHint }}</span>
+				<template v-else>
+					<button
+						v-if="entry?.levels.length" type="button" class="_button" :class="[$style.control, $style.menu]"
+						:disabled="entry.levels.length === 1" aria-haspopup="menu" @click="chooseLevel($event, entry.levels, active, true)"
+					>
+						<span>{{ t.effectLevel }} · {{ levelLabel({ level: active.level }) }}</span><i v-if="entry.levels.length > 1" class="ti ti-chevron-down"></i>
+					</button>
+					<MkLoading v-else-if="!failed && !catalog"/>
+					<span v-else role="status">{{ t.unavailable }} <button v-if="failed" type="button" class="_textButton" @click="retry">{{ i18n.ts.retry }}</button></span>
+					<span :class="$style.hint">{{ t.languageHint }}</span>
+				</template>
 			</div>
 		</div>
 		<div :class="$style.fields">
@@ -135,7 +146,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<button type="button" class="_button" :class="$style.move" :disabled="index === 0" :aria-label="t.moveEarlier" @click="move(index, index - 1)"><i class="ti ti-chevron-left"></i></button>
 				<button
 					v-tooltip="t.editText" type="button" class="_button" :class="$style.edit"
-					:aria-label="t.editText + ' · ' + cardLabel(card) + ' · ' + levelLabel(card)" @click="edit(index)"
+					:aria-label="t.editText + ' · ' + [cardLabel(card), levelLabel(card)].filter(Boolean).join(' · ')" @click="edit(index)"
 				>
 					<span :class="$style.number">{{ index + 1 }}</span>
 					<span :class="$style.label">
@@ -145,7 +156,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</button>
 				<button type="button" class="_button" :class="$style.move" :disabled="index === cards.length - 1" :aria-label="t.moveLater" @click="move(index, index + 1)"><i class="ti ti-chevron-right"></i></button>
 				<button
-					type="button" class="_button" :class="$style.remove" :aria-label="i18n.ts.remove + ' · ' + cardLabel(card) + ' · ' + levelLabel(card)"
+					type="button" class="_button" :class="$style.remove" :aria-label="i18n.ts.remove + ' · ' + [cardLabel(card), levelLabel(card)].filter(Boolean).join(' · ')"
 					@click="cards.splice(index, 1)"
 				><i class="ti ti-x"></i></button>
 			</li>
@@ -182,7 +193,6 @@ const templates: { label: string; card: PotentialRef }[] = [
 	{ label: t.blankGold, card: { id: 'gold', level: 1 } },
 	{ label: t.blankRainbow, card: { id: 'rainbow', level: 1 } },
 ];
-const customLevels = Array.from({ length: 7 }, (_, level) => ({ level }));
 const pageSize = 20;
 const dialog = useTemplateRef('dialog');
 const search = useTemplateRef('search');
@@ -197,8 +207,16 @@ const active = computed(() => editing.value == null ? undefined : cards.value[ed
 const binding = ref(false);
 const customCard = computed(() => active.value && typeof active.value.id !== 'number');
 const entry = computed(() => active.value && lookup(active.value.id));
-const editLevels = computed(() => customCard.value ? customLevels : entry.value?.levels ?? []);
-const original = computed(() => entry.value && active.value
+const levelText = computed({
+	get: () => active.value ? levelLabel(active.value) : '',
+	set(value: string) {
+		const card = active.value;
+		if (!card) return;
+		if (typeof card.id !== 'number') delete card.level;
+		card.levelText = value;
+	},
+});
+const original = computed(() => entry.value && active.value?.level != null
 	? potentialText({ id: entry.value.id, level: active.value.level }, entry.value)
 	: undefined);
 const { animated, placeholder, shifts, startDrag, clearDrag, previewMove, dropCards } = usePotentialSort(selected, move);
@@ -254,41 +272,15 @@ function chooseCategory(event: MouseEvent) {
 
 function chooseLevel(event: MouseEvent, available: { level: number }[], card: PotentialRef, editCurrent: boolean) {
 	const options = available.filter(({ level }) => !editCurrent || typeof card.id !== 'number' || !isSelected(card.id, level, editing.value));
-	os.popupMenu([
-		editCurrent ? {
-			text: t.customLevel,
-			active: !!card.levelText,
-			icon: card.levelText ? 'ti ti-check' : 'ti ti-pencil',
-			action: () => editLevelText(card),
-		} : null,
-		...options.map(({ level }) => ({
-			text: levelLabel({ level }),
-			active: !card.levelText && level === card.level,
-			icon: !card.levelText && level === card.level ? 'ti ti-check' : undefined,
-			action: () => {
-				if (editCurrent) {
-					card.level = level;
-					delete card.levelText;
-				} else if (typeof card.id === 'number') {
-					levels.value[card.id] = level;
-				}
-			},
-		})),
-	], event.currentTarget);
-}
-
-async function editLevelText(card: PotentialRef) {
-	const level = levelLabel({ level: card.level });
-	const input = await os.inputText({
-		title: t.customLevel,
-		text: typeof card.id === 'number' ? i18n.tsx._potential.levelHint({ level }) : undefined,
-		placeholder: level,
-		default: card.levelText ?? '',
-	});
-	if (input.canceled) return;
-	const value = input.result.trim();
-	if (value) card.levelText = value;
-	else delete card.levelText;
+	os.popupMenu(options.map(({ level }) => ({
+		text: levelLabel({ level }),
+		active: level === card.level,
+		icon: level === card.level ? 'ti ti-check' : undefined,
+		action: () => {
+			if (editCurrent) card.level = level;
+			else if (typeof card.id === 'number') levels.value[card.id] = level;
+		},
+	})), event.currentTarget);
 }
 
 async function move(from: number, to: number) {
@@ -324,9 +316,8 @@ async function returnToEditor() {
 
 async function add(card: PotentialRef) {
 	if (typeof card.id !== 'number' || isSelected(card.id, card.level)) return;
-	if (binding.value && active.value) {
-		active.value.id = card.id;
-		active.value.level = card.level;
+	if (binding.value && active.value && editing.value != null) {
+		cards.value[editing.value] = { ...active.value, id: card.id, level: card.level };
 		await returnToEditor();
 		return;
 	}
@@ -361,7 +352,7 @@ function done() {
 	if (!cards.value.length) return;
 	const row = cards.value.map(card => {
 		const copy = { ...card };
-		for (const field of fields) {
+		for (const field of textFields) {
 			if (!copy[field]?.trim()) delete copy[field];
 		}
 		return copy;

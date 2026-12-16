@@ -15958,13 +15958,17 @@ export interface Locale extends ILocale {
          */
         "chooseLevel": string;
         /**
-         * 自定义等级
+         * 等级文字
          */
-        "customLevel": string;
+        "levelText": string;
         /**
-         * 只修改卡面文字，图鉴效果仍按 {level} 显示。
+         * 留空不显示
          */
-        "levelHint": ParameterizedString<"level">;
+        "hideLevel": string;
+        /**
+         * 图鉴效果
+         */
+        "effectLevel": string;
         /**
          * 已添加
          */
@@ -15998,7 +16002,7 @@ export interface Locale extends ILocale {
          */
         "original": string;
         /**
-         * 留空的内容会跟随读者的语言显示。填写后，所有读者都会看到你写的文字。
+         * 名称、角色和说明留空时，按读者的语言显示图鉴原文。
          */
         "languageHint": string;
         /**

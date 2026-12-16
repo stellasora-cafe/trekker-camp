@@ -11,7 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<i class="ti ti-pencil" :aria-label="badge"></i>
 	</span>
 	<strong :class="$style.title" class="_ellipsis">{{ text.name || i18n.ts._potential.blank }}</strong>
-	<span class="_ellipsis" :class="$style.level" :title="card.levelText">{{ levelLabel(card) }}</span>
+	<span v-if="levelLabel(card)" class="_ellipsis" :class="$style.level" :title="card.levelText">{{ levelLabel(card) }}</span>
 	<span :class="$style.brief">{{ text.brief || text.full }}</span>
 </span>
 </template>
