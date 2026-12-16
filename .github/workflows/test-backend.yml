@@ -42,18 +42,18 @@ jobs:
       postgres:
         image: postgres:18
         ports:
-          - 54312:5432
+          - 5432/tcp
         env:
           POSTGRES_DB: test-misskey
           POSTGRES_HOST_AUTH_METHOD: trust
       redis:
         image: redis:8
         ports:
-          - 56312:6379
+          - 6379/tcp
       meilisearch:
         image: getmeili/meilisearch:v1.56.1
         ports:
-          - 57712:7700
+          - 7700/tcp
         env:
           MEILI_NO_ANALYTICS: true
           MEILI_ENV: development
@@ -76,11 +76,19 @@ jobs:
     - run: pnpm i --frozen-lockfile
     - name: Check pnpm-lock.yaml
       run: git diff --exit-code pnpm-lock.yaml
-    - name: Copy Configure
-      run: cp .github/misskey/test.yml .config
+    - name: Configure test services
+      env:
+        POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
+        REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
+      run: |
+        sed -e "s/port: 54312/port: ${POSTGRES_PORT}/" \
+            -e "s/port: 56312/port: ${REDIS_PORT}/" \
+            .github/misskey/test.yml > .config/test.yml
     - name: Build
       run: pnpm build
     - name: Test
+      env:
+        MEILISEARCH_TEST_PORT: ${{ job.services.meilisearch.ports['7700'] }}
       run: pnpm --filter backend ${{ matrix.coverage && 'test-and-coverage' || 'test' }}
     - name: Upload to Codecov
       if: ${{ matrix.coverage }}
@@ -109,14 +117,14 @@ jobs:
       postgres:
         image: postgres:18
         ports:
-          - 54312:5432
+          - 5432/tcp
         env:
           POSTGRES_DB: test-misskey
           POSTGRES_HOST_AUTH_METHOD: trust
       redis:
         image: redis:8
         ports:
-          - 56312:6379
+          - 6379/tcp
 
     steps:
       - uses: actions/checkout@v7.0.1
@@ -132,8 +140,14 @@ jobs:
       - run: pnpm i --frozen-lockfile
       - name: Check pnpm-lock.yaml
         run: git diff --exit-code pnpm-lock.yaml
-      - name: Copy Configure
-        run: cp .github/misskey/test.yml .config
+      - name: Configure test services
+        env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
+          REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
+        run: |
+          sed -e "s/port: 54312/port: ${POSTGRES_PORT}/" \
+              -e "s/port: 56312/port: ${REDIS_PORT}/" \
+              .github/misskey/test.yml > .config/test.yml
       - name: Build
         run: pnpm build
       - name: Test
@@ -159,7 +173,7 @@ jobs:
       postgres:
         image: postgres:18
         ports:
-          - 54312:5432
+          - 5432/tcp
         env:
           POSTGRES_DB: test-misskey
           POSTGRES_HOST_AUTH_METHOD: trust
@@ -178,8 +192,11 @@ jobs:
       - run: pnpm i --frozen-lockfile
       - name: Check pnpm-lock.yaml
         run: git diff --exit-code pnpm-lock.yaml
-      - name: Copy Configure
-        run: cp .github/misskey/test.yml .config
+      - name: Configure test database
+        env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          sed "s/port: 54312/port: ${POSTGRES_PORT}/" .github/misskey/test.yml > .config/test.yml
       - name: Build backend and dependencies
         run: pnpm build-pre && pnpm --filter backend... run build
       - name: Run migrations

@@ -367,7 +367,8 @@ describe('Heartlink Stage 3 and 4 on PostgreSQL', () => {
 		expect(await db.manager.existsBy(HeartlinkBlob, selectedBlob)).toBe(false);
 	});
 
-	it('bounds a PostgreSQL receipt prefix by ordinary messages, slots, time and missing anchors', async () => {
+	// Signing 570 receipts and verifying overlapping windows can take over a minute with coverage.
+	it('bounds a PostgreSQL receipt prefix by ordinary messages, slots, time and missing anchors', { timeout: 120_000 }, async () => {
 		const id = hl.computeDmConvId(origin, 'alice', 'mod');
 		const conversationId = hl.toBase64Url(id);
 		const rows: MiChatMessage[] = [];
