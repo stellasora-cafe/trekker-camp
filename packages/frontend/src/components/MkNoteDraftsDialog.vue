@@ -40,6 +40,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</template>
 
 		<div class="_spacer">
+			<div v-if="tab === 'drafts'" class="_caption" style="margin-bottom: var(--MI-margin);">{{ i18n.ts._article.quota }} · <MkA to="/articles" class="_link" @click="cancel">{{ i18n.ts._article.name }}</MkA></div>
 			<MkPagination :key="tab" :paginator="tab === 'scheduled' ? scheduledPaginator : draftsPaginator" withControl>
 				<template #empty>
 					<MkResult type="empty" :text="i18n.ts._drafts.noDrafts"/>
@@ -189,6 +190,7 @@ const draftsPaginator = markRaw(new Paginator('notes/drafts/list', {
 	limit: 10,
 	params: {
 		scheduled: false,
+		isArticle: false,
 	},
 }));
 

@@ -12,6 +12,7 @@ import { RoleService } from '@/core/RoleService.js';
 import { IdService } from '@/core/IdService.js';
 import type { MiLocalUser, MiUser } from '@/models/User.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
+import { invalidArticle, validateArticle } from '@/misc/note-article.js';
 import { isRenote, isQuote } from '@/misc/is-renote.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { QueueService } from '@/core/QueueService.js';
@@ -107,6 +108,11 @@ export class NoteDraftService {
 
 		//#region check draft limit
 		const policies = await this.roleService.getUserPolicies(me.id);
+
+		// An article is always updated as a complete document, separate from regular drafts.
+		if ((draft.article != null) !== (data.article != null)) {
+			throw new IdentifiableError(invalidArticle.id, invalidArticle.message);
+		}
 
 		if (!draft.isActuallyScheduled && data.isActuallyScheduled) {
 			const currentScheduledCount = await this.noteDraftsRepository.countBy({
@@ -216,6 +222,8 @@ export class NoteDraftService {
 
 		//#region renote
 		let renote: MiNote | null = null;
+		if (data.article) validateArticle(data.article, files, data);
+
 		if (data.renoteId != null) {
 			renote = await this.notesRepository.findOneBy({ id: data.renoteId });
 

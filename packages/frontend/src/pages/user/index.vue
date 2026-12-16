@@ -8,6 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<div v-if="user">
 		<XHome v-if="tab === 'home'" :user="user" :refreshUser="refreshUser" @showMoreFiles="() => { tab = 'files'; }"/>
 		<XNotes v-else-if="tab === 'notes'" :user="user"/>
+		<XArticles v-else-if="tab === 'articles'" :user="user"/>
 		<XFiles v-else-if="tab === 'files'" :user="user"/>
 		<XActivity v-else-if="tab === 'activity'" :user="user"/>
 		<XAchievements v-else-if="tab === 'achievements'" :user="user"/>
@@ -38,6 +39,7 @@ import MkLoading from '@/components/global/MkLoading.vue';
 
 const XHome = defineAsyncComponent({ loader: loadUserHome, suspensible: false, loadingComponent: MkLoading });
 const XNotes = defineAsyncComponent(() => import('./notes.vue'));
+const XArticles = defineAsyncComponent(() => import('./articles.vue'));
 const XFiles = defineAsyncComponent(() => import('./files.vue'));
 const XActivity = defineAsyncComponent(() => import('./activity.vue'));
 const XAchievements = defineAsyncComponent(() => import('./achievements.vue'));
@@ -123,6 +125,10 @@ const headerTabs = computed(() => user.value ? [{
 	key: 'notes',
 	title: i18n.ts.notes,
 	icon: 'ti ti-pencil',
+}, {
+	key: 'articles',
+	title: i18n.ts._article.name,
+	icon: 'ti ti-article',
 }, {
 	key: 'files',
 	title: i18n.ts.files,

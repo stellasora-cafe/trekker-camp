@@ -68,8 +68,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<div :class="$style.text">
 						<span v-if="appearNote.isHidden" style="opacity: 0.5">({{ i18n.ts.private }})</span>
 						<MkA v-if="appearNote.replyId && !hideReplyTo" :class="$style.replyIcon" :to="`/notes/${appearNote.replyId}`"><i class="ti ti-arrow-back-up"></i></MkA>
+						<MkArticleCard v-if="appearNote.article" :note="appearNote"/>
 						<Mfm
-							v-if="appearNote.text"
+							v-else-if="!appearNote.article && appearNote.text"
 							:parsedNodes="collapsed ? collapsedParsed : parsed"
 							:text="appearNote.text" :files="appearNote.files"
 							:author="appearNote.user"
@@ -228,6 +229,7 @@ import MkNoteHeader from '@/components/MkNoteHeader.vue';
 import MkNoteSimple from '@/components/MkNoteSimple.vue';
 import { useNoteClick } from '@/composables/use-note-click.js';
 import MkReactionsViewer from '@/components/MkReactionsViewer.vue';
+import MkArticleCard from '@/components/MkArticleCard.vue';
 import MkMediaList from '@/components/MkMediaList.vue';
 import MkCwButton from '@/components/MkCwButton.vue';
 import MkPoll from '@/components/MkPoll.vue';
@@ -408,7 +410,7 @@ const keymap = {
 } as const satisfies Keymap;
 
 // 本文中に $[img N] で埋め込んだ添付は末尾の一覧に出さない
-const galleryFiles = filterUnreferencedFiles(appearNote.files ?? [], appearNote.text);
+const galleryFiles = appearNote.article ? [] : filterUnreferencedFiles(appearNote.files ?? [], appearNote.text);
 </script>
 
 <style lang="scss" module>

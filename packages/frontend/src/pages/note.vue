@@ -4,7 +4,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<PageWithHeader :actions="headerActions" :tabs="headerTabs">
+<ArticleReading v-if="note && isArticle" :key="note.id" :note="note" :initialTab="initialTab">
+	<div v-if="clips?.length" class="_gaps_s" :class="$style.articleClips">
+		<strong>{{ i18n.ts.clip }}</strong>
+		<MkClipPreview v-for="item in clips" :key="item.id" :clip="item"/>
+	</div>
+</ArticleReading>
+<PageWithHeader v-else :actions="headerActions" :tabs="headerTabs">
 	<div class="_spacer" style="--MI_SPACER-w: 800px;">
 		<Transition :name="prefer.s.animation ? 'fade' : ''" mode="out-in">
 			<div v-if="note">
@@ -61,6 +67,7 @@ import { $i } from '@/i.js';
 import { Paginator } from '@/utility/paginator.js';
 import { consumePrefetchedNote, getSeededNote, seedUserLite } from '@/utility/navigation-prefetch.js';
 
+const ArticleReading = defineAsyncComponent(() => import('./articles/reading.vue'));
 const MkNotesTimeline = defineAsyncComponent(() => import('@/components/MkNotesTimeline.vue'));
 const MkClipPreview = defineAsyncComponent(() => import('@/components/MkClipPreview.vue'));
 
@@ -73,6 +80,7 @@ const props = defineProps<{
 }>();
 
 const note = ref<null | Misskey.entities.Note>(CTX_NOTE);
+const isArticle = computed(() => note.value && getAppearNote(note.value)?.article != null);
 const clips = ref<Misskey.entities.Clip[]>();
 const showPrev = ref<'user' | 'channel' | false>(false);
 const showNext = ref<'user' | 'channel' | false>(false);
@@ -194,14 +202,14 @@ const headerActions = computed(() => []);
 const headerTabs = computed(() => []);
 
 definePage(() => ({
-	title: i18n.ts.note,
+	title: (note.value?.cw == null && note.value?.article?.title) || i18n.ts.note,
 	...note.value ? {
 		subtitle: dateString(note.value.createdAt),
 		avatar: note.value.user,
 		path: `/notes/${note.value.id}`,
 		share: {
-			title: i18n.tsx.noteOf({ user: note.value.user.name ?? note.value.user.username }),
-			text: note.value.text,
+			title: (note.value.cw == null && note.value.article?.title) || i18n.tsx.noteOf({ user: note.value.user.name ?? note.value.user.username }),
+			text: note.value.article ? note.value.cw ?? note.value.text : note.value.text,
 		},
 	} : {},
 }));
@@ -216,6 +224,8 @@ definePage(() => ({
 .fade-leave-to {
 	opacity: 0;
 }
+
+.articleClips { padding: 16px; }
 
 .loadNext,
 .loadPrev {

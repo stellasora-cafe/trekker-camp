@@ -10,6 +10,13 @@ import { MiUser } from './User.js';
 import { MiChannel } from './Channel.js';
 import type { MiDriveFile } from './DriveFile.js';
 
+export type NoteArticle = {
+	title: string;
+	intro?: string;
+	coverId: string | null;
+	length: number;
+};
+
 // Note: When you create a new index for existing column of this table,
 // it might be better to index concurrently under isConcurrentIndexMigrationEnabled flag
 // by editing generated migration file since this table is very large,
@@ -66,6 +73,13 @@ export class MiNote {
 		nullable: true,
 	})
 	public text: string | null;
+
+	@Column('jsonb', { nullable: true })
+	public article: NoteArticle | null;
+
+	// Keep long bodies out of timeline, notification and stream queries.
+	@Column('text', { nullable: true, select: false })
+	public articleBody?: string | null;
 
 	@Column('varchar', {
 		length: 256, nullable: true,

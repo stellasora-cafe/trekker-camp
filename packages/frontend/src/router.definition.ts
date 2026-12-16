@@ -339,6 +339,14 @@ export const ROUTE_DEF = [{
 	path: '/tags/:tag',
 	component: page(() => import('@/pages/tag.vue')),
 }, {
+	path: '/articles',
+	component: page(() => import('@/pages/articles/index.vue')),
+	loginRequired: true,
+}, {
+	path: '/articles/:draftId',
+	component: page(() => import('@/pages/articles/index.vue')),
+	loginRequired: true,
+}, {
 	path: '/pages/new',
 	component: page(() => import('@/pages/page-editor/page-editor.vue')),
 	loginRequired: true,

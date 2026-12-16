@@ -14560,6 +14560,340 @@ export interface Locale extends ILocale {
          */
         "mfm": string;
     };
+    "_article": {
+        /**
+         * 文章
+         */
+        "name": string;
+        /**
+         * 撰写
+         */
+        "write": string;
+        /**
+         * 撰写文章
+         */
+        "writeArticle": string;
+        /**
+         * 已发布
+         */
+        "published": string;
+        /**
+         * 接着写，或从新的一篇开始
+         */
+        "selectDraft": string;
+        /**
+         * 选择一篇文章阅读
+         */
+        "selectPublished": string;
+        /**
+         * 还没有文章草稿
+         */
+        "emptyDrafts": string;
+        /**
+         * 还没有发布过文章
+         */
+        "emptyPublished": string;
+        /**
+         * 无标题文章
+         */
+        "untitled": string;
+        /**
+         * 添加标题
+         */
+        "title": string;
+        /**
+         * 开始写作
+         */
+        "body": string;
+        /**
+         * 添加封面
+         */
+        "addCover": string;
+        /**
+         * 更换封面
+         */
+        "changeCover": string;
+        /**
+         * 移除封面
+         */
+        "removeCover": string;
+        /**
+         * 建议使用 5:2 的横图
+         */
+        "coverHint": string;
+        /**
+         * 请选择图片作为封面。
+         */
+        "imageRequired": string;
+        /**
+         * 请选择图片、动图或视频。
+         */
+        "mediaRequired": string;
+        /**
+         * 插入图片或视频
+         */
+        "insertMedia": string;
+        /**
+         * 嵌入营地帖子
+         */
+        "insertNote": string;
+        /**
+         * 粘贴营地帖子链接
+         */
+        "noteUrl": string;
+        /**
+         * 请输入本站的帖子链接。
+         */
+        "invalidNote": string;
+        /**
+         * 请输入有效的 HTTP 或 HTTPS 链接。
+         */
+        "invalidLink": string;
+        /**
+         * 添加链接
+         */
+        "link": string;
+        /**
+         * 移除链接
+         */
+        "unlink": string;
+        /**
+         * 链接文字
+         */
+        "linkText": string;
+        /**
+         * 文章格式
+         */
+        "toolbar": string;
+        /**
+         * 正文
+         */
+        "paragraph": string;
+        /**
+         * 大标题
+         */
+        "heading": string;
+        /**
+         * 小标题
+         */
+        "subheading": string;
+        /**
+         * 粗体
+         */
+        "bold": string;
+        /**
+         * 斜体
+         */
+        "italic": string;
+        /**
+         * 删除线
+         */
+        "strike": string;
+        /**
+         * 项目符号列表
+         */
+        "bullet": string;
+        /**
+         * 编号列表
+         */
+        "ordered": string;
+        /**
+         * 引用
+         */
+        "quote": string;
+        /**
+         * 增加缩进
+         */
+        "indent": string;
+        /**
+         * 减少缩进
+         */
+        "outdent": string;
+        /**
+         * 代码块
+         */
+        "code": string;
+        /**
+         * 撤销
+         */
+        "undo": string;
+        /**
+         * 重做
+         */
+        "redo": string;
+        /**
+         * 可视化编辑
+         */
+        "rich": string;
+        /**
+         * MFM 源码
+         */
+        "source": string;
+        /**
+         * 要添加装饰的文字
+         */
+        "effectText": string;
+        /**
+         * MFM 装饰
+         */
+        "mfm": string;
+        /**
+         * 阅读全文
+         */
+        "read": string;
+        /**
+         * 专注阅读
+         */
+        "enterReader": string;
+        /**
+         * 退出专注阅读
+         */
+        "leaveReader": string;
+        /**
+         * {n} 分钟阅读
+         */
+        "minutes": ParameterizedString<"n">;
+        /**
+         * 更多文章
+         */
+        "moreByAuthor": string;
+        /**
+         * 发布你的回复
+         */
+        "replyHint": string;
+        /**
+         * 导语（可选）
+         */
+        "intro": string;
+        /**
+         * 写几句介绍，显示在时间线和文章封面上方。
+         */
+        "introHint": string;
+        /**
+         * 编辑文章
+         */
+        "edit": string;
+        /**
+         * 先将全文保存为草稿，再撤下原帖。重新发布后会生成新链接，原帖的回应和转发不会保留。继续吗？
+         */
+        "editConfirm": string;
+        /**
+         * 删除这篇文章草稿？
+         */
+        "removeDraft": string;
+        /**
+         * 返回文章列表
+         */
+        "back": string;
+        /**
+         * 文章和普通帖子共用草稿额度
+         */
+        "quota": string;
+        /**
+         * {n} 字符
+         */
+        "length": ParameterizedString<"n">;
+        /**
+         * 正文超过 20 万字符，请缩短后再保存。
+         */
+        "full": string;
+        /**
+         * 正文引用的部分附件已失效，请移除引用或重新插入。
+         */
+        "missingMedia": string;
+        /**
+         * 原文有附件已失效，已保留原帖。请先备份正文和仍可用的附件。
+         */
+        "cannotEditMissingMedia": string;
+        /**
+         * 文章已删除或你没有阅读权限。
+         */
+        "missingArticle": string;
+        /**
+         * 每篇文章最多添加 100 个附件，含封面。
+         */
+        "fileLimit": string;
+        /**
+         * 文章附件
+         */
+        "attachments": string;
+        /**
+         * 插入正文
+         */
+        "insertAgain": string;
+        /**
+         * 正在保存
+         */
+        "saving": string;
+        /**
+         * 已保存
+         */
+        "saved": string;
+        /**
+         * 待保存
+         */
+        "unsaved": string;
+        /**
+         * 云端保存失败，已在此设备保留副本
+         */
+        "localOnly": string;
+        /**
+         * 保存失败，请重试或复制正文后再离开。
+         */
+        "saveFailed": string;
+        /**
+         * 在此设备上找到了未同步的改动，要恢复吗？
+         */
+        "restore": string;
+        /**
+         * 恢复本机草稿
+         */
+        "recover": string;
+        /**
+         * 删除本机保存的未同步副本？云端草稿会保留。
+         */
+        "discardLocal": string;
+        /**
+         * 关注你的人和你在导语或正文中提及的人都能阅读。发布前请检查 @ 提及。
+         */
+        "followersHint": string;
+        /**
+         * 发布文章
+         */
+        "publishTitle": string;
+        /**
+         * 谁可以阅读这篇文章？
+         */
+        "audience": string;
+        /**
+         * 文章将显示在你的个人主页和相应的时间线上。
+         */
+        "publishHint": string;
+        /**
+         * 文章已发布
+         */
+        "publishedToast": string;
+        /**
+         * 找不到这篇草稿，可能已经发布或被删除。
+         */
+        "draftMissing": string;
+        /**
+         * 展开编辑区
+         */
+        "expand": string;
+        /**
+         * 显示文章列表
+         */
+        "collapse": string;
+        /**
+         * 正在上传附件
+         */
+        "uploadInProgress": string;
+        /**
+         * 筛选文章
+         */
+        "filter": string;
+    };
     "_longNote": {
         /**
          * 有未保存的修改
@@ -15517,5 +15851,123 @@ export interface Locale extends ILocale {
          * 请勿泄露。
          */
         "keepCodePrivate": string;
+    };
+    "_potential": {
+        /**
+         * 潜能卡图鉴
+         */
+        "library": string;
+        /**
+         * 插入潜能卡
+         */
+        "insert": string;
+        /**
+         * 编辑潜能卡
+         */
+        "edit": string;
+        /**
+         * 双击卡片可编辑文字
+         */
+        "doubleClick": string;
+        /**
+         * 潜能卡资源暂时不可用
+         */
+        "unavailable": string;
+        /**
+         * 作者已修改
+         */
+        "customized": string;
+        /**
+         * 潜能详情
+         */
+        "detail": string;
+        /**
+         * 上一张
+         */
+        "previous": string;
+        /**
+         * 下一张
+         */
+        "next": string;
+        /**
+         * 核心
+         */
+        "core": string;
+        /**
+         * Lv. {n}
+         */
+        "level": ParameterizedString<"n">;
+        /**
+         * 搜索角色、潜能名称或 ID
+         */
+        "search": string;
+        /**
+         * 全部类别
+         */
+        "allCategories": string;
+        /**
+         * 没有符合条件的潜能卡
+         */
+        "noResults": string;
+        /**
+         * 已选 {n}/{max} 张
+         */
+        "selected": ParameterizedString<"n" | "max">;
+        /**
+         * 每行最多 {max} 张，可选同一张卡的不同等级。
+         */
+        "limit": ParameterizedString<"max">;
+        /**
+         * 卡片大小
+         */
+        "size": string;
+        /**
+         * 选择等级
+         */
+        "chooseLevel": string;
+        /**
+         * 已添加
+         */
+        "added": string;
+        /**
+         * 返回图鉴
+         */
+        "back": string;
+        /**
+         * 编辑文字
+         */
+        "editText": string;
+        /**
+         * 潜能名称
+         */
+        "name": string;
+        /**
+         * 角色
+         */
+        "character": string;
+        /**
+         * 简介
+         */
+        "brief": string;
+        /**
+         * 详细说明
+         */
+        "full": string;
+        /**
+         * 图鉴原文
+         */
+        "original": string;
+        /**
+         * 留空的内容会跟随读者的语言显示。填写后，所有读者都会看到你写的文字。
+         */
+        "languageHint": string;
+        /**
+         * 恢复自动语言
+         */
+        "restore": string;
+        /**
+         * 全部恢复自动语言
+         */
+        "restoreAll": string;
     };
 }

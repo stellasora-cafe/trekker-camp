@@ -101,6 +101,12 @@ export const navbarItemDef = reactive<{
 		show: computed(() => $i != null),
 		to: '/my/favorites',
 	},
+	articles: {
+		title: i18n.ts._article.name,
+		icon: 'ti ti-article',
+		show: computed(() => $i != null),
+		to: '/articles',
+	},
 	pages: {
 		title: i18n.ts.pages,
 		icon: 'ti ti-news',

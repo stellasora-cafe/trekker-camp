@@ -40,8 +40,10 @@ export class GetterService {
 	}
 
 	@bindThis
-	public async getNoteWithRelations(noteId: MiNote['id']) {
-		const note = await this.notesRepository.createQueryBuilder('note').setFindOptions({
+	public async getNoteWithRelations(noteId: MiNote['id'], withArticleBody = false) {
+		const query = this.notesRepository.createQueryBuilder('note');
+		if (withArticleBody) query.addSelect('note.articleBody');
+		const note = await query.setFindOptions({
 			where: { id: noteId },
 			relations: {
 				user: true,

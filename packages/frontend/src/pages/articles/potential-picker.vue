@@ -1,0 +1,526 @@
+<!--
+SPDX-FileCopyrightText: syuilo and misskey-project
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
+<template>
+<MkModalWindow
+	ref="dialog"
+	:width="800"
+	:height="710"
+	:withOkButton="true"
+	:okButtonDisabled="!cards.length"
+	@click="close"
+	@close="close"
+	@esc="close"
+	@ok="done"
+	@closed="emit('closed')"
+>
+	<template #header>{{ active ? t.edit : t.library }}</template>
+	<div v-if="failed" role="alert" :class="$style.empty">
+		{{ t.unavailable }}
+		<button v-if="active" type="button" class="_textButton" @click="back">{{ t.back }}</button>
+		<button type="button" class="_textButton" @click="retry">{{ i18n.ts.retry }}</button>
+	</div>
+	<MkLoading v-else-if="!catalog"/>
+	<div v-else-if="active" :class="$style.editor">
+		<div :class="$style.actions">
+			<button ref="backButton" type="button" class="_textButton" @click="back"><i class="ti ti-arrow-left"></i> {{ t.back }}</button>
+			<button type="button" class="_textButton" :disabled="!fields.some(field => active?.[field])" @click="restoreAll">{{ t.restoreAll }}</button>
+		</div>
+		<div :class="$style.preview">
+			<div :class="$style.sample"><PotentialTile :card="active" :entry="entry"/></div>
+			<div class="_gaps_s">
+				<select v-if="entry" v-model="active.level" :class="$style.control" :aria-label="t.chooseLevel">
+					<option
+						v-for="item in entry.levels" :key="item.level"
+						:value="item.level" :disabled="isSelected(entry.id, item.level, editing)"
+					>{{ levelLabel(item.level) }}</option>
+				</select>
+				<span v-else role="status">{{ t.unavailable }}</span>
+				<span :class="$style.hint">{{ t.languageHint }}</span>
+			</div>
+		</div>
+		<div :class="$style.fields">
+			<div v-for="field in fields" :key="field" :class="$style.field">
+				<div :class="$style.actions">
+					<strong>{{ t[field] }}</strong>
+					<button v-if="active[field]" type="button" class="_textButton" :aria-label="t.restore + ' · ' + t[field]" @click="restore(field)">
+						<i class="ti ti-restore"></i> {{ t.restore }}
+					</button>
+				</div>
+				<textarea
+					v-model="active[field]"
+					:class="$style.control" :rows="field === 'full' ? 5 : field === 'brief' ? 3 : 1"
+					:aria-label="t[field]" :placeholder="original?.[field]"
+				></textarea>
+				<details v-if="original?.[field]" :class="$style.original">
+					<summary>{{ t.original }}</summary>
+					<div class="_selectable">{{ original[field] }}</div>
+				</details>
+			</div>
+		</div>
+	</div>
+	<div v-else :class="$style.library">
+		<div :class="$style.filters">
+			<input ref="search" v-model="query" type="search" :class="$style.control" :aria-label="t.search" :placeholder="t.search">
+			<select v-model="category" :class="$style.control" :aria-label="i18n.ts.category">
+				<option value="">{{ t.allCategories }}</option>
+				<option v-for="[key, label] in categories" :key="key" :value="key">{{ label }}</option>
+			</select>
+		</div>
+		<div ref="results" :class="$style.results">
+			<div v-if="!matches.length" :class="$style.empty" role="status">{{ t.noResults }}</div>
+			<div v-else :class="$style.grid">
+				<div v-for="choice in choices" :key="choice.entry.id" :class="$style.choice">
+					<button
+						type="button" class="_button" :class="[$style.tile, { [$style.picked]: choice.selected }]"
+						:aria-label="addLabel(choice)" :disabled="choice.selected || full" @click="add(choice.card)"
+					>
+						<PotentialTile :entry="choice.entry" :card="choice.card"/>
+					</button>
+					<div :class="$style.tools">
+						<select
+							:value="choice.card.level" :class="$style.control"
+							:aria-label="t.chooseLevel + ' · ' + choice.entry.name"
+							@change="setLevel(choice.entry.id, $event)"
+						>
+							<option v-for="item in choice.entry.levels" :key="item.level" :value="item.level">{{ levelLabel(item.level) }}</option>
+						</select>
+						<button
+							v-tooltip="choice.selected ? t.added : i18n.ts.add"
+							type="button" class="_button" :class="$style.add"
+							:aria-label="addLabel(choice)" :disabled="choice.selected || full" @click="add(choice.card)"
+						>
+							<i :class="choice.selected ? 'ti ti-check' : 'ti ti-plus'"></i>
+						</button>
+					</div>
+				</div>
+			</div>
+			<MkButton v-if="matches.length > shown" :class="$style.more" rounded @click="shown += pageSize">{{ i18n.ts.loadMore }}</MkButton>
+		</div>
+	</div>
+	<template v-if="!active" #footer>
+		<div :class="$style.actions">
+			<strong role="status">{{ i18n.tsx._potential.selected({ n: cards.length, max: rowLimit }) }}</strong>
+			<div :class="$style.sizes" role="group" :aria-label="t.size">
+				<span>{{ t.size }}</span>
+				<button
+					v-for="(label, key) in sizes" :key="key" type="button" class="_button"
+					:aria-pressed="size === key" @click="size = key"
+				>{{ label }}</button>
+			</div>
+		</div>
+		<ol v-if="cards.length" ref="selected" :class="$style.selected">
+			<li v-for="(card, index) in cards" :key="index">
+				<button
+					v-tooltip="t.editText" type="button" class="_button" :class="$style.edit"
+					:aria-label="t.editText + ' · ' + cardLabel(card) + ' · ' + levelLabel(card.level)" @click="edit(index)"
+				>
+					<span :class="$style.number">{{ index + 1 }}</span>
+					<span :class="$style.label">
+						<strong class="_ellipsis">{{ cardLabel(card) }}</strong>
+						<small>{{ levelLabel(card.level) }} <i class="ti ti-pencil"></i></small>
+					</span>
+				</button>
+				<button
+					type="button" class="_button" :class="$style.remove" :aria-label="i18n.ts.remove + ' · ' + cardLabel(card) + ' · ' + levelLabel(card.level)"
+					@click="cards.splice(index, 1)"
+				><i class="ti ti-x"></i></button>
+			</li>
+		</ol>
+		<div v-else :class="$style.hint">{{ i18n.tsx._potential.limit({ max: rowLimit }) }}</div>
+	</template>
+</MkModalWindow>
+</template>
+
+<script lang="ts" setup>
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
+import { i18n } from '@/i18n.js';
+import MkModalWindow from '@/components/MkModalWindow.vue';
+import MkButton from '@/components/MkButton.vue';
+import PotentialTile from './potential-tile.vue';
+import { usePotentialCatalog } from './potential-catalog.js';
+import { potentialText, rowLimit } from './potential.js';
+import type { PotentialCard, PotentialRef, PotentialRow } from './potential.js';
+
+const props = defineProps<{
+	initial?: PotentialRow;
+	editIndex?: number;
+}>();
+const emit = defineEmits<{
+	(ev: 'done', row: PotentialRow): void;
+	(ev: 'closed'): void;
+}>();
+
+const t = i18n.ts._potential;
+const fields = ['name', 'character', 'brief', 'full'] as const;
+const sizes = { s: i18n.ts.small, m: i18n.ts.medium, l: i18n.ts.large };
+const pageSize = 20;
+const dialog = useTemplateRef('dialog');
+const search = useTemplateRef('search');
+const backButton = useTemplateRef('backButton');
+const results = useTemplateRef('results');
+const selected = useTemplateRef('selected');
+const { catalog, failed, retry } = usePotentialCatalog();
+const size = ref<PotentialRow['size']>(props.initial?.size ?? 'm');
+const cards = ref<PotentialRef[]>(props.initial?.cards.map(card => ({ ...card })) ?? []);
+const editing = ref(props.editIndex);
+const active = computed(() => editing.value == null ? undefined : cards.value[editing.value]);
+const entry = computed(() => active.value && catalog.value?.get(active.value.id));
+const original = computed(() => entry.value && active.value
+	? potentialText({ id: entry.value.id, level: active.value.level }, entry.value)
+	: undefined);
+const full = computed(() => cards.value.length >= rowLimit);
+const query = ref('');
+const category = ref('');
+const levels = ref<Record<number, number>>({});
+const shown = ref(pageSize);
+const entries = computed(() => Array.from(catalog.value?.values() ?? []).filter(item => item.levels.length));
+const categories = computed(() => Array.from(new Map(entries.value.map(item => [item.category, item.categoryLabel] as const))));
+const matches = computed(() => {
+	const terms = query.value.toLowerCase().trim().split(/\s+/);
+	return entries.value.filter(item => {
+		if (category.value && category.value !== item.category) return false;
+		if (!terms[0]) return true;
+		const text = [item.name, item.character, item.id, item.characterId].join(' ').toLowerCase();
+		return terms.every(term => text.includes(term));
+	});
+});
+const choices = computed(() => matches.value.slice(0, shown.value).map(item => {
+	const card = { id: item.id, level: levels.value[item.id] ?? item.levels[0].level };
+	return { entry: item, card, selected: isSelected(card.id, card.level) };
+}));
+let libraryScroll = 0;
+
+watch([query, category], () => {
+	shown.value = pageSize;
+	if (results.value) results.value.scrollTop = 0;
+});
+
+function levelLabel(level: number): string {
+	return level ? i18n.tsx._potential.level({ n: level }) : t.core;
+}
+
+function cardLabel(card: PotentialRef): string {
+	return potentialText(card, catalog.value?.get(card.id)).name;
+}
+
+function addLabel(choice: { entry: PotentialCard; card: PotentialRef; selected: boolean }): string {
+	return [choice.selected ? t.added : i18n.ts.add, choice.entry.character, choice.entry.name, levelLabel(choice.card.level)].join(' · ');
+}
+
+function isSelected(id: number, level: number, except?: number): boolean {
+	return cards.value.some((card, index) => index !== except && card.id === id && card.level === level);
+}
+
+function setLevel(id: number, event: Event) {
+	levels.value[id] = Number((event.target as HTMLSelectElement).value);
+}
+
+async function add(card: PotentialRef) {
+	if (full.value || isSelected(card.id, card.level)) return;
+	cards.value.push({ ...card });
+	await nextTick();
+	if (selected.value) selected.value.scrollLeft = selected.value.scrollWidth;
+}
+
+async function edit(index: number) {
+	libraryScroll = results.value?.scrollTop ?? 0;
+	editing.value = index;
+	await nextTick();
+	backButton.value?.focus();
+}
+
+async function back() {
+	editing.value = undefined;
+	await nextTick();
+	if (results.value) results.value.scrollTop = libraryScroll;
+	search.value?.focus({ preventScroll: true });
+}
+
+function restore(field: typeof fields[number]) {
+	if (active.value) delete active.value[field];
+}
+
+function restoreAll() {
+	for (const field of fields) restore(field);
+}
+
+function done() {
+	if (!cards.value.length || cards.value.length > rowLimit) return;
+	const row = cards.value.map(card => {
+		const copy = { ...card };
+		for (const field of fields) {
+			if (!copy[field]?.trim()) delete copy[field];
+		}
+		return copy;
+	});
+	emit('done', { cards: row, size: size.value });
+	close();
+}
+
+function close() {
+	dialog.value?.close();
+}
+</script>
+
+<style lang="scss" module>
+.library {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+.filters {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(88px, 30%);
+	gap: 8px;
+	padding: var(--MI-margin);
+	background: var(--MI_THEME-panel);
+	border-bottom: 1px solid var(--MI_THEME-divider);
+}
+
+.control {
+	box-sizing: border-box;
+	width: 100%;
+	min-width: 0;
+	padding: 8px 10px;
+	border-radius: 9px;
+	background: var(--MI_THEME-panel);
+	border: 1px solid var(--MI_THEME-inputBorder);
+	color: var(--MI_THEME-fg);
+	font: inherit;
+	line-height: 1.5;
+
+	&:focus {
+		border-color: var(--MI_THEME-accent);
+		outline: 2px solid var(--MI_THEME-focus);
+	}
+}
+
+.results {
+	flex: 1;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: var(--MI-margin);
+}
+
+.empty {
+	padding: 32px var(--MI-margin);
+	text-align: center;
+	line-height: 2;
+}
+
+.grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(128px, 100%), 1fr));
+	gap: 18px 12px;
+}
+
+.choice {
+	min-width: 0;
+	width: 100%;
+	max-width: 160px;
+	justify-self: center;
+}
+
+.tile {
+	display: block;
+	width: 100%;
+	border-radius: 6px;
+
+	&:hover:not(:disabled),
+	&.picked {
+		outline: 2px solid var(--MI_THEME-accent);
+		outline-offset: 2px;
+	}
+}
+
+.tools {
+	margin-top: 8px;
+	display: flex;
+	gap: 6px;
+
+	.control {
+		flex: 1;
+		padding: 4px;
+		font-size: 0.9em;
+	}
+}
+
+.add, .remove, .sizes button {
+	display: grid;
+	place-items: center;
+	width: 34px;
+	min-height: 34px;
+	border-radius: 8px;
+}
+
+.add, .sizes [aria-pressed=true] {
+	background: var(--MI_THEME-accent);
+	color: var(--MI_THEME-fgOnAccent);
+}
+
+.add:disabled {
+	background: var(--MI_THEME-buttonBg);
+	color: var(--MI_THEME-fg);
+}
+
+.more {
+	display: block;
+	margin: 20px auto 0;
+}
+
+.actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.sizes {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	font-size: 0.94em;
+
+	span { margin-right: 4px; }
+	button:hover:not([aria-pressed=true]) { background: var(--MI_THEME-buttonHoverBg); }
+}
+
+.actions + .hint {
+	display: block;
+	margin-top: 6px;
+}
+
+.selected {
+	display: flex;
+	list-style: none;
+	gap: 8px;
+	overflow-x: auto;
+	overscroll-behavior: contain;
+	padding: 4px 2px;
+	margin: 4px 0 0;
+
+	li {
+		flex: none;
+		display: flex;
+		align-items: center;
+		border-radius: var(--MI-radius);
+		background: var(--MI_THEME-panel);
+		border: 1px solid var(--MI_THEME-divider);
+	}
+}
+
+.edit {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	text-align: start;
+	padding: 7px 4px 7px 8px;
+
+	&:hover { color: var(--MI_THEME-accent); }
+}
+
+.remove:hover {
+	color: var(--MI_THEME-error);
+}
+
+.number {
+	display: grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+	background: var(--MI_THEME-accentedBg);
+	color: var(--MI_THEME-accent);
+}
+
+.label {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	min-width: 48px;
+	max-width: 100px;
+	gap: 2px;
+
+	small { color: var(--MI_THEME-accent); }
+}
+
+.hint, .original {
+	font-size: 0.9em;
+	line-height: 1.6;
+}
+
+.editor {
+	display: grid;
+	grid-template-columns: 180px minmax(0, 1fr);
+	gap: 20px;
+	padding: var(--MI-margin);
+
+	> .actions { grid-column: 1 / -1; }
+}
+
+.preview {
+	display: grid;
+	align-self: start;
+	gap: 14px;
+}
+
+.sample {
+	width: 100%;
+	max-width: 180px;
+}
+
+.fields {
+	display: grid;
+	gap: 16px;
+}
+
+.field {
+	display: grid;
+	gap: 6px;
+	min-width: 0;
+
+	textarea {
+		resize: vertical;
+		min-height: 40px;
+	}
+
+	.actions button {
+		font-size: 0.9em;
+	}
+}
+
+.original {
+	summary {
+		cursor: pointer;
+		color: var(--MI_THEME-link);
+	}
+
+	div {
+		margin-top: 5px;
+		padding: 10px;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		border-radius: 8px;
+		background: var(--MI_THEME-panel);
+	}
+}
+
+@container (max-width: 560px) {
+	.editor {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 12px;
+	}
+
+	.preview {
+		grid-template-columns: 100px minmax(0, 1fr);
+		align-items: center;
+	}
+
+	.control { font-size: 16px; }
+	.grid { gap: 14px 10px; }
+}
+</style>

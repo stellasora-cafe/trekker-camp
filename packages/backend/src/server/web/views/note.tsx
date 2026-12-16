@@ -14,11 +14,14 @@ export function NotePage(props: CommonProps<{
 	note: Packed<'Note'>;
 	profile: MiUserProfile;
 }>) {
-	const title = props.note.user.name ? `${props.note.user.name} (@${props.note.user.username}${props.note.user.host ? `@${props.note.user.host}` : ''})` : `@${props.note.user.username}${props.note.user.host ? `@${props.note.user.host}` : ''}`
+	const author = props.note.user.name ? `${props.note.user.name} (@${props.note.user.username}${props.note.user.host ? `@${props.note.user.host}` : ''})` : `@${props.note.user.username}${props.note.user.host ? `@${props.note.user.host}` : ''}`
+	const article = props.note.cw == null ? props.note.article : undefined;
+	const title = article ? article.title + ' · ' + author : author;
 	const isRenote = isRenotePacked(props.note);
-	const images = (props.note.files ?? []).filter(f => f.type.startsWith('image/'));
-	const videos = (props.note.files ?? []).filter(f => f.type.startsWith('video/'));
-	const summary = getNoteSummary(props.note);
+	const images = (props.note.files ?? []).filter(f => f.type.startsWith('image/') &&
+		(!props.note.article || (article?.coverId === f.id && !f.isSensitive)));
+	const videos = (props.note.article ? [] : props.note.files ?? []).filter(f => f.type.startsWith('video/'));
+	const summary = article && props.note.text ? props.note.text : getNoteSummary(props.note);
 
 	function ogBlock() {
 		return (

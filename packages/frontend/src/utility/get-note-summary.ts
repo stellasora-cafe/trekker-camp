@@ -52,6 +52,8 @@ export const getNoteSummary = (note?: Misskey.entities.Note | Misskey.entities.N
 	// 本文
 	if (note.cw != null) {
 		summary += note.cw;
+	} else if (note.article) {
+		summary += note.article.title;
 	} else {
 		summary += note.text ? note.text : '';
 	}

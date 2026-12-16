@@ -5030,6 +5030,14 @@ export type components = {
             /** Format: date-time */
             deletedAt?: string | null;
             text: string | null;
+            article?: {
+                body?: string;
+                intro?: string;
+                length: number;
+                title: string;
+                /** Format: id */
+                coverId: string | null;
+            };
             cw?: string | null;
             /** Format: id */
             userId: string;
@@ -5108,6 +5116,14 @@ export type components = {
             /** Format: date-time */
             createdAt: string;
             text: string | null;
+            article?: {
+                body?: string;
+                intro?: string;
+                length: number;
+                title: string;
+                /** Format: id */
+                coverId: string | null;
+            };
             cw: string | null;
             /** Format: id */
             userId: string;
@@ -35492,6 +35508,16 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    article?: {
+                        title: string;
+                        intro?: string;
+                        /** Format: misskey:id */
+                        coverId: string | null;
+                        fileIds?: string[];
+                        body: string;
+                    };
+                    /** Format: misskey:id */
+                    articleDraftId?: string;
                     /**
                      * @default public
                      * @enum {string}
@@ -35732,6 +35758,14 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    article?: {
+                        title: string;
+                        intro?: string;
+                        /** Format: misskey:id */
+                        coverId: string | null;
+                        fileIds?: string[];
+                        body: string;
+                    };
                     /**
                      * @default public
                      * @enum {string}
@@ -35911,6 +35945,9 @@ export interface operations {
                     sinceDate?: number;
                     untilDate?: number;
                     scheduled?: boolean | null;
+                    isArticle?: boolean;
+                    /** Format: misskey:id */
+                    draftId?: string;
                 };
             };
         };
@@ -35977,6 +36014,14 @@ export interface operations {
                 'application/json': {
                     /** Format: misskey:id */
                     draftId: string;
+                    article?: {
+                        title: string;
+                        intro?: string;
+                        /** Format: misskey:id */
+                        coverId: string | null;
+                        fileIds?: string[];
+                        body: string;
+                    };
                     /** @enum {string} */
                     visibility?: 'public' | 'home' | 'followers' | 'specified';
                     visibleUserIds?: string[];
@@ -37270,6 +37315,8 @@ export interface operations {
                 'application/json': {
                     /** Format: misskey:id */
                     noteId: string;
+                    /** @default false */
+                    withArticleBody?: boolean;
                 };
             };
         };
@@ -42459,6 +42506,8 @@ export interface operations {
                     allowPartial?: boolean;
                     /** @default false */
                     withFiles?: boolean;
+                    /** @default false */
+                    withArticlesOnly?: boolean;
                 };
             };
         };

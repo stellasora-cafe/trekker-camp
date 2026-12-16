@@ -8,6 +8,8 @@ import { In } from 'typeorm';
 import { Inject, Injectable } from '@nestjs/common';
 import { MAX_NOTE_TEXT_LENGTH } from '@/const.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
+import { articleParam } from '@/server/api/note-article.js';
+import { articleMetadata, invalidArticle } from '@/misc/note-article.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { NoteCreateService } from '@/core/NoteCreateService.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
@@ -40,6 +42,12 @@ export const meta = {
 	},
 
 	errors: {
+		invalidArticle,
+		articleDraftUnavailable: {
+			message: 'The article draft is no longer available.',
+			code: 'ARTICLE_DRAFT_UNAVAILABLE',
+			id: '54068aef-3c44-4595-8942-b5762c5eb67b',
+		},
 		federationDisabled,
 		noSuchRenoteTarget: {
 			message: 'No such renote target.',
@@ -130,6 +138,8 @@ export const meta = {
 export const paramDef = {
 	type: 'object',
 	properties: {
+		article: articleParam,
+		articleDraftId: { type: 'string', format: 'misskey:id' },
 		visibility: { type: 'string', enum: ['public', 'home', 'followers', 'specified'], default: 'public' },
 		visibleUserIds: { type: 'array', uniqueItems: true, items: {
 			type: 'string', format: 'misskey:id',
@@ -187,6 +197,7 @@ export const paramDef = {
 	// (re)note with text, files and poll are optional
 	if: {
 		properties: {
+			article: { type: 'null' },
 			renoteId: {
 				type: 'null',
 			},
@@ -220,22 +231,33 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private noteEntityService: NoteEntityService,
 		private noteCreateService: NoteCreateService,
 	) {
-		super(meta, paramDef, async (ps, me) => {
+		super(meta, paramDef, async (ps, me, token) => {
+			if (ps.articleDraftId != null && (!ps.article || (token && !token.permission.includes('write:account')))) {
+				throw new ApiError(meta.errors.articleDraftUnavailable);
+			}
+			if (ps.article) {
+				ps.article.title = ps.article.title.trim();
+				ps.article.intro = ps.article.intro?.trim() || undefined;
+				ps.article.body = ps.article.body.trim();
+				if (!ps.article.title || !ps.article.body || ps.text != null || ps.poll || ps.fileIds || ps.mediaIds) throw new ApiError(meta.errors.invalidArticle);
+			}
 			try {
 				const note = await this.noteCreateService.fetchAndCreate(me, {
 					preloadAuthor: true,
 					createdAt: new Date(),
-					fileIds: ps.fileIds ?? ps.mediaIds ?? [],
+					fileIds: ps.article?.fileIds ?? ps.fileIds ?? ps.mediaIds ?? [],
 					poll: ps.poll ? {
 						choices: ps.poll.choices,
 						multiple: ps.poll.multiple ?? false,
 						expiresAt: ps.poll.expiredAfter ? new Date(Date.now() + ps.poll.expiredAfter) : ps.poll.expiresAt ? new Date(ps.poll.expiresAt) : null,
 					} : null,
-					text: ps.text ?? null,
+					article: ps.article ? articleMetadata(ps.article) : null,
+					articleDraftId: ps.articleDraftId,
+					text: ps.article?.body ?? ps.text ?? null,
 					replyId: ps.replyId ?? null,
 					renoteId: ps.renoteId ?? null,
 					cw: ps.cw ?? null,
-					localOnly: ps.localOnly,
+					localOnly: ps.article ? true : ps.localOnly,
 					reactionAcceptance: ps.reactionAcceptance,
 					visibility: ps.visibility,
 					visibleUserIds: ps.visibleUserIds ?? [],
@@ -251,6 +273,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			} catch (err) {
 				// TODO: 他のErrorもここでキャッチしてエラーメッセージを当てるようにしたい
 				if (err instanceof IdentifiableError) {
+					if (err.id === invalidArticle.id) throw new ApiError(meta.errors.invalidArticle);
+					if (err.id === meta.errors.articleDraftUnavailable.id) throw new ApiError(meta.errors.articleDraftUnavailable);
 					if (err.id === '689ee33f-f97c-479a-ac49-1b9f8140af99') {
 						throw new ApiError(meta.errors.containsProhibitedWords);
 					} else if (err.id === '9f466dab-c856-48cd-9e65-ff90ff750580') {
