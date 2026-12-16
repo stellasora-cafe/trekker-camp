@@ -1,15 +1,11 @@
 ---
 name: working-on-frontend
-description: 编辑或添加 packages/frontend/ 下的代码，或修改 locales/zh-CN.yml 中面向前端的界面文案时必须使用。涵盖 Vue 3 组件、国际化、SCSS Modules、Storybook、无障碍及独立授权美术的运行时加载。本仓库语言规则以 AGENTS.md 为准；使用过其他技能后进入前端实现阶段仍须阅读。
+description: 修改 packages/frontend/ 或 locales/zh-CN.yml 前端文案时使用，涵盖 Vue、国际化、样式、无障碍和素材加载。
 ---
 
 # working-on-frontend
 
-编辑 `packages/frontend/`（Misskey Web 客户端）时，首先阅读本技能。这里汇集 Vue 3 单文件组件、SCSS Modules、国际化、`os.*`、Storybook 和无障碍的**操作步骤**与**背景知识**。
-
-SKILL.md 本身仅作为参考文件索引。具体步骤和规范应按需读取对应文件。
-
-**使用过其他技能也不能免除本要求。** 即使已调用 `brainstorming`、`writing-plans` 或其他上游技能，进入涉及 `packages/frontend/` 的实现阶段时，仍须调用本技能。
+按改动选择相关参考资料。
 
 ## 按任务组织的工作流（tasks）
 
@@ -30,9 +26,3 @@ SKILL.md 本身仅作为参考文件索引。具体步骤和规范应按需读�
 - `os.alert`、`os.confirm`、`os.popup` 等界面辅助函数（禁止直接调用浏览器原生 `alert()`）→ [references/knowledge/os-api.md](references/knowledge/os-api.md)
 - 配套 `*.stories.impl.ts` 规则，以及多示例、argTypes、layout 和 action 模式 → [references/knowledge/storybook.md](references/knowledge/storybook.md)
 - 前端 Vitest、Playwright 端到端测试的编写方法和前置条件 → [references/knowledge/frontend-testing.md](references/knowledge/frontend-testing.md)
-
-## 必须完成的最终检查
-
-提交前端修改或创建 PR 前，必须遵循 [shipping-misskey-change](../shipping-misskey-change/SKILL.md) 的最终检查清单。
-
-添加或修改 `.vue` 文件后，可在此阶段通过 Task 启动 [vue-component-reviewer](../../agents/vue-component-reviewer.md) 代理。它从审查角度检查本技能的规范，帮助发现命名、国际化、SCSS 变量、无障碍及配套 Storybook 示例的问题。

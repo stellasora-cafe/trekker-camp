@@ -113,18 +113,9 @@ git diff --name-only "$BASE"...HEAD -- packages/misskey-js/src/autogen/
 
 **不限制 describe 标签格式**。已有测试使用人类可读标签，如 `describe('Note', ...)`；无需采用端点路径形式。
 
-## 输出格式
+## 审查结果
 
-按优先级列出问题，包含文件、行号、具体原因及修复方式：
-
-```text
-## 🔴 Critical
-- packages/backend/src/server/api/endpoints/foo/bar.ts:23
-  meta.errors.fooError.id 不符合 UUID v4 格式，实际值为 'xxx-xxx'。
-  使用 node -e "console.log(crypto.randomUUID())" 重新生成。
-```
-
-其他级别使用 `🟡 Major`、`🔵 Minor`。不列出通过的检查。全部通过时简短回复 `✅ 本次审查未发现问题`。
+按影响排序，给出文件位置、触发条件、实际后果和可行修复。没有发现时简要说明审查范围和未覆盖的关键路径。
 
 ## 参考
 
