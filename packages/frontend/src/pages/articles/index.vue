@@ -9,13 +9,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<div :class="[$style.columns, { [$style.focus]: expanded && draftId, [$style.writing]: draftId }]">
 			<aside :class="$style.list">
 				<header :class="$style.controls">
-					<label :class="$style.filter">
-						<select v-model="tab" :aria-label="t.filter">
-							<option value="drafts">{{ i18n.ts.drafts }}</option>
-							<option value="published">{{ t.published }}</option>
-						</select>
-						<i class="ti ti-chevron-down"></i>
-					</label>
+					<div :class="$style.filter" role="group" :aria-label="t.filter">
+						<button type="button" class="_button" :aria-pressed="tab === 'drafts'" @click="tab = 'drafts'">{{ i18n.ts.drafts }}</button>
+						<button type="button" class="_button" :aria-pressed="tab === 'published'" @click="tab = 'published'">{{ t.published }}</button>
+					</div>
 					<button type="button" class="_button" :class="$style.write" @click="write"><i class="ti ti-feather"></i> {{ t.write }}</button>
 				</header>
 				<template v-if="tab === 'drafts'">
@@ -210,31 +207,38 @@ definePage(() => ({ title: t.name, icon: 'ti ti-article' }));
 	position: sticky;
 	top: 0;
 	z-index: 1;
-	height: 52px;
+	min-height: 52px;
+	gap: 6px;
+	flex-wrap: wrap;
 	padding-inline: 16px;
 	border-bottom: 1px solid var(--MI_THEME-divider);
 	background: var(--MI_THEME-panel);
 }
 
 .filter {
-	position: relative;
-	font-weight: bold;
-	select {
-		appearance: none;
-		color: inherit;
-		background: var(--MI_THEME-panel);
-		font: inherit;
-		cursor: pointer;
-		border: 0;
-		padding: 8px 24px 8px 0;
+	padding: 3px;
+	background: var(--MI_THEME-bg);
+	border-radius: 99px;
+	font-size: 0.9em;
+
+	button {
+		padding: 7px 12px;
+		border-radius: inherit;
+		font-weight: 600;
+		white-space: nowrap;
+		&:hover { color: var(--MI_THEME-accent); }
+		&[aria-pressed=true] {
+			color: var(--MI_THEME-accent);
+			background: var(--MI_THEME-panel);
+			box-shadow: 0 1px 4px var(--MI_THEME-shadow);
+		}
 	}
-	i { position: absolute; right: 0; pointer-events: none; }
 }
 
 .write {
 	background: var(--MI_THEME-accent);
 	color: var(--MI_THEME-fgOnAccent);
-	padding: 9px 20px;
+	padding: 9px 14px;
 	font-size: 0.95em;
 	font-weight: bold;
 	border-radius: 999px;

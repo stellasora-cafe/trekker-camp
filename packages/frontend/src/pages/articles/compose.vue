@@ -55,7 +55,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 		</RichEditor>
 		<details v-if="form.files.length && !preview" :class="$style.files">
-			<summary>{{ t.attachments }} ({{ form.files.length }}/{{ articleFileLimit }})</summary>
+			<summary><i class="ti ti-chevron-right"></i> {{ t.attachments }} ({{ form.files.length }}/{{ articleFileLimit }})</summary>
 			<div v-for="(file, index) in form.files" :key="file.id" :class="$style.file">
 				<span>{{ index + 1 }}</span>
 				<span class="_ellipsis">{{ file.name }}</span>
@@ -443,6 +443,7 @@ defineExpose({ leave });
 	line-height: 1.32;
 	letter-spacing: -0.02em;
 	resize: none;
+	&::placeholder { color: var(--MI_THEME-fg); opacity: 0.48; }
 	field-sizing: content;
 	@supports (field-sizing: content) { overflow: hidden; }
 	outline: none;
@@ -506,7 +507,17 @@ defineExpose({ leave });
 		small { display: block; margin-top: 3px; opacity: 0.75; line-height: 1.45; }
 		&:hover { background: var(--MI_THEME-panelHighlight); }
 		&.picked { background: var(--MI_THEME-accentedBg); }
-		input { accent-color: var(--MI_THEME-accent); }
+		input {
+			appearance: none;
+			width: 18px;
+			height: 18px;
+			margin: 0;
+			border-radius: 50%;
+			border: 2px solid var(--MI_THEME-inputBorder);
+			background: var(--MI_THEME-panel);
+			&:checked { border: 5px solid var(--MI_THEME-accent); }
+			&:focus-visible { outline: 2px solid var(--MI_THEME-accent); outline-offset: 2px; }
+		}
 	}
 }
 
@@ -544,4 +555,15 @@ defineExpose({ leave });
 @container (max-width: 370px) {
 	.save span { display: none; }
 }
+
+.files > summary {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	list-style: none;
+	&::-webkit-details-marker { display: none; }
+	i { color: var(--MI_THEME-accent); font-size: 0.9em; }
+}
+
+.files[open] > summary i { transform: rotate(90deg); }
 </style>

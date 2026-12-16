@@ -31,12 +31,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<div :class="$style.preview">
 			<div :class="$style.sample"><PotentialTile :card="active" :entry="entry"/></div>
 			<div class="_gaps_s">
-				<select v-if="entry" v-model="active.level" :class="$style.control" :aria-label="t.chooseLevel">
-					<option
-						v-for="item in entry.levels" :key="item.level"
-						:value="item.level" :disabled="isSelected(entry.id, item.level, editing)"
-					>{{ levelLabel(item.level) }}</option>
-				</select>
+				<button
+					v-if="entry" type="button" class="_button" :class="[$style.control, $style.menu]"
+					:aria-label="t.chooseLevel + ' · ' + levelLabel(active.level)" :disabled="entry.levels.length === 1"
+					aria-haspopup="menu" @click="chooseLevel($event, entry, active, true)"
+				>
+					{{ levelLabel(active.level) }} <i v-if="entry.levels.length > 1" class="ti ti-chevron-down"></i>
+				</button>
 				<span v-else role="status">{{ t.unavailable }}</span>
 				<span :class="$style.hint">{{ t.languageHint }}</span>
 			</div>
@@ -55,7 +56,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					:aria-label="t[field]" :placeholder="original?.[field]"
 				></textarea>
 				<details v-if="original?.[field]" :class="$style.original">
-					<summary>{{ t.original }}</summary>
+					<summary><i class="ti ti-chevron-right"></i> {{ t.original }}</summary>
 					<div class="_selectable">{{ original[field] }}</div>
 				</details>
 			</div>
@@ -64,10 +65,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<div v-else :class="$style.library">
 		<div :class="$style.filters">
 			<input ref="search" v-model="query" type="search" :class="$style.control" :aria-label="t.search" :placeholder="t.search">
-			<select v-model="category" :class="$style.control" :aria-label="i18n.ts.category">
-				<option value="">{{ t.allCategories }}</option>
-				<option v-for="[key, label] in categories" :key="key" :value="key">{{ label }}</option>
-			</select>
+			<button type="button" class="_button" :class="[$style.control, $style.menu]" aria-haspopup="menu" @click="chooseCategory">
+				<span class="_ellipsis">{{ categoryLabel }}</span><i class="ti ti-chevron-down"></i>
+			</button>
 		</div>
 		<div ref="results" :class="$style.results">
 			<div v-if="!matches.length" :class="$style.empty" role="status">{{ t.noResults }}</div>
@@ -80,13 +80,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<PotentialTile :entry="choice.entry" :card="choice.card"/>
 					</button>
 					<div :class="$style.tools">
-						<select
-							:value="choice.card.level" :class="$style.control"
-							:aria-label="t.chooseLevel + ' · ' + choice.entry.name"
-							@change="setLevel(choice.entry.id, $event)"
+						<button
+							type="button" class="_button" :class="[$style.control, $style.menu]" aria-haspopup="menu"
+							:aria-label="t.chooseLevel + ' · ' + choice.entry.name + ' · ' + levelLabel(choice.card.level)"
+							:disabled="choice.entry.levels.length === 1" @click="chooseLevel($event, choice.entry, choice.card, false)"
 						>
-							<option v-for="item in choice.entry.levels" :key="item.level" :value="item.level">{{ levelLabel(item.level) }}</option>
-						</select>
+							{{ levelLabel(choice.card.level) }} <i v-if="choice.entry.levels.length > 1" class="ti ti-chevron-down"></i>
+						</button>
 						<button
 							v-tooltip="choice.selected ? t.added : i18n.ts.add"
 							type="button" class="_button" :class="$style.add"
@@ -136,6 +136,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
+import * as os from '@/os.js';
 import { i18n } from '@/i18n.js';
 import MkModalWindow from '@/components/MkModalWindow.vue';
 import MkButton from '@/components/MkButton.vue';
@@ -214,8 +215,28 @@ function isSelected(id: number, level: number, except?: number): boolean {
 	return cards.value.some((card, index) => index !== except && card.id === id && card.level === level);
 }
 
-function setLevel(id: number, event: Event) {
-	levels.value[id] = Number((event.target as HTMLSelectElement).value);
+const categoryLabel = computed(() => categories.value.find(([key]) => key === category.value)?.[1] ?? t.allCategories);
+
+function chooseCategory(event: MouseEvent) {
+	os.popupMenu([['', t.allCategories], ...categories.value].map(([key, label]) => ({
+		text: label,
+		active: category.value === key,
+		icon: category.value === key ? 'ti ti-check' : undefined,
+		action: () => { category.value = key; },
+	})), event.currentTarget);
+}
+
+function chooseLevel(event: MouseEvent, item: PotentialCard, card: PotentialRef, editCurrent: boolean) {
+	const options = item.levels.filter(({ level }) => !editCurrent || !isSelected(item.id, level, editing.value));
+	os.popupMenu(options.map(({ level }) => ({
+		text: levelLabel(level),
+		active: level === card.level,
+		icon: level === card.level ? 'ti ti-check' : undefined,
+		action: () => {
+			if (editCurrent) card.level = level;
+			else levels.value[item.id] = level;
+		},
+	})), event.currentTarget);
 }
 
 async function add(card: PotentialRef) {
@@ -299,6 +320,16 @@ function close() {
 	}
 }
 
+.menu {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 6px;
+	&:hover:not(:disabled) { border-color: var(--MI_THEME-accent); }
+	&:disabled { justify-content: center; opacity: 1; background: var(--MI_THEME-buttonBg); }
+	i { font-size: 0.85em; }
+}
+
 .results {
 	flex: 1;
 	overflow-y: auto;
@@ -344,7 +375,7 @@ function close() {
 
 	.control {
 		flex: 1;
-		padding: 4px;
+		padding: 4px 8px;
 		font-size: 0.9em;
 	}
 }
@@ -523,4 +554,15 @@ function close() {
 	.control { font-size: 16px; }
 	.grid { gap: 14px 10px; }
 }
+
+.original > summary {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	list-style: none;
+	&::-webkit-details-marker { display: none; }
+	i { color: var(--MI_THEME-accent); font-size: 0.9em; }
+}
+
+.original[open] > summary i { transform: rotate(90deg); }
 </style>
