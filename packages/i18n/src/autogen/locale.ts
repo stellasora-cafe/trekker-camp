@@ -15914,10 +15914,6 @@ export interface Locale extends ILocale {
          */
         "selected": ParameterizedString<"n">;
         /**
-         * 每行最多 {max} 张，自动换行。拖动或点击箭头排序。
-         */
-        "limit": ParameterizedString<"max">;
-        /**
          * 向前移动
          */
         "moveEarlier": string;

@@ -27,7 +27,6 @@ export type PotentialCard = {
 	levels: { level: number; brief: string; full: string }[];
 };
 
-export const rowLimit = 6;
 const fields = ['name', 'character', 'brief', 'full'] as const;
 
 export function potentialText(card: PotentialRef, entry?: PotentialCard) {

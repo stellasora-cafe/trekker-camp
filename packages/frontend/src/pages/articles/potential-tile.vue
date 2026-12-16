@@ -85,7 +85,7 @@ const text = computed(() => potentialText(props.card, props.entry));
 }
 
 .brief {
-	inset: 70% 9% 6%;
+	inset: 70% 9% auto;
 	font-size: clamp(12px, 7.3cqw, 15px);
 	text-align: start;
 	color: var(--MI_THEME-fgOnWhite);

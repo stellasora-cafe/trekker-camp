@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <div :class="$style.group">
-	<div :class="[$style.strip, $style[row.size]]" :style="{ '--columns': rowLimit }">
+	<div :class="[$style.strip, $style[row.size]]">
 		<button
 			v-for="(card, index) in row.cards" :key="index" type="button" class="_button" :class="$style.card" :data-potential-index="index"
 			:title="editable ? t.doubleClick : t.detail"
@@ -43,7 +43,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed, defineAsyncComponent, ref, useTemplateRef } from 'vue';
 import { i18n } from '@/i18n.js';
 import { usePotentialCatalog } from './potential-catalog.js';
-import { potentialText, rowLimit } from './potential.js';
+import { potentialText } from './potential.js';
 import type { PotentialRow } from './potential.js';
 import PotentialTile from './potential-tile.vue';
 
@@ -78,19 +78,20 @@ function close() {
 }
 
 .strip {
-	display: flex;
-	flex-wrap: wrap;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr));
 	gap: 8px;
-	max-width: calc((var(--card-width) + 8px) * var(--columns) - 8px);
 	padding: 4px 0 8px;
 }
 
-.s { --card-width: 86px; }
-.m { --card-width: 164px; }
-.l { --card-width: 208px; }
+.s { --card-min: 82px; }
+.m { --card-min: 144px; }
+.l { --card-min: 192px; }
 
 .card {
-	flex: 0 0 min(var(--card-width), 100%);
+	justify-self: center;
+	width: 100%;
+	max-width: calc(var(--card-min) * 1.35);
 	min-width: 0;
 	border-radius: 6px;
 	&:hover, &:focus-visible { outline: 2px solid var(--MI_THEME-accent); }

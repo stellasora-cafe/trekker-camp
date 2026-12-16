@@ -4100,7 +4100,6 @@ _potential:
   allCategories: "すべてのカテゴリ"
   noResults: "条件に合う潜在能力カードがありません"
   selected: "{n} 枚選択中"
-  limit: "1行に最大{max}枚で自動改行します。ドラッグまたは矢印で並べ替えられます。"
   moveEarlier: "前に移動"
   moveLater: "後ろに移動"
   size: "カードの大きさ"

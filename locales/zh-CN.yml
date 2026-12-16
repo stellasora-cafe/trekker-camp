@@ -4121,7 +4121,6 @@ _potential:
   allCategories: "全部类别"
   noResults: "没有符合条件的潜能卡"
   selected: "已选 {n} 张"
-  limit: "每行最多 {max} 张，自动换行。拖动或点击箭头排序。"
   moveEarlier: "向前移动"
   moveLater: "向后移动"
   size: "卡片大小"

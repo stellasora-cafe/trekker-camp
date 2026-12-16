@@ -136,7 +136,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 				><i class="ti ti-x"></i></button>
 			</li>
 		</ol>
-		<div :class="$style.hint">{{ i18n.tsx._potential.limit({ max: rowLimit }) }}</div>
 	</template>
 </MkModalWindow>
 </template>
@@ -150,7 +149,7 @@ import MkModalWindow from '@/components/MkModalWindow.vue';
 import MkButton from '@/components/MkButton.vue';
 import PotentialTile from './potential-tile.vue';
 import { usePotentialCatalog } from './potential-catalog.js';
-import { potentialText, rowLimit } from './potential.js';
+import { potentialText } from './potential.js';
 import type { PotentialCard, PotentialRef, PotentialRow } from './potential.js';
 
 const props = defineProps<{
