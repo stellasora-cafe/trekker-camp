@@ -15958,6 +15958,14 @@ export interface Locale extends ILocale {
          */
         "chooseLevel": string;
         /**
+         * 自定义等级
+         */
+        "customLevel": string;
+        /**
+         * 只修改卡面文字，图鉴效果仍按 {level} 显示。
+         */
+        "levelHint": ParameterizedString<"level">;
+        /**
          * 已添加
          */
         "added": string;

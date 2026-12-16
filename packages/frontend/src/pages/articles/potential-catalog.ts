@@ -5,6 +5,7 @@
 
 import { ref, shallowRef, watch } from 'vue';
 import { lang } from '@@/js/config.js';
+import { i18n } from '@/i18n.js';
 import type { PotentialCard, PotentialRef } from './potential.js';
 
 export const potentialAssets = '/client-assets/camp/potentials/v1/';
@@ -26,6 +27,10 @@ async function load() {
 	} finally {
 		loading = false;
 	}
+}
+
+export function levelLabel({ level, levelText }: Pick<PotentialRef, 'level' | 'levelText'>) {
+	return levelText || (level ? i18n.tsx._potential.level({ n: level }) : i18n.ts._potential.core);
 }
 
 export function potentialFrame(card: PotentialRef, entry?: PotentialCard) {

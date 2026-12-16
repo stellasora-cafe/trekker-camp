@@ -31,7 +31,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<template #header>{{ t.detail }}</template>
 		<div :class="$style.detail">
 			<div :class="$style.large"><PotentialTile :card="current" :entry="entry"/></div>
-			<div :class="$style.meta">{{ [text.character, entry?.categoryLabel, text.customCard ? t.creatorMade : text.customized ? t.customized : null].filter(Boolean).join(' · ') }}</div>
+			<div :class="$style.meta">{{ [text.character, current.levelText, entry?.categoryLabel, text.customCard ? t.creatorMade : text.customized ? t.customized : null].filter(Boolean).join(' · ') }}</div>
 			<strong>{{ text.name || t.blank }}</strong>
 			<p v-if="text.brief">{{ text.brief }}</p>
 			<p v-if="text.full && text.full !== text.brief">{{ text.full }}</p>

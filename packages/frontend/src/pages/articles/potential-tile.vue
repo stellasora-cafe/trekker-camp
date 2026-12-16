@@ -11,7 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<i class="ti ti-pencil" :aria-label="badge"></i>
 	</span>
 	<strong :class="$style.title" class="_ellipsis">{{ text.name || i18n.ts._potential.blank }}</strong>
-	<span :class="$style.level">{{ card.level ? i18n.tsx._potential.level({ n: card.level }) : i18n.ts._potential.core }}</span>
+	<span class="_ellipsis" :class="$style.level" :title="card.levelText">{{ levelLabel(card) }}</span>
 	<span :class="$style.brief">{{ text.brief || text.full }}</span>
 </span>
 </template>
@@ -19,7 +19,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { computed } from 'vue';
 import { i18n } from '@/i18n.js';
-import { potentialAssets, potentialFrame } from './potential-catalog.js';
+import { levelLabel, potentialAssets, potentialFrame } from './potential-catalog.js';
 import { potentialText } from './potential.js';
 import type { PotentialCard, PotentialRef } from './potential.js';
 

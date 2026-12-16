@@ -4132,6 +4132,8 @@ _potential:
   moveLater: "向后移动"
   size: "卡片大小"
   chooseLevel: "选择等级"
+  customLevel: "自定义等级"
+  levelHint: "只修改卡面文字，图鉴效果仍按 {level} 显示。"
   added: "已添加"
   back: "返回图鉴"
   editText: "编辑文字"

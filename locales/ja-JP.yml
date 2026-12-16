@@ -4111,6 +4111,8 @@ _potential:
   moveLater: "後ろに移動"
   size: "カードの大きさ"
   chooseLevel: "レベルを選択"
+  customLevel: "レベル表示をカスタマイズ"
+  levelHint: "カードの表示だけを変更します。図鑑の効果は {level} のままです。"
   added: "追加済み"
   back: "図鑑に戻る"
   editText: "テキストを編集"

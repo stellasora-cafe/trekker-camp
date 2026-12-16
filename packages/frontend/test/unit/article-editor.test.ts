@@ -27,7 +27,7 @@ test('potential rows keep only custom text across languages without referencing 
 	const cards = Array.from({ length: 13 }, (_, i) => ({ id: 510301 + i, level: i % 7 }));
 	const name = '自定 ] </plain> #标签 $[img 7]';
 	const row: PotentialRow = { size: 'm', cards: [{ ...cards[0], name, full: '第一行\n第二行' }, ...cards.slice(1)] };
-	const custom: PotentialRef = { id: 'rainbow', level: 3, name, full: '自创效果' };
+	const custom: PotentialRef = { id: 'rainbow', level: 3, levelText: 'Lv. ∞', name, full: '自创效果' };
 	const mixed: PotentialRow = { size: 's', cards: [{ id: 'gold', level: 0 }, custom, { id: 'rainbow', level: 3 }, cards[0]] };
 	const mixedSource = potentialSource(mixed);
 	expect(parsePotentials(parse(articleSource(articleDoc(mixedSource)))[0])).toEqual(mixed);
@@ -45,6 +45,7 @@ test('potential rows keep only custom text across languages without referencing 
 		id: cards[0].id, name: '原名', characterId: 1, character: '角色', frame: 4 as const,
 		category: 'master_specific', categoryLabel: '核心', levels: [{ level: 0, brief: '简介', full: '原文' }],
 	};
+	expect(potentialText({ ...cards[0], levelText: '超限' }, entry)).toMatchObject({ customized: true, brief: '简介', full: '原文' });
 	expect(potentialText(card, entry)).toMatchObject({ name, brief: '简介', full: '第一行\n第二行' });
 	expect(potentialText(card, { ...entry, levels: [{ level: 0, brief: '説明', full: '原文' }] })).toMatchObject({ name, brief: '説明' });
 });

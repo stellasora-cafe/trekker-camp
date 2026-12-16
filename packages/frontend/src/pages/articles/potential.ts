@@ -8,6 +8,7 @@ import type { MfmNode } from 'mfm-js';
 export type PotentialRef = {
 	id: number | 'gold' | 'rainbow';
 	level: number;
+	levelText?: string;
 	name?: string;
 	character?: string;
 	brief?: string;
@@ -27,7 +28,8 @@ export type PotentialCard = {
 	levels: { level: number; brief: string; full: string }[];
 };
 
-const fields = ['name', 'character', 'brief', 'full'] as const;
+export const textFields = ['name', 'character', 'brief', 'full'] as const;
+export const fields = [...textFields, 'levelText'] as const;
 
 export function potentialText(card: PotentialRef, entry?: PotentialCard) {
 	const level = entry?.levels.find(item => item.level === card.level);
