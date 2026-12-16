@@ -111,11 +111,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 				>{{ label }}</button>
 			</div>
 		</div>
-		<ol v-if="cards.length" ref="selected" :class="$style.selected">
+		<ol v-if="cards.length" ref="selected" :class="[$style.selected, { [$style.animated]: prefer.s.animation && dragging != null }]" @dragover="previewMove" @drop="dropCards">
 			<li
 				v-for="(card, index) in cards" :key="card.id + ':' + card.level"
-				draggable="true" @dragstart="dragging = index" @dragend="dragging = null"
-				@dragover.prevent @drop.prevent.stop="move(dragging, index)"
+				draggable="true" :class="{ [$style.placeholder]: target != null && dragging === index }"
+				:style="{ transform: shifts[index] }"
+				@dragstart="startDrag($event, index)" @dragend="clearDrag"
 			>
 				<button type="button" class="_button" :class="$style.move" :disabled="index === 0" :aria-label="t.moveEarlier" @click="move(index, index - 1)"><i class="ti ti-chevron-left"></i></button>
 				<button
@@ -142,6 +143,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
+import { prefer } from '@/preferences.js';
 import * as os from '@/os.js';
 import { i18n } from '@/i18n.js';
 import MkModalWindow from '@/components/MkModalWindow.vue';
@@ -179,6 +181,8 @@ const original = computed(() => entry.value && active.value
 	? potentialText({ id: entry.value.id, level: active.value.level }, entry.value)
 	: undefined);
 const dragging = ref<number | null>(null);
+const target = ref<number | null>(null);
+const shifts = ref<Record<number, string>>({});
 const query = ref('');
 const category = ref('');
 const levels = ref<Record<number, number>>({});
@@ -245,9 +249,60 @@ function chooseLevel(event: MouseEvent, item: PotentialCard, card: PotentialRef,
 	})), event.currentTarget);
 }
 
-async function move(from: number | null, to: number) {
+function startDrag(event: DragEvent, index: number) {
+	dragging.value = index;
+	if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+}
+
+function clearDrag() {
 	dragging.value = null;
-	if (from == null || from === to || to < 0 || to >= cards.value.length) return;
+	target.value = null;
+	shifts.value = {};
+}
+
+function previewMove(event: DragEvent) {
+	const list = selected.value;
+	const from = dragging.value;
+	if (!list || from == null) return;
+	event.preventDefault();
+	if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+
+	// Hit-test the original grid slots, independent of the animated transforms.
+	const bounds = list.getBoundingClientRect();
+	const x = event.clientX - bounds.left + list.scrollLeft;
+	const y = event.clientY - bounds.top + list.scrollTop;
+	const slots = Array.from(list.children) as HTMLElement[];
+	let nearest = Infinity;
+	let to = from;
+	for (const [index, slot] of slots.entries()) {
+		const distance = Math.hypot(x - slot.offsetLeft - slot.offsetWidth / 2, y - slot.offsetTop - slot.offsetHeight / 2);
+		if (distance < nearest) {
+			nearest = distance;
+			to = index;
+		}
+	}
+	if (to === target.value) return;
+	target.value = to;
+	const offsets: Record<number, string> = {};
+	for (let i = Math.min(from, to); i <= Math.max(from, to); i++) {
+		const dest = slots[i === from ? to : i + Math.sign(from - to)];
+		offsets[i] = 'translate(' + (dest.offsetLeft - slots[i].offsetLeft) + 'px, ' + (dest.offsetTop - slots[i].offsetTop) + 'px)';
+	}
+	shifts.value = offsets;
+}
+
+function dropCards(event: DragEvent) {
+	if (dragging.value == null) return;
+	event.preventDefault();
+	event.stopPropagation();
+	const from = dragging.value;
+	const to = target.value ?? from;
+	clearDrag();
+	void move(from, to);
+}
+
+async function move(from: number, to: number) {
+	if (from === to || to < 0 || to >= cards.value.length) return;
 	cards.value.splice(to, 0, ...cards.value.splice(from, 1));
 	await nextTick();
 	selected.value?.children[to]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -448,8 +503,9 @@ function close() {
 }
 
 .selected {
-	display: flex;
-	flex-wrap: wrap;
+	position: relative;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
 	max-height: min(22dvh, 158px);
 	overflow-y: auto;
 	list-style: none;
@@ -460,7 +516,7 @@ function close() {
 
 	li {
 		cursor: grab;
-		flex: none;
+		min-width: 0;
 		display: flex;
 		align-items: center;
 		border-radius: var(--MI-radius);
@@ -469,7 +525,20 @@ function close() {
 	}
 }
 
+.selected li.placeholder {
+	background: var(--MI_THEME-accentedBg);
+	border: 1px dashed var(--MI_THEME-accent);
+	> * { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.animated li:not(.placeholder) { transition: transform 180ms cubic-bezier(0.2, 0, 0, 1); }
+}
+
 .edit {
+	flex: 1;
+	min-width: 0;
+	cursor: grab;
 	display: flex;
 	align-items: center;
 	gap: 8px;
