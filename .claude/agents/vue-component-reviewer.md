@@ -112,18 +112,9 @@ git diff --name-only --diff-filter=A "$BASE"...HEAD -- \
 - 使用 Tabler Icons 类，例如 `<i class="ti ti-info-circle">`。
 - 原则上不使用内联 SVG 或其他图标集，保持现有风格。
 
-## 输出格式
+## 审查结果
 
-按优先级列出问题，包含文件、行号、原因和修复方式：
-
-```text
-## 🔴 Critical
-- packages/frontend/src/components/MkFoo.vue:42
-  直接调用了浏览器内置 alert()。
-  请使用 os.alert()。
-```
-
-其他级别使用 `🟡 Major`、`🔵 Minor`。不列出通过的检查。全部通过时简短回复 `✅ 本次审查未发现问题`。
+按影响排序，给出文件位置、触发条件、实际后果和可行修复。没有发现时简要说明审查范围和未覆盖的关键路径。
 
 ## 参考
 
