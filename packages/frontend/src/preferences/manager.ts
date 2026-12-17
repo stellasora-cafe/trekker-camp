@@ -37,6 +37,7 @@ type Scope = Partial<{
 
 type ValueMeta = Partial<{
 	sync: boolean;
+	menuEdited: boolean;
 }>;
 
 type PrefRecord<K extends keyof PREF> = [scope: Scope, value: ValueOf<K>, meta: ValueMeta];
@@ -186,6 +187,18 @@ function normalizePreferences(preferences: PossiblyNonNormalizedPreferencesProfi
 		}
 	}
 
+	// 旧版也会保存整份默认菜单。只升级原样的布局，之后手动移除「文章」要能保留。
+	const previousMenu = [
+		'notifications', 'clips', 'drive', 'followRequests', 'chat', '-',
+		'explore', 'announcements', 'channels', 'search', '-', 'ui',
+	];
+	data.menu = data.menu.map(([scope, menu, meta]) => {
+		if (!meta?.menuEdited && deepEqual(menu, previousMenu)) {
+			return [scope, getInitialPrefValue('menu'), meta];
+		}
+		return [scope, menu, meta];
+	});
+
 	return data as PreferencesProfile['preferences'];
 }
 
@@ -292,6 +305,7 @@ export class PreferencesManager extends EventEmitter<PreferencesManagerEvents> {
 		}
 
 		record[1] = v;
+		if (key === 'menu') record[2].menuEdited = true;
 		_save();
 
 		if (record[2].sync) {

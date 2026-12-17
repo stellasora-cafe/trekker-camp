@@ -17,6 +17,29 @@ afterEach(() => {
 });
 
 describe('local settings without a server', () => {
+	test('adds Articles to the old default menu once and preserves custom menus', async () => {
+		const previous = ['notifications', 'clips', 'drive', 'followRequests', 'chat', '-', 'explore', 'announcements', 'channels', 'search', '-', 'ui'];
+		const custom = ['chat', '-', 'drive'];
+		let saved = JSON.stringify({ preferences: { menu: [[{}, previous, {}], [{ server: 'example.org' }, custom, {}]] } });
+		const provider: StorageProvider = {
+			load: () => JSON.parse(saved),
+			save: ({ profile }) => { saved = JSON.stringify(profile); },
+			cloudGetBulk: async () => ({}),
+			cloudGet: vi.fn(),
+			cloudSet: vi.fn(),
+		};
+		const upgraded = new PreferencesManager(provider, { id: 'alice' });
+		await upgraded.cloudReady;
+		expect(upgraded.r.menu.value).toEqual(previous.toSpliced(3, 0, 'articles'));
+		expect(upgraded.profile.preferences.menu[1][1]).toEqual(custom);
+
+		upgraded.commit('menu', previous);
+		const restarted = new PreferencesManager(provider, { id: 'alice' });
+		await restarted.cloudReady;
+		expect(restarted.s.menu).toEqual(previous);
+		expect(provider.cloudSet).not.toHaveBeenCalled();
+	});
+
 	test('client settings remain editable and survive restarting with cloud unavailable', async () => {
 		document.documentElement.dataset.campDesktop = 'true';
 		serverUnavailable();
