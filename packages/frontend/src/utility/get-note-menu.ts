@@ -154,6 +154,43 @@ export function getAbuseNoteMenu(note: Misskey.entities.Note, text: string): Men
 	};
 }
 
+const pendingFavorites = new Set<string>();
+
+export async function setNoteFavorite(noteId: string, favorite: boolean): Promise<void> {
+	if (pendingFavorites.has(noteId)) return;
+	pendingFavorites.add(noteId);
+	try {
+		await os.apiWithDialog(favorite ? 'notes/favorites/create' : 'notes/favorites/delete', { noteId });
+	} catch {
+		// apiWithDialog already displays the request error.
+		return;
+	} finally {
+		pendingFavorites.delete(noteId);
+	}
+	globalEvents.emit('noteFavoriteChanged', noteId, favorite);
+	if (favorite) claimAchievement('noteFavorited1');
+}
+
+export function getShareNoteMenu(note: Misskey.entities.Note): MenuItem | null {
+	if (!isSupportShare()) return null;
+	return {
+		icon: 'ti ti-share',
+		text: i18n.ts.share,
+		action: async () => {
+			try {
+				await navigator.share({
+					title: i18n.tsx.noteOf({ user: note.user.name ?? note.user.username }),
+					text: (note.article ? note.cw ?? note.text : note.text) ?? '',
+					url: `${url}/notes/${note.id}`,
+				});
+			} catch (err) {
+				if (err instanceof DOMException && err.name === 'AbortError') return;
+				os.alert({ type: 'error', text: i18n.ts.somethingHappened });
+			}
+		},
+	};
+}
+
 export function getCopyNoteLinkMenu(note: Misskey.entities.Note, text: string): MenuItem {
 	return {
 		icon: 'ti ti-link',
@@ -231,25 +268,18 @@ export function getNoteMenu(props: {
 		});
 	}
 
-	async function toggleFavorite(favorite: boolean): Promise<void> {
-		try {
-			await os.apiWithDialog(favorite ? 'notes/favorites/create' : 'notes/favorites/delete', {
-				noteId: appearNote.id,
-			});
-		} catch {
-			// apiWithDialog already displays the request error.
-			return;
-		}
-		if (favorite) claimAchievement('noteFavorited1');
-	}
-
 	function toggleThreadMute(mute: boolean): void {
 		os.apiWithDialog(mute ? 'notes/thread-muting/create' : 'notes/thread-muting/delete', {
 			noteId: appearNote.id,
 		});
 	}
 
-	function copyContent(): void {
+	async function copyContent() {
+		if (appearNote.article) {
+			const full = await os.apiWithDialog('notes/show', { noteId: appearNote.id, withArticleBody: true });
+			if (full.article?.body) copyToClipboard(full.article.title + '\n\n' + full.article.body);
+			return;
+		}
 		copyToClipboard(appearNote.text);
 	}
 
@@ -291,14 +321,6 @@ export function getNoteMenu(props: {
 		os.apiWithDialog('admin/promo/create', {
 			noteId: appearNote.id,
 			expiresAt: Date.now() + (86400000 * days),
-		});
-	}
-
-	function share(): void {
-		navigator.share({
-			title: i18n.tsx.noteOf({ user: appearNote.user.name ?? appearNote.user.username }),
-			text: appearNote.text ?? '',
-			url: `${url}/notes/${appearNote.id}`,
 		});
 	}
 
@@ -405,13 +427,8 @@ export function getNoteMenu(props: {
 			}
 		}
 
-		if (isSupportShare()) {
-			menuItems.push({
-				icon: 'ti ti-share',
-				text: i18n.ts.share,
-				action: share,
-			});
-		}
+		const shareMenu = getShareNoteMenu(appearNote);
+		if (shareMenu) menuItems.push(shareMenu);
 
 		if ((prefer.s['experimental.enableWebTranslatorApi'] && isInBrowserTranslationAvailable) || ($i.policies.canUseTranslator && instance.translatorAvailable)) {
 			menuItems.push({
@@ -426,11 +443,11 @@ export function getNoteMenu(props: {
 		menuItems.push(statePromise.then(state => state.isFavorited ? {
 			icon: 'ti ti-star-off',
 			text: i18n.ts.unfavorite,
-			action: () => toggleFavorite(false),
+			action: () => setNoteFavorite(appearNote.id, false),
 		} : {
 			icon: 'ti ti-star',
 			text: i18n.ts.favorite,
-			action: () => toggleFavorite(true),
+			action: () => setNoteFavorite(appearNote.id, true),
 		}));
 
 		menuItems.push({
@@ -523,8 +540,11 @@ export function getNoteMenu(props: {
 			if (appearNote.userId === $i.id) {
 				menuItems.push({
 					icon: 'ti ti-edit',
-					text: i18n.ts.deleteAndEdit,
-					action: delEdit,
+					text: appearNote.article ? i18n.ts._article.edit : i18n.ts.deleteAndEdit,
+					action: appearNote.article ? async () => {
+						const { editArticle } = await import('@/pages/articles/draft.js');
+						await editArticle(appearNote);
+					} : delEdit,
 				});
 			}
 			if (props.currentAntenna != null) {

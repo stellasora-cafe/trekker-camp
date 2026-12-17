@@ -6,6 +6,8 @@
 import { Injectable } from '@nestjs/common';
 import ms from 'ms';
 import { Endpoint } from '@/server/api/endpoint-base.js';
+import { articleParam } from '@/server/api/note-article.js';
+import { articleMetadata, invalidArticle } from '@/misc/note-article.js';
 import { NoteDraftService } from '@/core/NoteDraftService.js';
 import { MAX_NOTE_TEXT_LENGTH } from '@/const.js';
 import { ApiError } from '@/server/api/error.js';
@@ -34,6 +36,7 @@ export const meta = {
 	},
 
 	errors: {
+		invalidArticle,
 		noSuchRenoteTarget: {
 			message: 'No such renote target.',
 			code: 'NO_SUCH_RENOTE_TARGET',
@@ -158,6 +161,7 @@ export const meta = {
 export const paramDef = {
 	type: 'object',
 	properties: {
+		article: articleParam,
 		visibility: { type: 'string', enum: ['public', 'home', 'followers', 'specified'], default: 'public' },
 		visibleUserIds: { type: 'array', uniqueItems: true, items: {
 			type: 'string', format: 'misskey:id',
@@ -214,14 +218,16 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private noteDraftEntityService: NoteDraftEntityService,
 	) {
 		super(meta, paramDef, async (ps, me) => {
+			if (ps.article && (ps.text != null || ps.poll || ps.hashtag || ps.fileIds)) throw new ApiError(meta.errors.invalidArticle);
 			const draft = await this.noteDraftService.create(me, {
-				fileIds: ps.fileIds ?? [],
+				fileIds: ps.article ? ps.article.fileIds ?? [] : ps.fileIds ?? [],
 				pollChoices: ps.poll?.choices ?? [],
 				pollMultiple: ps.poll?.multiple ?? false,
 				pollExpiresAt: ps.poll?.expiresAt ? new Date(ps.poll.expiresAt) : null,
 				pollExpiredAfter: ps.poll?.expiredAfter ?? null,
 				hasPoll: ps.poll != null,
-				text: ps.text ?? null,
+				article: ps.article ? articleMetadata(ps.article) : null,
+				text: ps.article?.body ?? ps.text ?? null,
 				replyId: ps.replyId ?? null,
 				renoteId: ps.renoteId ?? null,
 				cw: ps.cw ?? null,
@@ -235,6 +241,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				isActuallyScheduled: ps.isActuallyScheduled,
 			}).catch((err) => {
 				if (err instanceof IdentifiableError) {
+					if (err.id === invalidArticle.id) throw new ApiError(meta.errors.invalidArticle);
 					switch (err.id) {
 						case '9ee33bbe-fde3-4c71-9b51-e50492c6b9c8':
 							throw new ApiError(meta.errors.tooManyDrafts);

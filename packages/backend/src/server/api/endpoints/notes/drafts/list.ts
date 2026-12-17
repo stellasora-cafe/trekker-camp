@@ -42,6 +42,8 @@ export const paramDef = {
 		sinceDate: { type: 'integer' },
 		untilDate: { type: 'integer' },
 		scheduled: { type: 'boolean', nullable: true },
+		isArticle: { type: 'boolean' },
+		draftId: { type: 'string', format: 'misskey:id' },
 	},
 	required: [],
 } as const;
@@ -59,6 +61,9 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			const query = this.queryService.makePaginationQuery<MiNoteDraft>(this.noteDraftsRepository.createQueryBuilder('drafts'), ps.sinceId, ps.untilId, ps.sinceDate, ps.untilDate)
 				.andWhere('drafts.userId = :meId', { meId: me.id });
 
+			if (ps.draftId != null) query.andWhere('drafts.id = :draftId', { draftId: ps.draftId });
+			if (ps.isArticle != null) query.andWhere(ps.isArticle ? 'drafts.article IS NOT NULL' : 'drafts.article IS NULL');
+
 			if (ps.scheduled === true) {
 				query.andWhere('drafts.isActuallyScheduled = true');
 			} else if (ps.scheduled === false) {
@@ -69,6 +74,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				.limit(ps.limit)
 				.getMany();
 
+			if (ps.draftId && drafts[0]) return [await this.noteDraftEntityService.pack(drafts[0], me)];
 			return await this.noteDraftEntityService.packMany(drafts, me);
 		});
 	}

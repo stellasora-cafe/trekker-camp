@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { packedNoteArticleSchema } from './note-article.js';
+
 export const packedNoteDraftSchema = {
 	type: 'object',
 	properties: {
@@ -20,6 +22,11 @@ export const packedNoteDraftSchema = {
 		text: {
 			type: 'string',
 			optional: false, nullable: true,
+		},
+		article: packedNoteArticleSchema,
+		articleRevision: {
+			type: 'number',
+			optional: true, nullable: false,
 		},
 		cw: {
 			type: 'string',

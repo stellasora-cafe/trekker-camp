@@ -14,6 +14,7 @@ const base: MiNote = {
 	renoteId: null,
 	renote: null,
 	threadId: null,
+	article: null,
 	text: null,
 	name: null,
 	cw: null,

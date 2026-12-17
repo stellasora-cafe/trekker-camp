@@ -66,6 +66,7 @@ export const paramDef = {
 		untilDate: { type: 'integer' },
 		allowPartial: { type: 'boolean', default: false }, // true is recommended but for compatibility false by default
 		withFiles: { type: 'boolean', default: false },
+		withArticlesOnly: { type: 'boolean', default: false },
 	},
 	required: ['userId'],
 } as const;
@@ -100,8 +101,9 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				}
 			}
 
-			if (!this.serverSettings.enableFanoutTimeline) {
+			if (ps.withArticlesOnly || !this.serverSettings.enableFanoutTimeline) {
 				const timeline = await this.getFromDb({
+					withArticlesOnly: ps.withArticlesOnly,
 					untilId,
 					sinceId,
 					limit: ps.limit,
@@ -165,6 +167,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		userId: string,
 		withChannelNotes: boolean,
 		withFiles: boolean,
+		withArticlesOnly?: boolean,
 		withRenotes: boolean,
 	}, me: MiLocalUser | null) {
 		const mutingChannelIds = me
@@ -217,6 +220,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			excludeAuthor: true,
 			excludeUserFromMute: ps.userId,
 		});
+
+		if (ps.withArticlesOnly) query.andWhere('note.article IS NOT NULL');
 
 		if (ps.withFiles) {
 			query.andWhere('note.fileIds != \'{}\'');

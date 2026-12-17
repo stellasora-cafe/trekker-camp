@@ -47,6 +47,7 @@ export const paramDef = {
 	type: 'object',
 	properties: {
 		noteId: { type: 'string', format: 'misskey:id' },
+		withArticleBody: { type: 'boolean', default: false },
 	},
 	required: ['noteId'],
 } as const;
@@ -61,7 +62,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private getterService: GetterService,
 	) {
 		super(meta, paramDef, async (ps, me) => {
-			const note = await this.getterService.getNoteWithRelations(ps.noteId).catch(err => {
+			const note = await this.getterService.getNoteWithRelations(ps.noteId, ps.withArticleBody).catch(err => {
 				if (err.id === '9725d0ce-ba28-4dde-95a7-2cbb2c15de24') throw new ApiError(meta.errors.noSuchNote);
 				throw err;
 			});
@@ -78,9 +79,11 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				throw new ApiError(meta.errors.contentRestrictedByServer);
 			}
 
-			return await this.noteEntityService.pack(note, me, {
-				detail: true,
-			});
+			const packed = await this.noteEntityService.pack(note, me, { detail: true });
+			if (ps.withArticleBody && packed.article && !packed.isHidden && note.articleBody != null) {
+				packed.article = { ...packed.article, body: note.articleBody };
+			}
+			return packed;
 		});
 	}
 }

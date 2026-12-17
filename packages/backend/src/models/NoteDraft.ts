@@ -9,6 +9,7 @@ import { id } from './util/id.js';
 import { MiUser } from './User.js';
 import { MiChannel } from './Channel.js';
 import { MiNote } from './Note.js';
+import type { NoteArticle } from './Note.js';
 import type { MiDriveFile } from './DriveFile.js';
 
 @Entity('note_draft')
@@ -53,6 +54,12 @@ export class MiNoteDraft {
 		nullable: true,
 	})
 	public text: string | null;
+
+	@Column('jsonb', { nullable: true })
+	public article: NoteArticle | null;
+
+	@Column('integer', { default: 0 })
+	public articleRevision: number;
 
 	@Column('varchar', {
 		length: 512, nullable: true,

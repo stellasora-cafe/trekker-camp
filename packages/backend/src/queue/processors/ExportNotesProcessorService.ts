@@ -46,7 +46,8 @@ class NoteStream extends ReadableStream<Record<string, unknown>> {
 		): Record<string, unknown> => {
 			return {
 				id: note.id,
-				text: note.text,
+				text: note.articleBody ?? note.text,
+				...(note.article ? { article: note.article } : {}),
 				createdAt: idService.parse(note.id).date.toISOString(),
 				fileIds: note.fileIds,
 				files: files,
@@ -63,14 +64,14 @@ class NoteStream extends ReadableStream<Record<string, unknown>> {
 
 		super({
 			async pull(controller): Promise<void> {
-				const notes = await notesRepository.find({
+				const notes = await notesRepository.createQueryBuilder('note').addSelect('note.articleBody').setFindOptions({
 					where: {
 						userId,
 						...(cursor !== null ? { id: MoreThan(cursor) } : {}),
 					},
 					take: 100, // 100件ずつ取得
 					order: { id: 1 },
-				});
+				}).getMany();
 
 				if (notes.length === 0) {
 					job.updateProgress(100);

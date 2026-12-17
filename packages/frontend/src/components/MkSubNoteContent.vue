@@ -9,7 +9,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<span v-if="note.isHidden" style="opacity: 0.5">({{ i18n.ts.private }})</span>
 		<span v-if="note.deletedAt" style="opacity: 0.5">({{ i18n.ts.deletedNote }})</span>
 		<MkA v-if="note.replyId" :class="$style.reply" :to="`/notes/${note.replyId}`"><i class="ti ti-arrow-back-up"></i></MkA>
-		<Mfm v-if="note.text" :text="note.text" :files="note.files" :parsedNodes="collapsed ? collapsedParsed : null" :author="note.user" :nyaize="'respect'" :emojiUrls="note.emojis"/>
+		<MkArticleCard v-if="note.article" :note="note"/>
+		<Mfm v-else-if="note.text" :text="note.text" :files="note.files" :parsedNodes="collapsed ? collapsedParsed : null" :author="note.user" :nyaize="'respect'" :emojiUrls="note.emojis"/>
 		<MkA v-if="note.renoteId" :class="$style.rp" :to="`/notes/${note.renoteId}`">RN: ...</MkA>
 	</div>
 	<details v-if="galleryFiles.length > 0">
@@ -54,6 +55,7 @@ import { shouldCollapsed } from '@@/js/collapsed.js';
 import { prefer } from '@/preferences.js';
 import { useFloatingCollapse } from '@/composables/use-floating-collapse.js';
 import { truncateMfmNodes, COLLAPSED_RENDER_CHARS } from '@@/js/mfm-truncate.js';
+import MkArticleCard from '@/components/MkArticleCard.vue';
 import MkMediaList from '@/components/MkMediaList.vue';
 import MkPoll from '@/components/MkPoll.vue';
 import { i18n } from '@/i18n.js';
@@ -66,7 +68,7 @@ const props = defineProps<{
 
 const mock = inject(DI.mock, false);
 const $note = props.note.poll ? useNoteCapture({ note: props.note, parentNote: null, mock }).$note : null;
-const isLong = shouldCollapsed(props.note, []);
+const isLong = !props.note.article && shouldCollapsed(props.note, []);
 
 const collapsed = ref(isLong);
 const rootEl = useTemplateRef('rootEl');
@@ -75,7 +77,7 @@ const { floatingVisible, collapse } = useFloatingCollapse({ rootEl, contentEl: r
 // 折りたたみ中は先頭部分だけを描画する（長文でタイムラインが重くならないように）
 const collapsedParsed = isLong && props.note.text ? truncateMfmNodes(mfm.parse(props.note.text), COLLAPSED_RENDER_CHARS).nodes : null;
 
-const galleryFiles = filterUnreferencedFiles(props.note.files ?? [], props.note.text);
+const galleryFiles = props.note.article ? [] : filterUnreferencedFiles(props.note.files ?? [], props.note.text);
 </script>
 
 <style lang="scss" module>

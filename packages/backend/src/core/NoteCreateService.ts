@@ -5,7 +5,7 @@
 
 import { setImmediate } from 'node:timers/promises';
 import * as mfm from 'mfm-js';
-import { In, DataSource, IsNull, LessThan } from 'typeorm';
+import { In, DataSource, IsNull, LessThan, Not } from 'typeorm';
 import * as Redis from 'ioredis';
 import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
 import { extractMentions } from '@/misc/extract-mentions.js';
@@ -13,6 +13,8 @@ import { extractCustomEmojisFromMfm } from '@/misc/extract-custom-emojis-from-mf
 import { extractHashtags } from '@/misc/extract-hashtags.js';
 import type { IMentionedRemoteUsers } from '@/models/Note.js';
 import { MiNote } from '@/models/Note.js';
+import { MiNoteDraft } from '@/models/NoteDraft.js';
+import { articleDraftConflict, articleExcerpt, validateArticle } from '@/misc/note-article.js';
 import type { BlockingsRepository, ChannelFollowingsRepository, ChannelsRepository, DriveFilesRepository, FollowingsRepository, InstancesRepository, MiFollowing, MiMeta, MutingsRepository, NotesRepository, NoteThreadMutingsRepository, UserListMembershipsRepository, UserProfilesRepository, UsersRepository } from '@/models/_.js';
 import type { MiDriveFile } from '@/models/DriveFile.js';
 import type { MiApp } from '@/models/App.js';
@@ -174,6 +176,9 @@ type Option = {
 	preloadAuthor?: boolean;
 	createdAt?: Date | null;
 	name?: string | null;
+	article?: MiNote['article'];
+	articleDraftId?: string;
+	articleRevision?: number;
 	text?: string | null;
 	reply?: MiNote | null;
 	renote?: MiNote | null;
@@ -290,6 +295,9 @@ export class NoteCreateService implements OnApplicationShutdown {
 		replyId: MiNote['id'] | null;
 		renoteId: MiNote['id'] | null;
 		fileIds: MiDriveFile['id'][];
+		article?: MiNote['article'];
+		articleDraftId?: string;
+		articleRevision?: number;
 		text: string | null;
 		cw: string | null;
 		visibility: string;
@@ -322,6 +330,8 @@ export class NoteCreateService implements OnApplicationShutdown {
 				throw new IdentifiableError('801c046c-5bf5-4234-ad2b-e78fc20a2ac7', 'No such file');
 			}
 		}
+
+		if (data.article) validateArticle(data.article, files, data);
 
 		let renote: MiNote | null = null;
 		if (data.renoteId != null) {
@@ -427,6 +437,9 @@ export class NoteCreateService implements OnApplicationShutdown {
 
 		return this.create(user, {
 			preloadAuthor: data.preloadAuthor,
+			article: data.article,
+			articleDraftId: data.articleDraftId,
+			articleRevision: data.articleRevision,
 			createdAt: data.createdAt,
 			files: files,
 			poll: data.poll,
@@ -487,9 +500,10 @@ export class NoteCreateService implements OnApplicationShutdown {
 		if (data.channel != null) data.visibleUsers = [];
 		if (data.channel != null) data.localOnly = true;
 
+		const articleHeader = data.article ? [data.article.title, data.article.intro ?? ''] : [];
 		if (data.visibility === 'public' && data.channel == null) {
 			const sensitiveWords = this.meta.sensitiveWords;
-			const sensitiveWordsTarget = data.cw ?? data.text ?? '';
+			const sensitiveWordsTarget = data.article ? [...articleHeader, data.cw, data.text].join('\n') : data.cw ?? data.text ?? '';
 			if (sensitiveWords.length > 0 && this.utilityService.isKeyWordIncluded([sensitiveWordsTarget, ...extractUrlsForKeyWordCheck(sensitiveWordsTarget)].join('\n'), sensitiveWords)) {
 				data.visibility = 'home';
 			} else if ((await this.roleService.getUserPolicies(user.id)).canPublicNote === false) {
@@ -501,6 +515,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 			cw: data.cw,
 			text: data.text,
 			pollChoices: data.poll?.choices,
+			others: articleHeader.flatMap(text => [text, ...extractUrlsForKeyWordCheck(text)]),
 		}, this.meta.prohibitedWords);
 
 		if (hasProhibitedWords) {
@@ -590,7 +605,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 		}
 
 		if (data.text) {
-			if (data.text.length > DB_MAX_NOTE_TEXT_LENGTH) {
+			if (!data.article && data.text.length > DB_MAX_NOTE_TEXT_LENGTH) {
 				data.text = data.text.slice(0, DB_MAX_NOTE_TEXT_LENGTH);
 			}
 			data.text = data.text.trim();
@@ -605,15 +620,19 @@ export class NoteCreateService implements OnApplicationShutdown {
 		let emojis = data.apEmojis;
 		let mentionedUsers = data.apMentions;
 
+		let excerpt: string | undefined;
+
 		// Parse MFM if needed
-		if (!tags || !emojis || !mentionedUsers) {
+		if (data.article || !tags || !emojis || !mentionedUsers) {
 			const tokens = (data.text ? mfm.parse(data.text)! : []);
+			const introTokens = data.article?.intro ? mfm.parse(data.article.intro) : [];
+			if (data.article) excerpt = articleExcerpt(introTokens) || articleExcerpt(tokens) || data.article.title;
 			const cwTokens = data.cw ? mfm.parse(data.cw)! : [];
 			const choiceTokens = data.poll && data.poll.choices
 				? concat(data.poll.choices.map(choice => mfm.parse(choice)!))
 				: [];
 
-			const combinedTokens = tokens.concat(cwTokens).concat(choiceTokens);
+			const combinedTokens = introTokens.concat(tokens, cwTokens, choiceTokens);
 
 			tags = data.apHashtags ?? extractHashtags(combinedTokens);
 
@@ -650,7 +669,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 			throw new IdentifiableError('9f466dab-c856-48cd-9e65-ff90ff750580', 'Note contains too many mentions');
 		}
 
-		const note = await this.insertNote(user, data, tags, emojis, mentionedUsers);
+		const note = await this.insertNote(user, data, tags, emojis, mentionedUsers, excerpt);
 		if (data.preloadAuthor) {
 			// The HTTP response and the post-create broadcast pack the same new note.
 			note.user = await this.usersRepository.findOneBy({ id: user.id }).catch(() => null);
@@ -665,7 +684,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 	}
 
 	@bindThis
-	private async insertNote(user: { id: MiUser['id']; host: MiUser['host']; }, data: Option, tags: string[], emojis: string[], mentionedUsers: MinimumUser[]) {
+	private async insertNote(user: { id: MiUser['id']; host: MiUser['host']; }, data: Option, tags: string[], emojis: string[], mentionedUsers: MinimumUser[], excerpt?: string) {
 		const insert = new MiNote({
 			id: this.idService.gen(data.createdAt?.getTime()),
 			fileIds: data.files ? data.files.map(file => file.id) : [],
@@ -678,7 +697,8 @@ export class NoteCreateService implements OnApplicationShutdown {
 					: data.reply.id
 				: null,
 			name: data.name,
-			text: data.text,
+			article: data.article ?? null,
+			text: excerpt ?? data.text,
 			hasPoll: data.poll != null,
 			cw: data.cw ?? null,
 			tags: tags.map(tag => normalizeTag(tag)),
@@ -725,7 +745,26 @@ export class NoteCreateService implements OnApplicationShutdown {
 
 		// 投稿を作成
 		try {
-			if (insert.hasPoll) {
+			if (insert.article) {
+				insert.articleBody = data.text;
+				if (data.articleDraftId) {
+					const articleRevision = data.articleRevision;
+					if (articleRevision == null) throw new IdentifiableError(articleDraftConflict.id, articleDraftConflict.message);
+					const draft = { id: data.articleDraftId, userId: user.id, article: Not(IsNull()), isActuallyScheduled: false };
+					// Consume the author's draft only if the article insert also succeeds.
+					await this.db.transaction(async manager => {
+						const result = await manager.delete(MiNoteDraft, { ...draft, articleRevision });
+						if (!result.affected) {
+							if (await manager.existsBy(MiNoteDraft, draft)) throw new IdentifiableError(articleDraftConflict.id, articleDraftConflict.message);
+							throw new IdentifiableError('54068aef-3c44-4595-8942-b5762c5eb67b', 'Article draft unavailable');
+						}
+						await manager.insert(MiNote, insert);
+					});
+				} else {
+					await this.notesRepository.insert(insert);
+				}
+				delete insert.articleBody;
+			} else if (insert.hasPoll) {
 				// Start transaction
 				await this.db.transaction(async transactionalEntityManager => {
 					await transactionalEntityManager.insert(MiNote, insert);
@@ -754,6 +793,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 				renote: data.renote ?? null,
 			};
 		} catch (e) {
+			if (e instanceof IdentifiableError) throw e;
 			// duplicate key error
 			if (isDuplicateKeyValueError(e)) {
 				const err = new Error('Duplicated note');

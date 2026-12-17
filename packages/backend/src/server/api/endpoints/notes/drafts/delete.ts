@@ -6,6 +6,9 @@
 import { Injectable } from '@nestjs/common';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { NoteDraftService } from '@/core/NoteDraftService.js';
+import { articleDraftConflict } from '@/misc/note-article.js';
+import { IdentifiableError } from '@/misc/identifiable-error.js';
+import { articleRevisionParam } from '@/server/api/note-article.js';
 import { ApiError } from '../../../error.js';
 
 export const meta = {
@@ -18,6 +21,7 @@ export const meta = {
 	kind: 'write:account',
 
 	errors: {
+		articleDraftConflict,
 		noSuchNoteDraft: {
 			message: 'No such note draft.',
 			code: 'NO_SUCH_NOTE_DRAFT',
@@ -36,6 +40,7 @@ export const paramDef = {
 	type: 'object',
 	properties: {
 		draftId: { type: 'string', nullable: false, format: 'misskey:id' },
+		articleRevision: articleRevisionParam,
 	},
 	required: ['draftId'],
 } as const;
@@ -46,16 +51,13 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private noteDraftService: NoteDraftService,
 	) {
 		super(meta, paramDef, async (ps, me) => {
-			const draft = await this.noteDraftService.get(me, ps.draftId);
-			if (draft == null) {
-				throw new ApiError(meta.errors.noSuchNoteDraft);
-			}
-
-			if (draft.userId !== me.id) {
-				throw new ApiError(meta.errors.accessDenied);
-			}
-
-			await this.noteDraftService.delete(me, draft.id);
+			await this.noteDraftService.delete(me, ps.draftId, ps.articleRevision).catch(err => {
+				if (err instanceof IdentifiableError) {
+					if (err.id === articleDraftConflict.id) throw new ApiError(meta.errors.articleDraftConflict);
+					if (err.id === meta.errors.noSuchNoteDraft.id) throw new ApiError(meta.errors.noSuchNoteDraft);
+				}
+				throw err;
+			});
 		});
 	}
 }

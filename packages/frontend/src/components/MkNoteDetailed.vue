@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	v-if="!muted && !hideByPlugin && !isDeleted"
 	ref="rootEl"
 	v-hotkey="keymap"
-	:class="$style.root"
+	:class="[$style.root, { [$style.article]: appearNote.article, [$style.focused]: focused }]"
 	tabindex="0"
 >
 	<div v-if="appearNote.reply && appearNote.reply.replyId">
@@ -44,7 +44,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 	<template v-else>
 		<article :class="$style.note" @contextmenu.stop="onContextmenu">
-			<header :class="$style.noteHeader">
+			<header v-if="!appearNote.article || (appearNote.cw != null && !showContent)" :class="$style.noteHeader">
 				<MkAvatar :class="$style.noteHeaderAvatar" :user="appearNote.user" indicator link preview/>
 				<div :class="$style.noteHeaderBody">
 					<div>
@@ -86,8 +86,34 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<div v-show="appearNote.cw == null || showContent">
 					<span v-if="appearNote.isHidden" style="opacity: 0.5">({{ i18n.ts.private }})</span>
 					<MkA v-if="appearNote.replyId" :class="$style.noteReplyTarget" :to="`/notes/${appearNote.replyId}`"><i class="ti ti-arrow-back-up"></i></MkA>
+					<MkArticleReader v-if="appearNote.article && (appearNote.cw == null || showContent)" :note="appearNote" :focused="focused">
+						<template #menu>
+							<button ref="menuButton" type="button" class="_button" :class="$style.more" :aria-label="i18n.ts.more" @click="showMenu()"><i class="ti ti-dots"></i></button>
+						</template>
+						<template #actions>
+							<div :class="$style.actions">
+								<button v-if="canInteract" type="button" class="_button" :aria-label="i18n.ts.reply" @click="reply()">
+									<i class="ti ti-message-circle"></i><span v-if="appearNote.repliesCount">{{ number(appearNote.repliesCount) }}</span>
+								</button>
+								<button v-if="canInteract" ref="renoteButton" type="button" class="_button" :disabled="!canRenote" :aria-label="i18n.ts.renote" @click="renote()">
+									<i class="ti ti-repeat"></i><span v-if="appearNote.renoteCount">{{ number(appearNote.renoteCount) }}</span>
+								</button>
+								<button v-if="canInteract" ref="reactButton" type="button" class="_button" :class="{ [$style.reacted]: $appearNote.myReaction }" :aria-label="i18n.ts.reaction" :aria-pressed="$appearNote.myReaction != null" @click="toggleReact()">
+									<MkReactionIcon v-if="$appearNote.myReaction" :reaction="$appearNote.myReaction"/>
+									<i v-else class="ti ti-heart"></i>
+									<span v-if="$appearNote.reactionCount">{{ number($appearNote.reactionCount) }}</span>
+								</button>
+								<button v-if="prefer.s.showClipButtonInNoteFooter && $i" ref="clipButton" type="button" class="_button" :aria-label="i18n.ts.clip" @click="clip()"><i class="ti ti-paperclip"></i></button>
+								<slot name="articleTools"></slot>
+							</div>
+							<MkReactionsViewer
+								v-if="!focused && canInteract && appearNote.reactionAcceptance !== 'likeOnly' && $appearNote.reactionCount"
+								:reactions="$appearNote.reactions" :reactionEmojis="$appearNote.reactionEmojis" :myReaction="$appearNote.myReaction" :noteId="appearNote.id"
+							/>
+						</template>
+					</MkArticleReader>
 					<Mfm
-						v-if="appearNote.text"
+						v-else-if="!appearNote.article && appearNote.text"
 						:parsedNodes="parsed"
 						:text="appearNote.text" :files="appearNote.files"
 						:author="appearNote.user"
@@ -125,7 +151,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 				<MkA v-if="appearNote.channel && !inChannel" :class="$style.channel" :to="`/channels/${appearNote.channel.id}`"><i class="ti ti-device-tv"></i> {{ appearNote.channel.name }}</MkA>
 			</div>
-			<footer>
+			<footer v-if="!appearNote.article">
 				<div :class="$style.noteFooterInfo">
 					<MkA :to="notePage(appearNote)">
 						<MkTime :time="appearNote.createdAt" mode="detail" colored/>
@@ -179,43 +205,50 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</button>
 			</footer>
 		</article>
-		<MkPostForm v-if="$i && canInteract" :class="$style.replyForm" :reply="appearNote" fixed :autofocus="false"/>
-		<div :class="$style.tabs">
-			<button class="_button" :class="[$style.tab, { [$style.tabActive]: tab === 'replies' }]" @click="tab = 'replies'"><i class="ti ti-arrow-back-up"></i> {{ i18n.ts.replies }}</button>
-			<button class="_button" :class="[$style.tab, { [$style.tabActive]: tab === 'renotes' }]" @click="tab = 'renotes'"><i class="ti ti-repeat"></i> {{ i18n.ts.renotes }}</button>
-			<button class="_button" :class="[$style.tab, { [$style.tabActive]: tab === 'reactions' }]" @click="tab = 'reactions'"><i class="ti ti-icons"></i> {{ i18n.ts.reactions }}</button>
-		</div>
-		<div>
-			<div v-if="tab === 'replies'">
-				<MkNoteComments :note="appearNote"/>
+		<div v-show="!focused">
+			<button v-if="appearNote.article && $i && canInteract" class="_button" type="button" :class="$style.replyPrompt" @click="reply()">
+				<MkAvatar :class="$style.replyAvatar" :user="$i"/>
+				<span :class="$style.replyHint">{{ i18n.ts._article.replyHint }}</span>
+				<strong>{{ i18n.ts.reply }}</strong>
+			</button>
+			<MkPostForm v-else-if="$i && canInteract" :class="$style.replyForm" :reply="appearNote" fixed :autofocus="false"/>
+			<div :class="$style.tabs">
+				<button class="_button" :class="[$style.tab, { [$style.tabActive]: tab === 'replies' }]" @click="tab = 'replies'"><i class="ti ti-arrow-back-up"></i> {{ i18n.ts.replies }}</button>
+				<button class="_button" :class="[$style.tab, { [$style.tabActive]: tab === 'renotes' }]" @click="tab = 'renotes'"><i class="ti ti-repeat"></i> {{ i18n.ts.renotes }}</button>
+				<button class="_button" :class="[$style.tab, { [$style.tabActive]: tab === 'reactions' }]" @click="tab = 'reactions'"><i class="ti ti-icons"></i> {{ i18n.ts.reactions }}</button>
 			</div>
-			<div v-else-if="tab === 'renotes'" :class="$style.tab_renotes">
-				<MkPagination :paginator="renotesPaginator" :pullToRefresh="false" :forceDisableInfiniteScroll="true">
-					<template #default="{ items }">
-						<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); grid-gap: 12px;">
-							<MkA v-for="item in items" :key="item.id" :to="userPage(item.user)">
-								<MkUserCardMini :user="item.user" :withChart="false"/>
-							</MkA>
-						</div>
-					</template>
-				</MkPagination>
-			</div>
-			<div v-else-if="tab === 'reactions'" :class="$style.tab_reactions">
-				<div :class="$style.reactionTabs">
-					<button v-for="reaction in Object.keys($appearNote.reactions)" :key="reaction" :class="[$style.reactionTab, { [$style.reactionTabActive]: reactionTabType === reaction }]" class="_button" @click="reactionTabType = reaction">
-						<MkReactionIcon :reaction="reaction"/>
-						<span style="margin-left: 4px;">{{ $appearNote.reactions[reaction] }}</span>
-					</button>
+			<div>
+				<div v-if="tab === 'replies'">
+					<MkNoteComments :note="appearNote"/>
 				</div>
-				<MkPagination v-if="reactionTabType" :key="reactionTabType" :paginator="reactionsPaginator" :pullToRefresh="false" :forceDisableInfiniteScroll="true">
-					<template #default="{ items }">
-						<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); grid-gap: 12px;">
-							<MkA v-for="item in items" :key="item.id" :to="userPage(item.user)">
-								<MkUserCardMini :user="item.user" :withChart="false"/>
-							</MkA>
-						</div>
-					</template>
-				</MkPagination>
+				<div v-else-if="tab === 'renotes'" :class="$style.tab_renotes">
+					<MkPagination :paginator="renotesPaginator" :pullToRefresh="false" :forceDisableInfiniteScroll="true">
+						<template #default="{ items }">
+							<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); grid-gap: 12px;">
+								<MkA v-for="item in items" :key="item.id" :to="userPage(item.user)">
+									<MkUserCardMini :user="item.user" :withChart="false"/>
+								</MkA>
+							</div>
+						</template>
+					</MkPagination>
+				</div>
+				<div v-else-if="tab === 'reactions'" :class="$style.tab_reactions">
+					<div :class="$style.reactionTabs">
+						<button v-for="reaction in Object.keys($appearNote.reactions)" :key="reaction" :class="[$style.reactionTab, { [$style.reactionTabActive]: reactionTabType === reaction }]" class="_button" @click="reactionTabType = reaction">
+							<MkReactionIcon :reaction="reaction"/>
+							<span style="margin-left: 4px;">{{ $appearNote.reactions[reaction] }}</span>
+						</button>
+					</div>
+					<MkPagination v-if="reactionTabType" :key="reactionTabType" :paginator="reactionsPaginator" :pullToRefresh="false" :forceDisableInfiniteScroll="true">
+						<template #default="{ items }">
+							<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); grid-gap: 12px;">
+								<MkA v-for="item in items" :key="item.id" :to="userPage(item.user)">
+									<MkUserCardMini :user="item.user" :withChart="false"/>
+								</MkA>
+							</div>
+						</template>
+					</MkPagination>
+				</div>
 			</div>
 		</div>
 	</template>
@@ -253,6 +286,7 @@ import { $i } from '@/i.js';
 import MkPostForm from '@/components/MkPostForm.vue';
 import MkNoteSimple from '@/components/MkNoteSimple.vue';
 import MkReactionsViewer from '@/components/MkReactionsViewer.vue';
+import MkArticleReader from '@/components/MkArticleReader.vue';
 import MkMediaList from '@/components/MkMediaList.vue';
 import MkCwButton from '@/components/MkCwButton.vue';
 import MkPoll from '@/components/MkPoll.vue';
@@ -273,6 +307,7 @@ const MkNoteComments = defineAsyncComponent({
 
 const props = withDefaults(defineProps<{
 	note: Misskey.entities.Note;
+	focused?: boolean;
 	initialTab?: 'replies' | 'renotes' | 'reactions';
 }>(), {
 	initialTab: 'replies',
@@ -392,7 +427,7 @@ const keymap = {
 } as const satisfies Keymap;
 
 // 本文中に $[img N] で埋め込んだ添付は末尾の一覧に出さない
-const galleryFiles = filterUnreferencedFiles(appearNote.files ?? [], appearNote.text);
+const galleryFiles = appearNote.article ? [] : filterUnreferencedFiles(appearNote.files ?? [], appearNote.text);
 </script>
 
 <style lang="scss" module>
@@ -683,6 +718,72 @@ const galleryFiles = filterUnreferencedFiles(appearNote.files ?? [], appearNote.
 .reactionTabActive {
 	border-color: var(--MI_THEME-accent);
 }
+
+.root.article {
+	contain: none;
+	overflow: visible;
+	font-size: 1rem;
+
+	> .note {
+		padding: 12px 16px 0;
+		font-size: inherit;
+	}
+
+	&.focused > .note { padding-top: 0; }
+	&.focused .renote { display: none; }
+
+	.cw { padding-bottom: 16px; }
+	.noteHeaderAvatar { width: 40px; height: 40px; }
+}
+
+.more, .actions > button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	min-width: 34px;
+	min-height: 36px;
+	border-radius: 99px;
+	gap: 5px;
+	color: var(--MI_THEME-fg);
+	font-size: 13px;
+
+	> i { font-size: 18px; }
+	&:disabled { opacity: 0.4; }
+	&:hover:not(:disabled), &:focus-visible { color: var(--MI_THEME-accent); background: var(--MI_THEME-accentedBg); }
+}
+
+.actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: 8px;
+	> button.reacted { color: var(--MI_THEME-love); }
+}
+
+.focused .actions {
+	margin: 24px 0 36px;
+	border-block: 1px solid var(--MI_THEME-divider);
+}
+
+.replyPrompt {
+	width: 100%;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 16px;
+	border-top: 1px solid var(--MI_THEME-divider);
+	text-align: start;
+	.replyHint { flex: 1; min-width: 0; opacity: 0.65; }
+	strong {
+		border-radius: 99px;
+		background: var(--MI_THEME-accent);
+		color: var(--MI_THEME-fgOnAccent);
+		font-size: 14px;
+		padding: 8px 18px;
+	}
+}
+.replyAvatar { flex: 0 0 40px; width: 40px; height: 40px; }
 
 @container (max-width: 500px) {
 	.root {

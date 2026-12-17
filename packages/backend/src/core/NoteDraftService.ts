@@ -12,11 +12,12 @@ import { RoleService } from '@/core/RoleService.js';
 import { IdService } from '@/core/IdService.js';
 import type { MiLocalUser, MiUser } from '@/models/User.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
+import { articleDraftConflict, invalidArticle, validateArticle } from '@/misc/note-article.js';
 import { isRenote, isQuote } from '@/misc/is-renote.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { QueueService } from '@/core/QueueService.js';
 
-export type NoteDraftOptions = Omit<MiNoteDraft, 'id' | 'userId' | 'user' | 'reply' | 'renote' | 'channel'>;
+export type NoteDraftOptions = Omit<MiNoteDraft, 'id' | 'userId' | 'user' | 'reply' | 'renote' | 'channel' | 'articleRevision'>;
 
 @Injectable()
 export class NoteDraftService {
@@ -95,7 +96,7 @@ export class NoteDraftService {
 	}
 
 	@bindThis
-	public async update(me: MiLocalUser, draftId: MiNoteDraft['id'], data: Partial<NoteDraftOptions>): Promise<MiNoteDraft> {
+	public async update(me: MiLocalUser, draftId: MiNoteDraft['id'], data: Partial<NoteDraftOptions>, articleRevision?: number): Promise<MiNoteDraft> {
 		const draft = await this.noteDraftsRepository.findOneBy({
 			id: draftId,
 			userId: me.id,
@@ -107,6 +108,14 @@ export class NoteDraftService {
 
 		//#region check draft limit
 		const policies = await this.roleService.getUserPolicies(me.id);
+
+		// An article is always updated as a complete document, separate from regular drafts.
+		if ((draft.article != null) !== (data.article != null)) {
+			throw new IdentifiableError(invalidArticle.id, invalidArticle.message);
+		}
+		if (draft.article && articleRevision !== draft.articleRevision) {
+			throw new IdentifiableError(articleDraftConflict.id, articleDraftConflict.message);
+		}
 
 		if (!draft.isActuallyScheduled && data.isActuallyScheduled) {
 			const currentScheduledCount = await this.noteDraftsRepository.countBy({
@@ -121,12 +130,17 @@ export class NoteDraftService {
 
 		await this.validate(me, data);
 
+		// Compare again in the write itself: validation can race another save or publication.
 		const updatedDraft = await this.noteDraftsRepository.createQueryBuilder().update()
-			.set(data)
-			.where('id = :id', { id: draftId })
+			.set(draft.article ? { ...data, articleRevision: draft.articleRevision + 1 } : data)
+			.where({ id: draftId, userId: me.id, articleRevision: draft.articleRevision })
 			.returning('*')
 			.execute()
 			.then((response) => response.raw[0]);
+		if (!updatedDraft) {
+			if (draft.article) throw new IdentifiableError(articleDraftConflict.id, articleDraftConflict.message);
+			throw new IdentifiableError('49cd6b9d-848e-41ee-b0b9-adaca711a6b1', 'No such note draft');
+		}
 
 		this.clearSchedule(draftId).then(() => {
 			if (updatedDraft.scheduledAt != null && updatedDraft.isActuallyScheduled) {
@@ -138,7 +152,7 @@ export class NoteDraftService {
 	}
 
 	@bindThis
-	public async delete(me: MiLocalUser, draftId: MiNoteDraft['id']): Promise<void> {
+	public async delete(me: MiLocalUser, draftId: MiNoteDraft['id'], articleRevision?: number): Promise<void> {
 		const draft = await this.noteDraftsRepository.findOneBy({
 			id: draftId,
 			userId: me.id,
@@ -148,7 +162,11 @@ export class NoteDraftService {
 			throw new IdentifiableError('49cd6b9d-848e-41ee-b0b9-adaca711a6b1', 'No such note draft');
 		}
 
-		await this.noteDraftsRepository.delete(draft.id);
+		if (draft.article && articleRevision !== draft.articleRevision) {
+			throw new IdentifiableError(articleDraftConflict.id, articleDraftConflict.message);
+		}
+		const result = await this.noteDraftsRepository.delete({ id: draftId, userId: me.id, articleRevision: draft.articleRevision });
+		if (draft.article && !result.affected) throw new IdentifiableError(articleDraftConflict.id, articleDraftConflict.message);
 
 		this.clearSchedule(draftId);
 	}
@@ -216,6 +234,8 @@ export class NoteDraftService {
 
 		//#region renote
 		let renote: MiNote | null = null;
+		if (data.article) validateArticle(data.article, files, data);
+
 		if (data.renoteId != null) {
 			renote = await this.notesRepository.findOneBy({ id: data.renoteId });
 

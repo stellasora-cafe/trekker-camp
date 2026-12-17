@@ -6,6 +6,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { EntityNotFoundError } from 'typeorm';
+import { previewFileIds } from '@/misc/note-article.js';
 import { DI } from '@/di-symbols.js';
 import type { Packed } from '@/misc/json-schema.js';
 import { awaitAll } from '@/misc/prelude/await-all.js';
@@ -88,6 +89,7 @@ export class NoteDraftEntityService implements OnModuleInit {
 				: await this.channelsRepository.findOneBy({ id: noteDraft.channelId })
 			: null;
 
+		const fileIds = options?._hint_ ? previewFileIds(noteDraft) : noteDraft.fileIds;
 		const packedFiles = options?._hint_?.packedFiles;
 		const packedUsers = options?._hint_?.packedUsers;
 
@@ -109,15 +111,17 @@ export class NoteDraftEntityService implements OnModuleInit {
 			isActuallyScheduled: noteDraft.isActuallyScheduled,
 			userId: noteDraft.userId,
 			user: packedUsers?.get(noteDraft.userId) ?? this.userEntityService.pack(noteDraft.user ?? noteDraft.userId, me),
-			text: text,
+			text: noteDraft.article && options?._hint_ && text ? Array.from(text.slice(0, 320)).slice(0, 160).join('') : text,
+			article: noteDraft.article ?? undefined,
+			articleRevision: noteDraft.article ? noteDraft.articleRevision : undefined,
 			cw: noteDraft.cw,
 			visibility: noteDraft.visibility,
 			localOnly: noteDraft.localOnly,
 			reactionAcceptance: noteDraft.reactionAcceptance,
 			visibleUserIds: noteDraft.visibleUserIds,
 			hashtag: noteDraft.hashtag,
-			fileIds: noteDraft.fileIds,
-			files: packedFiles != null ? this.packAttachedFiles(noteDraft.fileIds, packedFiles) : this.driveFileEntityService.packManyByIds(noteDraft.fileIds),
+			fileIds,
+			files: packedFiles != null ? this.packAttachedFiles(fileIds, packedFiles) : this.driveFileEntityService.packManyByIds(fileIds),
 			replyId: noteDraft.replyId,
 			renoteId: noteDraft.renoteId,
 			channelId: noteDraft.channelId,
@@ -163,7 +167,7 @@ export class NoteDraftEntityService implements OnModuleInit {
 		if (noteDrafts.length === 0) return [];
 
 		// TODO: 本当は renote とか reply がないのに renoteId とか replyId があったらここで解決しておく
-		const fileIds = noteDrafts.map(n => [n.fileIds, n.renote?.fileIds, n.reply?.fileIds]).flat(2).filter(x => x != null);
+		const fileIds = noteDrafts.map(n => [previewFileIds(n), n.renote?.fileIds, n.reply?.fileIds]).flat(2).filter(x => x != null);
 		const packedFiles = fileIds.length > 0 ? await this.driveFileEntityService.packManyByIdsMap(fileIds) : new Map();
 		const users = [
 			...noteDrafts.map(({ user, userId }) => user ?? userId),

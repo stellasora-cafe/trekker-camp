@@ -151,7 +151,11 @@ export default {
 	fetch(request, env, ctx) {
 		return withPreviewAccess(request, env, authorized => {
 			const namespace = ctx.exports.CampPreviewContainer;
-			return namespace.getByName('camp-preview').fetch(authorized);
+			// An already running container keeps the artwork it fetched at boot.
+			const name = env.CAMP_PREVIEW_URL === 'https://pr58-trekker-camp-preview.hepudding.workers.dev'
+				? 'camp-preview-art-e9aca776'
+				: 'camp-preview';
+			return namespace.getByName(name).fetch(authorized);
 		});
 	},
 } satisfies ExportedHandler<PreviewEnv>;

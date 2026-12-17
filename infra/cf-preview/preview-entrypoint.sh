@@ -16,7 +16,15 @@ redis_started=0
 preview_lib=/usr/local/lib/camp-preview
 ready=/run/camp-preview/ready
 assets_dir=/var/lib/camp-preview/assets-public
+assets_ref=master
 assets_marker=/var/lib/camp-preview/assets-synced
+# Article preview uses the companion asset PR revision.
+case "${CAMP_PREVIEW_URL:-}" in
+    https://pr58-trekker-camp-preview.hepudding.workers.dev)
+        assets_ref=e9aca776c6c1aa17f9870ecbf2698c5a6e34d1e1
+        assets_marker="$assets_marker-$assets_ref"
+        ;;
+esac
 
 # Invoked by the EXIT trap on startup failures and signals.
 # shellcheck disable=SC2329
@@ -75,7 +83,7 @@ sync_private_assets() {
                 -H 'Accept: application/vnd.github+json' \
                 -H 'X-GitHub-Api-Version: 2022-11-28' \
                 -H 'User-Agent: trekker-camp-preview' \
-                -K - 'https://api.github.com/repos/stellasora-cafe/trekker-camp-assets/tarball/master' \
+                -K - "https://api.github.com/repos/stellasora-cafe/trekker-camp-assets/tarball/$assets_ref" \
             | tar -xz -C "$stage" --strip-components=2 --no-same-owner --no-same-permissions --wildcards '*/public/*'
     ); then
         chmod -R a+rX "$stage"

@@ -158,9 +158,9 @@ export function useNote(
 	// 導出値
 	// rawNote / appearNote / $i.id / prefer.s は変化しないので一度だけ計算する
 	const isMyRenote = $i != null && ($i.id === rawNote.userId);
-	const parsed = appearNote.text ? mfm.parse(appearNote.text) : null;
+	const parsed = !appearNote.article && appearNote.text ? mfm.parse(appearNote.text) : null;
 	const urls = parsed ? extractUrlFromMfm(parsed).filter((url) => appearNote.renote?.url !== url && appearNote.renote?.uri !== url) : null;
-	const isLong = shouldCollapsed(appearNote, urls ?? []);
+	const isLong = !appearNote.article && shouldCollapsed(appearNote, urls ?? []);
 	const collapsed = ref(isLong);
 	// 折りたたみ中は先頭部分だけを描画する（長文でタイムラインが重くならないように）
 	const collapsedParsed = isLong && parsed ? truncateMfmNodes(parsed, COLLAPSED_RENDER_CHARS).nodes : null;
@@ -429,7 +429,7 @@ export function useNote(
 	}
 
 	// フォーカス制御
-	function focus() { els.rootEl?.value?.focus(); }
+	function focus() { els.rootEl?.value?.focus({ preventScroll: !!appearNote.article }); }
 
 	function blur() { els.rootEl?.value?.blur(); }
 

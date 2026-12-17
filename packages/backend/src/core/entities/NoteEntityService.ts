@@ -7,6 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { limitUserEmojis } from '@/misc/extract-custom-emojis-from-mfm.js';
 import { EntityNotFoundError, In } from 'typeorm';
 import { ModuleRef } from '@nestjs/core';
+import { previewFileIds } from '@/misc/note-article.js';
 import { DI } from '@/di-symbols.js';
 import type { Packed } from '@/misc/json-schema.js';
 import { awaitAll } from '@/misc/prelude/await-all.js';
@@ -187,6 +188,11 @@ export class NoteEntityService implements OnModuleInit {
 		packedNote.fileIds = [];
 		packedNote.files = [];
 		packedNote.text = null;
+		if (packedNote.article) {
+			packedNote.article = undefined;
+			packedNote.tags = undefined;
+			packedNote.mentions = undefined;
+		}
 		packedNote.poll = undefined;
 		packedNote.cw = null;
 		packedNote.isHidden = true;
@@ -428,6 +434,7 @@ export class NoteEntityService implements OnModuleInit {
 		const reactionEmojiNames = reactionKeys
 			.filter(x => x.startsWith(':') && x.includes('@') && !x.includes('@.')) // リモートカスタム絵文字のみ
 			.map(x => this.reactionService.decodeReaction(x).reaction.replaceAll(':', ''));
+		const fileIds = note.articleBody == null ? previewFileIds(note) : note.fileIds;
 		const packedFiles = options?._hint_?.packedFiles;
 		const packedUsers = options?._hint_?.packedUsers;
 
@@ -441,6 +448,7 @@ export class NoteEntityService implements OnModuleInit {
 			userId: note.userId,
 			user: packedUsers?.get(note.userId) ?? this.userEntityService.pack(note.user ?? note.userId, me),
 			text: text,
+			article: note.article ?? undefined,
 			cw: note.cw,
 			visibility: note.visibility,
 			localOnly: note.localOnly,
@@ -454,8 +462,8 @@ export class NoteEntityService implements OnModuleInit {
 			reactionAndUserPairCache: opts.withReactionAndUserPairCache ? reactionAndUserPairCache : undefined,
 			emojis: host == null ? undefined : note.emojis.length === 0 ? {} : this.customEmojiService.populateEmojis(note.emojis, host),
 			tags: note.tags.length > 0 ? note.tags : undefined,
-			fileIds: note.fileIds,
-			files: note.fileIds.length === 0 ? [] : packedFiles != null ? this.packAttachedFiles(note.fileIds, packedFiles) : this.driveFileEntityService.packManyByIds(note.fileIds),
+			fileIds,
+			files: fileIds.length === 0 ? [] : packedFiles != null ? this.packAttachedFiles(fileIds, packedFiles) : this.driveFileEntityService.packManyByIds(fileIds),
 			replyId: note.replyId,
 			renoteId: note.renoteId,
 			channelId: note.channelId ?? undefined,
@@ -540,7 +548,7 @@ export class NoteEntityService implements OnModuleInit {
 		const users = new Map<MiUser['id'], MiUser | MiUser['id']>();
 		const fileIds = new Set<MiNote['fileIds'][number]>();
 		for (const note of representedNotes) {
-			for (const id of note.fileIds) fileIds.add(id);
+			for (const id of previewFileIds(note)) fileIds.add(id);
 			if (note.user || !users.has(note.userId)) users.set(note.userId, note.user ?? note.userId);
 		}
 		const emojiNames = this.aggregateNoteEmojis([...representedNotes]);

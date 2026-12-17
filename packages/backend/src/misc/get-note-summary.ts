@@ -23,6 +23,8 @@ export const getNoteSummary = (note: Packed<'Note'>): string => {
 	// 本文
 	if (note.cw != null) {
 		summary += note.cw;
+	} else if (note.article) {
+		summary += note.article.title;
 	} else {
 		summary += note.text ? note.text : '';
 	}
