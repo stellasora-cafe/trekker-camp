@@ -24,6 +24,10 @@ export const packedNoteDraftSchema = {
 			optional: false, nullable: true,
 		},
 		article: packedNoteArticleSchema,
+		articleRevision: {
+			type: 'number',
+			optional: true, nullable: false,
+		},
 		cw: {
 			type: 'string',
 			optional: false, nullable: true,

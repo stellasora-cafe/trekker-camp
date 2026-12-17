@@ -6,8 +6,8 @@
 import { Injectable } from '@nestjs/common';
 import ms from 'ms';
 import { Endpoint } from '@/server/api/endpoint-base.js';
-import { articleParam } from '@/server/api/note-article.js';
-import { articleMetadata, invalidArticle } from '@/misc/note-article.js';
+import { articleParam, articleRevisionParam } from '@/server/api/note-article.js';
+import { articleDraftConflict, articleMetadata, invalidArticle } from '@/misc/note-article.js';
 import { NoteDraftService } from '@/core/NoteDraftService.js';
 import { MAX_NOTE_TEXT_LENGTH } from '@/const.js';
 import { NoteDraftEntityService } from '@/core/entities/NoteDraftEntityService.js';
@@ -37,6 +37,7 @@ export const meta = {
 
 	errors: {
 		invalidArticle,
+		articleDraftConflict,
 		noSuchRenoteTarget: {
 			message: 'No such renote target.',
 			code: 'NO_SUCH_RENOTE_TARGET',
@@ -193,6 +194,7 @@ export const paramDef = {
 	properties: {
 		draftId: { type: 'string', nullable: false, format: 'misskey:id' },
 		article: articleParam,
+		articleRevision: articleRevisionParam,
 		visibility: { type: 'string', enum: ['public', 'home', 'followers', 'specified'] },
 		visibleUserIds: { type: 'array', uniqueItems: true, items: {
 			type: 'string', format: 'misskey:id',
@@ -270,8 +272,9 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				channelId: ps.channelId,
 				scheduledAt: ps.scheduledAt ? new Date(ps.scheduledAt) : null,
 				isActuallyScheduled: ps.isActuallyScheduled,
-			}).catch((err) => {
+			}, ps.articleRevision).catch((err) => {
 				if (err instanceof IdentifiableError) {
+					if (err.id === articleDraftConflict.id) throw new ApiError(meta.errors.articleDraftConflict);
 					if (err.id === invalidArticle.id) throw new ApiError(meta.errors.invalidArticle);
 					switch (err.id) {
 						case '49cd6b9d-848e-41ee-b0b9-adaca711a6b1':

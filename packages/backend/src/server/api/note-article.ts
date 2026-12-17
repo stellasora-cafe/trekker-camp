@@ -5,6 +5,11 @@
 
 import { MAX_ARTICLE_TEXT_LENGTH } from '@/const.js';
 
+export const articleRevisionParam = {
+	type: 'integer', minimum: 0, maximum: 2147483647,
+	description: 'Revision returned by the server. Required when updating, deleting or publishing an existing article draft.',
+} as const;
+
 export const articleParam = {
 	type: 'object',
 	additionalProperties: false,

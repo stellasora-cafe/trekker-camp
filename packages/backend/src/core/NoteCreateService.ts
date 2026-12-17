@@ -14,7 +14,7 @@ import { extractHashtags } from '@/misc/extract-hashtags.js';
 import type { IMentionedRemoteUsers } from '@/models/Note.js';
 import { MiNote } from '@/models/Note.js';
 import { MiNoteDraft } from '@/models/NoteDraft.js';
-import { articleExcerpt, validateArticle } from '@/misc/note-article.js';
+import { articleDraftConflict, articleExcerpt, validateArticle } from '@/misc/note-article.js';
 import type { BlockingsRepository, ChannelFollowingsRepository, ChannelsRepository, DriveFilesRepository, FollowingsRepository, InstancesRepository, MiFollowing, MiMeta, MutingsRepository, NotesRepository, NoteThreadMutingsRepository, UserListMembershipsRepository, UserProfilesRepository, UsersRepository } from '@/models/_.js';
 import type { MiDriveFile } from '@/models/DriveFile.js';
 import type { MiApp } from '@/models/App.js';
@@ -178,6 +178,7 @@ type Option = {
 	name?: string | null;
 	article?: MiNote['article'];
 	articleDraftId?: string;
+	articleRevision?: number;
 	text?: string | null;
 	reply?: MiNote | null;
 	renote?: MiNote | null;
@@ -296,6 +297,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 		fileIds: MiDriveFile['id'][];
 		article?: MiNote['article'];
 		articleDraftId?: string;
+		articleRevision?: number;
 		text: string | null;
 		cw: string | null;
 		visibility: string;
@@ -437,6 +439,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 			preloadAuthor: data.preloadAuthor,
 			article: data.article,
 			articleDraftId: data.articleDraftId,
+			articleRevision: data.articleRevision,
 			createdAt: data.createdAt,
 			files: files,
 			poll: data.poll,
@@ -745,12 +748,16 @@ export class NoteCreateService implements OnApplicationShutdown {
 			if (insert.article) {
 				insert.articleBody = data.text;
 				if (data.articleDraftId) {
+					const articleRevision = data.articleRevision;
+					if (articleRevision == null) throw new IdentifiableError(articleDraftConflict.id, articleDraftConflict.message);
+					const draft = { id: data.articleDraftId, userId: user.id, article: Not(IsNull()), isActuallyScheduled: false };
 					// Consume the author's draft only if the article insert also succeeds.
 					await this.db.transaction(async manager => {
-						const result = await manager.delete(MiNoteDraft, {
-							id: data.articleDraftId, userId: user.id, article: Not(IsNull()), isActuallyScheduled: false,
-						});
-						if (!result.affected) throw new IdentifiableError('54068aef-3c44-4595-8942-b5762c5eb67b', 'Article draft unavailable');
+						const result = await manager.delete(MiNoteDraft, { ...draft, articleRevision });
+						if (!result.affected) {
+							if (await manager.existsBy(MiNoteDraft, draft)) throw new IdentifiableError(articleDraftConflict.id, articleDraftConflict.message);
+							throw new IdentifiableError('54068aef-3c44-4595-8942-b5762c5eb67b', 'Article draft unavailable');
+						}
 						await manager.insert(MiNote, insert);
 					});
 				} else {

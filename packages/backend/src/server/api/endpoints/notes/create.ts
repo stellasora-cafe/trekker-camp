@@ -8,8 +8,8 @@ import { In } from 'typeorm';
 import { Inject, Injectable } from '@nestjs/common';
 import { MAX_NOTE_TEXT_LENGTH } from '@/const.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
-import { articleParam } from '@/server/api/note-article.js';
-import { articleMetadata, invalidArticle } from '@/misc/note-article.js';
+import { articleParam, articleRevisionParam } from '@/server/api/note-article.js';
+import { articleDraftConflict, articleMetadata, invalidArticle } from '@/misc/note-article.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { NoteCreateService } from '@/core/NoteCreateService.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
@@ -43,6 +43,7 @@ export const meta = {
 
 	errors: {
 		invalidArticle,
+		articleDraftConflict,
 		articleDraftUnavailable: {
 			message: 'The article draft is no longer available.',
 			code: 'ARTICLE_DRAFT_UNAVAILABLE',
@@ -140,6 +141,7 @@ export const paramDef = {
 	properties: {
 		article: articleParam,
 		articleDraftId: { type: 'string', format: 'misskey:id' },
+		articleRevision: articleRevisionParam,
 		visibility: { type: 'string', enum: ['public', 'home', 'followers', 'specified'], default: 'public' },
 		visibleUserIds: { type: 'array', uniqueItems: true, items: {
 			type: 'string', format: 'misskey:id',
@@ -253,6 +255,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 					} : null,
 					article: ps.article ? articleMetadata(ps.article) : null,
 					articleDraftId: ps.articleDraftId,
+					articleRevision: ps.articleRevision,
 					text: ps.article?.body ?? ps.text ?? null,
 					replyId: ps.replyId ?? null,
 					renoteId: ps.renoteId ?? null,
@@ -274,6 +277,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				// TODO: 他のErrorもここでキャッチしてエラーメッセージを当てるようにしたい
 				if (err instanceof IdentifiableError) {
 					if (err.id === invalidArticle.id) throw new ApiError(meta.errors.invalidArticle);
+					if (err.id === articleDraftConflict.id) throw new ApiError(meta.errors.articleDraftConflict);
 					if (err.id === meta.errors.articleDraftUnavailable.id) throw new ApiError(meta.errors.articleDraftUnavailable);
 					if (err.id === '689ee33f-f97c-479a-ac49-1b9f8140af99') {
 						throw new ApiError(meta.errors.containsProhibitedWords);

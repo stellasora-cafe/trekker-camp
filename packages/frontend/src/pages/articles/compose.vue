@@ -11,19 +11,21 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<i :class="expanded ? 'ti ti-arrows-minimize' : 'ti ti-arrows-maximize'"></i>
 		</button>
 		<template v-if="ready">
-			<button v-tooltip="status || i18n.ts.save" type="button" class="_button" :class="[$style.save, { [$style.warn]: warning }]" :aria-label="i18n.ts.save" :disabled="busy" @click="save">
+			<button v-tooltip="status || i18n.ts.save" type="button" class="_button" :class="[$style.save, { [$style.warn]: warning }]" :aria-label="i18n.ts.save" :disabled="busy || conflicted" @click="save">
 				<i :class="warning ? 'ti ti-cloud-off' : status === t.saved ? 'ti ti-cloud-check' : 'ti ti-cloud-upload'"></i>
 				<span role="status">{{ status || i18n.ts.save }}</span>
 			</button>
 			<div :class="[$style.counter, { [$style.warn]: length > articleLimit }]">{{ length.toLocaleString() }}<span> / {{ articleLimit.toLocaleString() }}</span></div>
 			<button type="button" class="_button" :class="$style.preview" :disabled="busy" @click="togglePreview">{{ preview ? i18n.ts.edit : i18n.ts.preview }}</button>
-			<MkButton primary rounded small :disabled="busy || uploading || !valid" @click="review = true">{{ i18n.ts.publish }}</MkButton>
+			<MkButton v-if="conflicted" primary rounded small :disabled="busy || uploading || length > articleLimit" @click="saveCopy">{{ t.saveCopy }}</MkButton>
+			<MkButton v-else primary rounded small :disabled="busy || uploading || !valid" @click="review = true">{{ i18n.ts.publish }}</MkButton>
 		</template>
 	</header>
 	<MkError v-if="error" @retry="restore"/>
 	<MkLoading v-else-if="!ready"/>
 	<template v-else>
-		<div v-if="warning || uploading || length > articleLimit || missing" :class="$style.notice" role="status">
+		<div v-if="conflicted" :class="$style.notice" role="alert">{{ t.draftConflict }} {{ status }}</div>
+		<div v-else-if="warning || uploading || length > articleLimit || missing" :class="$style.notice" role="status">
 			{{ length > articleLimit ? t.full : missing ? t.missingMedia : uploading ? t.uploadInProgress : status }}
 		</div>
 		<div v-if="preview" :class="$style.read">
@@ -63,7 +65,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<button type="button" class="_button" :class="$style.tool" :aria-label="i18n.ts.remove" :disabled="busy" @click="remove(file.id)"><i class="ti ti-x"></i></button>
 			</div>
 		</details>
-		<footer v-if="!preview && id" :class="$style.bottom">
+		<footer v-if="!preview && id && !conflicted" :class="$style.bottom">
 			<button type="button" class="_textButton" :disabled="busy" @click="discard">{{ i18n.ts._drafts.delete }}</button>
 		</footer>
 		<MkModalWindow v-if="review" ref="dialog" :width="460" :height="648" @click="closeReview" @close="closeReview" @esc="closeReview" @closed="review = false">
@@ -120,7 +122,7 @@ import MkModalWindow from '@/components/MkModalWindow.vue';
 import MkImgWithBlurhash from '@/components/MkImgWithBlurhash.vue';
 import ArticleBody from './body.vue';
 import RichEditor from './rich-editor.vue';
-import { articlePayload, publicationForm, useArticleDraft } from './draft.js';
+import { articlePayload, isDraftConflict, publicationForm, useArticleDraft } from './draft.js';
 
 const props = defineProps<{ draftKey: string; expanded: boolean }>();
 const emit = defineEmits<{
@@ -138,7 +140,7 @@ const busy = ref(false);
 const uploading = ref(false);
 const preview = ref(false);
 const review = ref(false);
-const { form, id, ready, error, warning, status, restore, save, finish } = useArticleDraft(props.draftKey, draft => emit('saved', draft));
+const { form, id, articleRevision, conflicted, markConflict, ready, error, warning, status, restore, save, finish } = useArticleDraft(props.draftKey, draft => emit('saved', draft));
 const cover = computed(() => form.value.files.find(file => file.id === form.value.coverId));
 const ids = computed(() => form.value.files.map(f => f.id));
 const length = computed(() => articleCount(form.value.body));
@@ -154,6 +156,10 @@ const choices = [
 	{ value: 'followers', icon: 'ti ti-lock', description: t.followersHint },
 ] as const;
 const availableChoices = computed(() => choices.filter(choice => choice.value !== 'public' || user.policies.canPublicNote));
+
+watch(conflicted, value => {
+	if (value) dialog.value?.close();
+});
 
 watch(ready, async value => {
 	if (value) {
@@ -276,14 +282,33 @@ async function back() {
 	if (await leave()) emit('back');
 }
 
+async function saveCopy() {
+	if (busy.value || uploading.value || !conflicted.value) return;
+	busy.value = true;
+	try {
+		const { createdDraft } = await os.apiWithDialog('notes/drafts/create', articlePayload(form.value), user.token);
+		await finish();
+		emit('saved', createdDraft);
+		router.replace('/articles/:draftId', { params: { draftId: createdDraft.id } });
+	} catch {
+		// Keep the local copy available if the new draft could not be created.
+		await markConflict();
+	} finally {
+		busy.value = false;
+	}
+}
+
 async function discard() {
 	if (!id.value || (await os.confirm({ type: 'warning', text: t.removeDraft })).canceled) return;
 	busy.value = true;
 	try {
 		await save();
-		await os.apiWithDialog('notes/drafts/delete', { draftId: id.value }, user.token);
+		if (conflicted.value) return;
+		await os.apiWithDialog('notes/drafts/delete', { draftId: id.value, articleRevision: articleRevision.value }, user.token);
 		await finish();
 		emit('back');
+	} catch (err) {
+		if (isDraftConflict(err)) await markConflict();
 	} finally {
 		busy.value = false;
 	}
@@ -297,18 +322,22 @@ async function publish() {
 	if (busy.value || uploading.value || !valid.value) return;
 	busy.value = true;
 	try {
-		await save();
+		if (!await save()) {
+			dialog.value?.close();
+			return;
+		}
 		const { createdNote } = await os.apiWithDialog('notes/create', {
 			...articlePayload(publication.value),
 			articleDraftId: id.value ?? undefined,
+			articleRevision: articleRevision.value,
 		}, user.token);
 		await finish();
 		incNotesCount();
 		dialog.value?.close();
 		os.toast(t.publishedToast);
 		router.replace('/notes/:noteId/:initialTab?', { params: { noteId: createdNote.id } });
-	} catch {
-		// Keep the editor open for correction or retry after the API dialog.
+	} catch (err) {
+		if (isDraftConflict(err)) await markConflict();
 	} finally {
 		busy.value = false;
 	}

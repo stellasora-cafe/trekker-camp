@@ -14842,6 +14842,14 @@ export interface Locale extends ILocale {
          */
         "saveFailed": string;
         /**
+         * 其他窗口或设备已修改、发布或删除这篇草稿。为避免覆盖，已停止同步。
+         */
+        "draftConflict": string;
+        /**
+         * 另存为新草稿
+         */
+        "saveCopy": string;
+        /**
          * 在此设备上找到了未同步的改动，要恢复吗？
          */
         "restore": string;

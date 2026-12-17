@@ -70,6 +70,8 @@ export const apiWithDialog = (<E extends keyof Misskey.Endpoints>(
 				copyToClipboard(`Endpoint: ${endpoint}\nInfo: ${JSON.stringify(err.info)}\nDate: ${date}`);
 			}
 			return;
+		} else if (err.code === 'ARTICLE_DRAFT_CONFLICT' || err.code === 'ARTICLE_DRAFT_UNAVAILABLE') {
+			text = i18n.ts._article.draftConflict;
 		} else if (err.code === 'RATE_LIMIT_EXCEEDED') {
 			title = i18n.ts.cannotPerformTemporary;
 			text = i18n.ts.cannotPerformTemporaryDescription;

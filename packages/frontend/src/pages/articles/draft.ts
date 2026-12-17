@@ -14,6 +14,7 @@ import { i18n } from '@/i18n.js';
 import * as os from '@/os.js';
 import { prefer } from '@/preferences.js';
 import { store } from '@/store.js';
+import { randomId } from '@/utility/random-id.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { articleCount, articleLimit, articleImages, remapArticleImages } from '@/utility/article-mfm.js';
 
@@ -27,7 +28,12 @@ export type ArticleForm = {
 	cw: string;
 };
 
-type Recovery = { id: string | null; form: ArticleForm };
+type Recovery = { id: string | null; form: ArticleForm; articleRevision?: number; conflicted?: boolean };
+
+export function isDraftConflict(err: unknown) {
+	const code = (err as { code?: string } | null)?.code;
+	return code === 'ARTICLE_DRAFT_CONFLICT' || code === 'ARTICLE_DRAFT_UNAVAILABLE' || code === 'NO_SUCH_NOTE_DRAFT';
+}
 
 export function publicationForm(form: ArticleForm): ArticleForm {
 	const positions = articleImages(form.body);
@@ -96,7 +102,10 @@ export function useArticleDraft(key: string, onSaved: (draft: entities.NoteDraft
 	const user = ensureSignin();
 	const id = ref(draftIdForKey(user.id, key));
 	const sessionKey = recoveryKey(user.id, key);
-	let recovery = recoveryKey(user.id, id.value ?? key);
+	const articleRevision = ref<number>();
+	const conflicted = ref(false);
+	const recoveryPointer = sessionKey + ':recovery';
+	let recovery = sessionKey;
 	const t = i18n.ts._article;
 	const visibility = prefer.s.rememberNoteVisibility ? store.s.visibility : prefer.s.defaultNoteVisibility;
 	const form = ref<ArticleForm>({
@@ -117,19 +126,30 @@ export function useArticleDraft(key: string, onSaved: (draft: entities.NoteDraft
 
 	async function restore() {
 		error.value = false;
+		try {
+			recovery = sessionStorage.getItem(recoveryPointer) ?? sessionKey;
+		} catch {
+			// The copy is also accessible from the article list.
+		}
 		const local = await get<Recovery>(recovery).catch(() => null);
 		if (local && (!id.value || !(await os.confirm({ type: 'question', text: t.restore })).canceled)) {
 			form.value = local.form;
 			id.value = local.id;
+			articleRevision.value = local.articleRevision;
+			// Never attach a newer server revision to an older offline copy.
+			conflicted.value = !!local.conflicted || (local.id != null && local.articleRevision == null);
 			ready.value = true;
 			changed();
 			return;
 		}
 		if (id.value) {
+			// Give each editor a separate backup so another tab cannot clear it on save.
+			recovery = recoveryKey(user.id, 'new-' + randomId(12));
 			try {
 				const [draft] = await misskeyApi('notes/drafts/list', { draftId: id.value, isArticle: true }, user.token);
 				if (!draft?.article) throw new Error(t.draftMissing);
 				form.value = articleForm(draft);
+				articleRevision.value = draft.articleRevision;
 				status.value = t.saved;
 			} catch {
 				error.value = true;
@@ -142,14 +162,32 @@ export function useArticleDraft(key: string, onSaved: (draft: entities.NoteDraft
 	async function backup() {
 		if (closed || revision === synced) return false;
 		try {
-			await set(recovery, { id: id.value, form: { ...toRaw(form.value), files: form.value.files.map(file => toRaw(file)) } });
+			await set(recovery, {
+				id: id.value, articleRevision: articleRevision.value, conflicted: conflicted.value,
+				form: { ...toRaw(form.value), files: form.value.files.map(file => toRaw(file)) },
+			} satisfies Recovery);
+			try {
+				sessionStorage.setItem(recoveryPointer, recovery);
+			} catch {
+				// The copy is still accessible from the article list.
+			}
 			return true;
 		} catch {
 			return false;
 		}
 	}
 
+	async function markConflict() {
+		conflicted.value = true;
+		warning.value = true;
+		window.clearTimeout(timer);
+		// Publication or deletion can conflict even without pending local changes.
+		if (revision === synced) revision++;
+		status.value = await backup() ? t.localOnly : t.saveFailed;
+	}
+
 	async function persist() {
+		if (conflicted.value) return markConflict();
 		while (!closed && revision !== synced) {
 			const saving = revision;
 			status.value = t.saving;
@@ -165,28 +203,30 @@ export function useArticleDraft(key: string, onSaved: (draft: entities.NoteDraft
 			nextAutosave = Date.now() + 15000;
 			try {
 				const draft = id.value
-					? (await misskeyApi('notes/drafts/update', { draftId: id.value, ...payload }, user.token)).updatedDraft
+					? (await misskeyApi('notes/drafts/update', { draftId: id.value, articleRevision: articleRevision.value, ...payload }, user.token)).updatedDraft
 					: (await misskeyApi('notes/drafts/create', payload, user.token)).createdDraft;
-				const previous = recovery;
+				const created = !id.value;
 				id.value = draft.id;
+				articleRevision.value = draft.articleRevision;
 				synced = saving;
-				recovery = recoveryKey(user.id, draft.id);
-				if (previous !== recovery) {
+				if (created) {
 					// Stay in the same editor while the new draft acquires its server ID.
 					try {
 						sessionStorage.setItem(sessionKey, draft.id);
 					} catch {
 						// The saved draft remains accessible from the article list.
 					}
-					if (synced === revision || await backup()) await del(previous).catch(() => {});
 				}
 				onSaved(draft);
 				if (synced === revision) {
 					window.clearTimeout(backupTimer);
 					await del(recovery).catch(() => {});
 					status.value = t.saved;
+				} else {
+					await backup();
 				}
 			} catch (err) {
+				if (isDraftConflict(err)) return markConflict();
 				const full = (err as { code?: string })?.code === 'TOO_MANY_DRAFTS';
 				status.value = await backup() ? (full ? i18n.ts._longNote.autosaveFull : t.localOnly) : t.saveFailed;
 				warning.value = true;
@@ -195,10 +235,11 @@ export function useArticleDraft(key: string, onSaved: (draft: entities.NoteDraft
 		}
 	}
 
-	function save() {
+	async function save() {
 		window.clearTimeout(timer);
 		if (!pending) pending = persist().finally(() => { pending = null; });
-		return pending;
+		await pending;
+		return !conflicted.value && revision === synced;
 	}
 
 	function changed() {
@@ -208,6 +249,10 @@ export function useArticleDraft(key: string, onSaved: (draft: entities.NoteDraft
 		status.value = t.unsaved;
 		window.clearTimeout(backupTimer);
 		window.clearTimeout(timer);
+		if (conflicted.value) {
+			backupTimer = window.setTimeout(markConflict, 400);
+			return;
+		}
 		backupTimer = window.setTimeout(backup, 400);
 		timer = window.setTimeout(save, Math.max(3000, nextAutosave - Date.now()));
 	}
@@ -221,12 +266,11 @@ export function useArticleDraft(key: string, onSaved: (draft: entities.NoteDraft
 
 	async function finish() {
 		closed = true;
-		if (sessionKey !== recovery) {
-			try {
-				sessionStorage.removeItem(sessionKey);
-			} catch {
-				// Session storage may be unavailable.
-			}
+		try {
+			sessionStorage.removeItem(sessionKey);
+			sessionStorage.removeItem(recoveryPointer);
+		} catch {
+			// Session storage may be unavailable.
 		}
 		window.clearTimeout(timer);
 		window.clearTimeout(backupTimer);
@@ -248,7 +292,7 @@ export function useArticleDraft(key: string, onSaved: (draft: entities.NoteDraft
 		}
 	});
 
-	return { form, id, ready, status, warning, error, restore, save, finish };
+	return { form, id, articleRevision, conflicted, markConflict, ready, status, warning, error, restore, save, finish };
 }
 
 export async function editArticle(note: entities.Note) {

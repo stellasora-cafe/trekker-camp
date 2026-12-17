@@ -9,7 +9,7 @@ import { MAX_ARTICLE_TEXT_LENGTH, MAX_NOTE_TEXT_LENGTH } from '@/const.js';
 import { MiDriveFile } from '@/models/DriveFile.js';
 import { IdService } from '@/core/IdService.js';
 import { loadConfig } from '@/config.js';
-import { api, castAsError, initTestDb, signup, uploadFile } from '../utils.js';
+import { api, castAsError, failedApiCall, initTestDb, signup, uploadFile } from '../utils.js';
 import type { entities } from 'misskey-js';
 
 describe('Articles', () => {
@@ -31,7 +31,7 @@ describe('Articles', () => {
 		assert.equal(draft.status, 200);
 		const draftId = draft.body.createdDraft.id;
 		const data = { ...article, body };
-		const updated = await api('notes/drafts/update', { draftId, article: data }, author);
+		const updated = await api('notes/drafts/update', { draftId, article: data, articleRevision: draft.body.createdDraft.articleRevision }, author);
 		assert.equal(updated.status, 200);
 		assert.equal(updated.body.updatedDraft.article?.length, MAX_ARTICLE_TEXT_LENGTH);
 		const drafts = await api('notes/drafts/list', { isArticle: true }, author);
@@ -41,7 +41,8 @@ describe('Articles', () => {
 		assert.deepEqual((await api('notes/drafts/list', { draftId }, reader)).body, []);
 		const restored = await api('notes/drafts/list', { draftId, isArticle: true }, author);
 		assert.equal(restored.body[0].text, body);
-		const publish = await api('notes/create', { article: data, articleDraftId: draftId }, author);
+		const articleRevision = restored.body[0].articleRevision;
+		const publish = await api('notes/create', { article: data, articleDraftId: draftId, articleRevision }, author);
 		assert.equal(publish.status, 200);
 		const note = publish.body.createdNote;
 		assert.equal(note.article?.title, data.title);
@@ -49,7 +50,7 @@ describe('Articles', () => {
 		assert.ok(note.text!.startsWith('营地笔记 开场'));
 		assert.ok(note.text!.length <= 160);
 		assert.deepEqual((await api('notes/drafts/list', { draftId }, author)).body, []);
-		const duplicate = await api('notes/create', { article, articleDraftId: draftId }, author);
+		const duplicate = await api('notes/create', { article, articleDraftId: draftId, articleRevision }, author);
 		assert.equal(castAsError(duplicate.body).error.code, 'ARTICLE_DRAFT_UNAVAILABLE');
 		await api('notes/create', { text: '普通帖子' }, author);
 		const articles = await api('users/notes', { userId: author.id, withArticlesOnly: true }, reader);
@@ -63,6 +64,29 @@ describe('Articles', () => {
 		assert.equal(reply.body.createdNote.reply?.article?.title, article.title);
 		assert.equal(reply.body.createdNote.reply?.article?.body, undefined);
 	}, 60000);
+
+	test('only one concurrent editor can save a revision and stale clients cannot consume the draft', async () => {
+		const { id: draftId, articleRevision } = (await api('notes/drafts/create', { article }, author)).body.createdDraft;
+		assert.equal(articleRevision, 0);
+		const saves = await Promise.all(['电脑', '手机'].map(body =>
+			api('notes/drafts/update', { draftId, articleRevision, article: { ...article, body } }, author)));
+		assert.equal(saves.filter(r => r.status === 200).length, 1);
+		assert.equal(castAsError(saves.find(r => r.status !== 200)!.body).error.code, 'ARTICLE_DRAFT_CONFLICT');
+		const winner = saves.find(r => r.status === 200)!.body.updatedDraft;
+		assert.equal(winner.articleRevision, 1);
+		for (const revision of [articleRevision, undefined]) {
+			const stale = { draftId, articleRevision: revision };
+			assert.equal(castAsError((await api('notes/drafts/update', { ...stale, article }, author)).body).error.code, 'ARTICLE_DRAFT_CONFLICT');
+			assert.equal(castAsError((await api('notes/create', { articleDraftId: draftId, articleRevision: revision, article }, author)).body).error.code, 'ARTICLE_DRAFT_CONFLICT');
+			await failedApiCall({ endpoint: 'notes/drafts/delete', parameters: stale, user: author }, {
+				status: 400, code: 'ARTICLE_DRAFT_CONFLICT', id: '0d650797-145f-440d-b0cf-4e750c7b6ad1',
+			});
+		}
+		const [restored] = (await api('notes/drafts/list', { draftId }, author)).body;
+		assert.equal(restored.text, winner.text);
+		assert.equal(restored.articleRevision, winner.articleRevision);
+		assert.equal((await api('notes/drafts/delete', { draftId, articleRevision: restored.articleRevision }, author)).status, 204);
+	});
 
 	test('hides the cover, title and body with the note and keeps drafts on failed publish', async () => {
 		const upload = await uploadFile(author);
@@ -79,13 +103,13 @@ describe('Articles', () => {
 		const payload = { article: { ...article, intro: '**导语** #解析 @root', body: '$[img 99]\n' + article.body, coverId, fileIds }, visibility: 'followers' as const };
 		assert.equal((await api('notes/create', { article: { ...article, fileIds: [...fileIds, 'extra'] } }, author)).status, 400);
 		assert.equal((await api('notes/create', { fileIds }, author)).status, 400);
-		const draftId = (await api('notes/drafts/create', payload, author)).body.createdDraft.id;
-		const unavailable = await api('notes/create', { article, articleDraftId: draftId }, reader);
+		const { id: draftId, articleRevision } = (await api('notes/drafts/create', payload, author)).body.createdDraft;
+		const unavailable = await api('notes/create', { article, articleDraftId: draftId, articleRevision }, reader);
 		assert.equal(castAsError(unavailable.body).error.code, 'ARTICLE_DRAFT_UNAVAILABLE');
-		const failed = await api('notes/create', { article: { ...article, coverId }, articleDraftId: draftId }, author);
+		const failed = await api('notes/create', { article: { ...article, coverId }, articleDraftId: draftId, articleRevision }, author);
 		assert.equal(castAsError(failed.body).error.code, 'INVALID_ARTICLE');
 		assert.equal((await api('notes/drafts/list', { draftId }, author)).body.length, 1);
-		const publish = await api('notes/create', { ...payload, articleDraftId: draftId }, author);
+		const publish = await api('notes/create', { ...payload, articleDraftId: draftId, articleRevision }, author);
 		assert.equal(publish.status, 200);
 		const noteId = publish.body.createdNote.id;
 		const own = await api('notes/show', { noteId, withArticleBody: true }, author);

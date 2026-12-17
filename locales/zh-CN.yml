@@ -3838,6 +3838,8 @@ _article:
   unsaved: "待保存"
   localOnly: "云端保存失败，已在此设备保留副本"
   saveFailed: "保存失败，请重试或复制正文后再离开。"
+  draftConflict: "其他窗口或设备已修改、发布或删除这篇草稿。为避免覆盖，已停止同步。"
+  saveCopy: "另存为新草稿"
   restore: "在此设备上找到了未同步的改动，要恢复吗？"
   recover: "恢复本机草稿"
   discardLocal: "删除本机保存的未同步副本？云端草稿会保留。"

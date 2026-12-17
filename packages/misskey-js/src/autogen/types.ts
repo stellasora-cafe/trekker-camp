@@ -5124,6 +5124,7 @@ export type components = {
                 /** Format: id */
                 coverId: string | null;
             };
+            articleRevision?: number;
             cw: string | null;
             /** Format: id */
             userId: string;
@@ -35518,6 +35519,8 @@ export interface operations {
                     };
                     /** Format: misskey:id */
                     articleDraftId?: string;
+                    /** @description Revision returned by the server. Required when updating, deleting or publishing an existing article draft. */
+                    articleRevision?: number;
                     /**
                      * @default public
                      * @enum {string}
@@ -35875,6 +35878,8 @@ export interface operations {
                 'application/json': {
                     /** Format: misskey:id */
                     draftId: string;
+                    /** @description Revision returned by the server. Required when updating, deleting or publishing an existing article draft. */
+                    articleRevision?: number;
                 };
             };
         };
@@ -36022,6 +36027,8 @@ export interface operations {
                         fileIds?: string[];
                         body: string;
                     };
+                    /** @description Revision returned by the server. Required when updating, deleting or publishing an existing article draft. */
+                    articleRevision?: number;
                     /** @enum {string} */
                     visibility?: 'public' | 'home' | 'followers' | 'specified';
                     visibleUserIds?: string[];

@@ -113,6 +113,7 @@ export class NoteDraftEntityService implements OnModuleInit {
 			user: packedUsers?.get(noteDraft.userId) ?? this.userEntityService.pack(noteDraft.user ?? noteDraft.userId, me),
 			text: noteDraft.article && options?._hint_ && text ? Array.from(text.slice(0, 320)).slice(0, 160).join('') : text,
 			article: noteDraft.article ?? undefined,
+			articleRevision: noteDraft.article ? noteDraft.articleRevision : undefined,
 			cw: noteDraft.cw,
 			visibility: noteDraft.visibility,
 			localOnly: noteDraft.localOnly,

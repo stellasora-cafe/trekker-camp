@@ -39,7 +39,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 								</div>
 								<MkImgWithBlurhash v-if="thumbnail(draft)" :class="$style.thumbnail" :src="thumbnail(draft)" :hash="null" alt=""/>
 							</MkA>
-							<button v-if="selected !== draft.id" v-tooltip="i18n.ts.delete" type="button" class="_button" :class="$style.delete" :aria-label="i18n.ts._drafts.delete" @click="discard(draft.id)"><i class="ti ti-trash"></i></button>
+							<button v-if="selected !== draft.id" v-tooltip="i18n.ts.delete" type="button" class="_button" :class="$style.delete" :aria-label="i18n.ts._drafts.delete" @click="discard(draft)"><i class="ti ti-trash"></i></button>
 						</div>
 					</template>
 				</MkPagination>
@@ -92,7 +92,7 @@ import MkImgWithBlurhash from '@/components/MkImgWithBlurhash.vue';
 import MkPagination from '@/components/MkPagination.vue';
 import { randomId } from '@/utility/random-id.js';
 import { draftSnippet } from '@/utility/article-mfm.js';
-import { recoveryKey, editArticle, localArticles, draftIdForKey } from './draft.js';
+import { recoveryKey, editArticle, isDraftConflict, localArticles, draftIdForKey } from './draft.js';
 
 const Compose = defineAsyncComponent(() => import('./compose.vue'));
 const props = defineProps<{ draftId?: string }>();
@@ -138,11 +138,15 @@ function saved(draft: entities.NoteDraft) {
 	else drafts.prepend(summary);
 }
 
-async function discard(id: string) {
+async function discard(draft: entities.NoteDraft) {
 	if ((await os.confirm({ type: 'warning', text: t.removeDraft })).canceled) return;
-	await os.apiWithDialog('notes/drafts/delete', { draftId: id });
-	await del(recoveryKey(user.id, id)).catch(() => {});
-	drafts.removeItem(id);
+	try {
+		await os.apiWithDialog('notes/drafts/delete', { draftId: draft.id, articleRevision: draft.articleRevision });
+	} catch (err) {
+		if (isDraftConflict(err)) await drafts.reload();
+		return;
+	}
+	drafts.removeItem(draft.id);
 	void refreshLocal();
 }
 

@@ -58,6 +58,9 @@ export class MiNoteDraft {
 	@Column('jsonb', { nullable: true })
 	public article: NoteArticle | null;
 
+	@Column('integer', { default: 0 })
+	public articleRevision: number;
+
 	@Column('varchar', {
 		length: 512, nullable: true,
 	})

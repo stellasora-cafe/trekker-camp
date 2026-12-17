@@ -8,6 +8,12 @@ import type { NoteArticle } from '@/models/Note.js';
 import type { MiDriveFile } from '@/models/DriveFile.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 
+export const articleDraftConflict = {
+	message: 'The article draft has changed. Reload it or save your changes as a separate draft.',
+	code: 'ARTICLE_DRAFT_CONFLICT',
+	id: '0d650797-145f-440d-b0cf-4e750c7b6ad1',
+} as const;
+
 export const invalidArticle = {
 	message: 'Invalid article content, cover or post options.',
 	code: 'INVALID_ARTICLE',
