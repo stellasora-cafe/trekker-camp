@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import { setImmediate } from 'node:timers/promises';
 import * as mfm from 'mfm-js';
-import { In, DataSource, IsNull, LessThan, Not } from 'typeorm';
+import { In, DataSource, IsNull, LessThan } from 'typeorm';
 import * as Redis from 'ioredis';
 import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
 import { extractMentions } from '@/misc/extract-mentions.js';
@@ -13,8 +14,9 @@ import { extractCustomEmojisFromMfm } from '@/misc/extract-custom-emojis-from-mf
 import { extractHashtags } from '@/misc/extract-hashtags.js';
 import type { IMentionedRemoteUsers } from '@/models/Note.js';
 import { MiNote } from '@/models/Note.js';
-import { MiNoteDraft } from '@/models/NoteDraft.js';
-import { articleDraftConflict, articleExcerpt, validateArticle } from '@/misc/note-article.js';
+import { MiUserNotePining } from '@/models/UserNotePining.js';
+import { ArticleService } from '@/core/ArticleService.js';
+import { articleExcerpt, validateArticle } from '@/misc/note-article.js';
 import type { BlockingsRepository, ChannelFollowingsRepository, ChannelsRepository, DriveFilesRepository, FollowingsRepository, InstancesRepository, MiFollowing, MiMeta, MutingsRepository, NotesRepository, NoteThreadMutingsRepository, UserListMembershipsRepository, UserProfilesRepository, UsersRepository } from '@/models/_.js';
 import type { MiDriveFile } from '@/models/DriveFile.js';
 import type { MiApp } from '@/models/App.js';
@@ -172,6 +174,18 @@ type MinimumUser = {
 	uri: MiUser['uri'];
 };
 
+export const editConflict = {
+	message: 'This note has been edited. Reload before saving or replying.',
+	code: 'NOTE_EDIT_CONFLICT',
+	id: '918f65bf-3349-4adb-8710-c4c7ae7f9992',
+} as const;
+
+export const editUnavailable = {
+	message: 'This note is not editable.',
+	code: 'NOTE_EDIT_UNAVAILABLE',
+	id: '823bc49f-32fe-4ed1-a693-1b5b9f62fb73',
+} as const;
+
 type Option = {
 	preloadAuthor?: boolean;
 	createdAt?: Date | null;
@@ -179,6 +193,8 @@ type Option = {
 	article?: MiNote['article'];
 	articleDraftId?: string;
 	articleRevision?: number;
+	articleShareId?: string;
+	edit?: MiNote;
 	text?: string | null;
 	reply?: MiNote | null;
 	renote?: MiNote | null;
@@ -271,6 +287,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 		private apDeliverManagerService: ApDeliverManagerService,
 		private apRendererService: ApRendererService,
 		private roleService: RoleService,
+		private articleService: ArticleService,
 		private searchService: SearchService,
 		private notesChart: NotesChart,
 		private perUserNotesChart: PerUserNotesChart,
@@ -298,6 +315,9 @@ export class NoteCreateService implements OnApplicationShutdown {
 		article?: MiNote['article'];
 		articleDraftId?: string;
 		articleRevision?: number;
+		articleShareId?: string;
+		edit?: MiNote;
+		replyRevision?: number;
 		text: string | null;
 		cw: string | null;
 		visibility: string;
@@ -404,7 +424,9 @@ export class NoteCreateService implements OnApplicationShutdown {
 				throw new IdentifiableError('ced780a1-2012-4caf-bc7e-a95a291294cb', 'Cannot reply to specified note with different visibility');
 			}
 
-			// Check blocking
+			if (data.replyRevision != null && data.replyRevision !== reply.revision) {
+				throw new IdentifiableError(editConflict.id, editConflict.message);
+			}
 			if (reply.userId !== user.id) {
 				const blockExist = await this.blockingsRepository.exists({
 					where: {
@@ -440,6 +462,8 @@ export class NoteCreateService implements OnApplicationShutdown {
 			article: data.article,
 			articleDraftId: data.articleDraftId,
 			articleRevision: data.articleRevision,
+			articleShareId: data.articleShareId,
+			edit: data.edit,
 			createdAt: data.createdAt,
 			files: files,
 			poll: data.poll,
@@ -500,7 +524,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 		if (data.channel != null) data.visibleUsers = [];
 		if (data.channel != null) data.localOnly = true;
 
-		const articleHeader = data.article ? [data.article.title, data.article.intro ?? ''] : [];
+		const articleHeader = data.article ? [data.article.title] : [];
 		if (data.visibility === 'public' && data.channel == null) {
 			const sensitiveWords = this.meta.sensitiveWords;
 			const sensitiveWordsTarget = data.article ? [...articleHeader, data.cw, data.text].join('\n') : data.cw ?? data.text ?? '';
@@ -625,14 +649,13 @@ export class NoteCreateService implements OnApplicationShutdown {
 		// Parse MFM if needed
 		if (data.article || !tags || !emojis || !mentionedUsers) {
 			const tokens = (data.text ? mfm.parse(data.text)! : []);
-			const introTokens = data.article?.intro ? mfm.parse(data.article.intro) : [];
-			if (data.article) excerpt = articleExcerpt(introTokens) || articleExcerpt(tokens) || data.article.title;
+			if (data.article) excerpt = articleExcerpt(tokens) || data.article.title;
 			const cwTokens = data.cw ? mfm.parse(data.cw)! : [];
 			const choiceTokens = data.poll && data.poll.choices
 				? concat(data.poll.choices.map(choice => mfm.parse(choice)!))
 				: [];
 
-			const combinedTokens = introTokens.concat(tokens, cwTokens, choiceTokens);
+			const combinedTokens = tokens.concat(cwTokens, choiceTokens);
 
 			tags = data.apHashtags ?? extractHashtags(combinedTokens);
 
@@ -670,6 +693,8 @@ export class NoteCreateService implements OnApplicationShutdown {
 		}
 
 		const note = await this.insertNote(user, data, tags, emojis, mentionedUsers, excerpt);
+		// Publications and edits do not create a new post, notification, count or timeline entry.
+		if (data.article || data.edit) return note;
 		if (data.preloadAuthor) {
 			// The HTTP response and the post-create broadcast pack the same new note.
 			note.user = await this.usersRepository.findOneBy({ id: user.id }).catch(() => null);
@@ -689,6 +714,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 			id: this.idService.gen(data.createdAt?.getTime()),
 			fileIds: data.files ? data.files.map(file => file.id) : [],
 			replyId: data.reply ? data.reply.id : null,
+			replyRevision: data.reply?.revision ?? 0,
 			renoteId: data.renote ? data.renote.id : null,
 			channelId: data.channel ? data.channel.id : null,
 			threadId: data.reply
@@ -745,29 +771,14 @@ export class NoteCreateService implements OnApplicationShutdown {
 
 		// 投稿を作成
 		try {
-			if (insert.article) {
-				insert.articleBody = data.text;
-				if (data.articleDraftId) {
-					const articleRevision = data.articleRevision;
-					if (articleRevision == null) throw new IdentifiableError(articleDraftConflict.id, articleDraftConflict.message);
-					const draft = { id: data.articleDraftId, userId: user.id, article: Not(IsNull()), isActuallyScheduled: false };
-					// Consume the author's draft only if the article insert also succeeds.
-					await this.db.transaction(async manager => {
-						const result = await manager.delete(MiNoteDraft, { ...draft, articleRevision });
-						if (!result.affected) {
-							if (await manager.existsBy(MiNoteDraft, draft)) throw new IdentifiableError(articleDraftConflict.id, articleDraftConflict.message);
-							throw new IdentifiableError('54068aef-3c44-4595-8942-b5762c5eb67b', 'Article draft unavailable');
-						}
-						await manager.insert(MiNote, insert);
-					});
-				} else {
-					await this.notesRepository.insert(insert);
-				}
-				delete insert.articleBody;
-			} else if (insert.hasPoll) {
-				// Start transaction
+			if (insert.article) return await this.articleService.publish(insert, data.text!, data.articleDraftId, data.articleRevision);
+			if (data.edit) return await this.updateNote(data.edit, insert);
+
+			if (insert.hasPoll || data.articleShareId) {
 				await this.db.transaction(async transactionalEntityManager => {
 					await transactionalEntityManager.insert(MiNote, insert);
+					if (data.articleShareId) await this.articleService.attachLaunchPost(transactionalEntityManager, insert, data.articleShareId);
+					if (!insert.hasPoll) return;
 
 					const poll = new MiPoll({
 						noteId: insert.id,
@@ -805,6 +816,44 @@ export class NoteCreateService implements OnApplicationShutdown {
 
 			throw e;
 		}
+	}
+
+	@bindThis
+	private async updateNote(original: MiNote, prepared: MiNote) {
+		const updated = await this.db.transaction(async manager => {
+			const { id, userId, revision } = original;
+			await this.articleService.detachRemovedLink(manager, original, prepared);
+			const current = await manager.findOne(MiNote, {
+				where: { id, userId: prepared.userId }, lock: { mode: 'pessimistic_write' },
+			});
+			if (!current || current.revision !== revision || current.userId !== userId) {
+				throw new IdentifiableError(editConflict.id, editConflict.message);
+			}
+			if (current.userHost != null || current.replyId || current.hasPoll || current.article ||
+				(isRenote(current) && !isQuote(current)) || (!prepared.text && !prepared.fileIds.length) ||
+				current.editCount >= 5 || Date.now() >= this.idService.parse(id).date.getTime() + 3600000 ||
+				await manager.existsBy(MiUserNotePining, { noteId: id, userId }) ||
+				await manager.existsBy(MiNote, { replyId: id, userId })) {
+				throw new IdentifiableError(editUnavailable.id, editUnavailable.message);
+			}
+			const { text, cw, fileIds, attachedFileTypes, tags, emojis, visibility } = prepared;
+			if (text === current.text && cw === current.cw && visibility === current.visibility && isDeepStrictEqual(fileIds, current.fileIds)) {
+				return current;
+			}
+			await manager.update(MiNote, { id, userId, revision }, {
+				text, cw, fileIds, attachedFileTypes, tags, emojis, visibility,
+				mentions: prepared.mentions ?? [], mentionedRemoteUsers: prepared.mentionedRemoteUsers ?? '[]',
+				editedAt: new Date(), editCount: current.editCount + 1, revision: revision + 1, repliesCount: 0,
+			});
+			return manager.findOneByOrFail(MiNote, { id });
+		});
+		if (updated.revision === original.revision) return updated;
+		this.globalEventService.publishNoteStream(updated, 'edited', { revision: updated.revision });
+		const indexing = updated.text == null && updated.cw == null
+			? this.searchService.unindexNote(original)
+			: this.searchService.indexNote(updated);
+		indexing.catch(err => console.error(err));
+		return updated;
 	}
 
 	@bindThis
@@ -1102,7 +1151,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 
 	@bindThis
 	private saveReply(reply: MiNote, note: MiNote) {
-		this.notesRepository.increment({ id: reply.id }, 'repliesCount', 1);
+		this.notesRepository.increment({ id: reply.id, revision: note.replyRevision }, 'repliesCount', 1);
 	}
 
 	@bindThis

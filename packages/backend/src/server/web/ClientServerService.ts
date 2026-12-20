@@ -16,6 +16,7 @@ import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
 import * as Acct from '@/misc/acct.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
+import { ArticleService } from '@/core/ArticleService.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { PageEntityService } from '@/core/entities/PageEntityService.js';
 import { GalleryPostEntityService } from '@/core/entities/GalleryPostEntityService.js';
@@ -121,6 +122,7 @@ export class ClientServerService implements OnApplicationShutdown {
 		private flashEntityService: FlashEntityService,
 		private userEntityService: UserEntityService,
 		private noteEntityService: NoteEntityService,
+		private articleService: ArticleService,
 		private pageEntityService: PageEntityService,
 		private galleryPostEntityService: GalleryPostEntityService,
 		private clipEntityService: ClipEntityService,
@@ -630,6 +632,19 @@ export class ClientServerService implements OnApplicationShutdown {
 			reply.redirect(`/@${user.username}${ user.host == null ? '' : '@' + user.host}`);
 		});
 
+		// Public previews use exactly the anonymous reader's permissions, never a signed-in response.
+		fastify.get<{ Params: { articleId: string } }>('/articles/read/:articleId', async (request, reply) => {
+			const article = await this.articleService.show(request.params.articleId, null, false);
+			if (!article || article.cw != null) return renderBase(reply);
+			const profile = await this.userProfilesRepository.findOneByOrFail({ userId: article.userId });
+			reply.header('Cache-Control', 'private, no-store');
+			return HtmlTemplateService.replyHtml(reply, NotePage({
+				note: article,
+				profile,
+				...(await this.htmlTemplateService.getCommonData()),
+			}));
+		});
+
 		// Note
 		fastify.get<{ Params: { note: string; } }>('/notes/:note', async (request, reply) => {
 			vary(reply.raw, 'Accept');
@@ -655,7 +670,8 @@ export class ClientServerService implements OnApplicationShutdown {
 			) {
 				const _note = await this.noteEntityService.pack(note);
 				const profile = await this.userProfilesRepository.findOneByOrFail({ userId: note.userId });
-				reply.header('Cache-Control', 'public, max-age=15');
+				// Inline client context can include a parent or quote that has since been edited.
+				reply.header('Cache-Control', 'public, no-cache, must-revalidate');
 				if (profile.preventAiLearning) {
 					reply.header('X-Robots-Tag', 'noimageai');
 					reply.header('X-Robots-Tag', 'noai');

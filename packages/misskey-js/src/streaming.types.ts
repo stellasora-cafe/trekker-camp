@@ -307,6 +307,9 @@ export type Channels = {
 };
 
 export type NoteUpdatedEvent = { id: Note['id'] } & ({
+	type: 'edited';
+	body: { revision: number };
+} | {
 	type: 'reacted';
 	body: {
 		reaction: string;

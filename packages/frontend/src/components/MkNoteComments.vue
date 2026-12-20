@@ -39,7 +39,7 @@ const paginator = markRaw(new Paginator('notes/children', {
 
 // このノートへの返信が投稿されたら評論区の先頭に出す
 function onNotePosted(posted: Misskey.entities.Note) {
-	if (posted.replyId !== props.note.id) return;
+	if (!isDirectReply(posted, props.note.id) || (posted.reply?.revision ?? 0) !== (props.note.revision ?? 0)) return;
 	if (paginator.items.value.some(item => item.id === posted.id)) return;
 	paginator.prepend(posted);
 }

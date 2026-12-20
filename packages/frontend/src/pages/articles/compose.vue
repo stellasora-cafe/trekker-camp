@@ -18,18 +18,18 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<div :class="[$style.counter, { [$style.warn]: length > articleLimit }]">{{ length.toLocaleString() }}<span> / {{ articleLimit.toLocaleString() }}</span></div>
 			<button type="button" class="_button" :class="$style.preview" :disabled="busy" @click="togglePreview">{{ preview ? i18n.ts.edit : i18n.ts.preview }}</button>
 			<MkButton v-if="conflicted" primary rounded small :disabled="busy || uploading || length > articleLimit" @click="saveCopy">{{ t.saveCopy }}</MkButton>
-			<MkButton v-else primary rounded small :disabled="busy || uploading || !valid" @click="review = true">{{ i18n.ts.publish }}</MkButton>
+			<MkButton v-else primary rounded small :disabled="busy || uploading || !valid" @click="review = true">{{ form.sourceId ? i18n.ts._noteEdit.save : i18n.ts.publish }}</MkButton>
 		</template>
 	</header>
 	<MkError v-if="error" @retry="restore"/>
 	<MkLoading v-else-if="!ready"/>
 	<template v-else>
-		<div v-if="conflicted" :class="$style.notice" role="alert">{{ t.draftConflict }} {{ status }}</div>
+		<div v-if="conflicted" :class="$style.notice" role="alert">{{ sourceConflict ? t.sourceConflict : t.draftConflict }} {{ status }}</div>
 		<div v-else-if="warning || uploading || length > articleLimit || missing" :class="$style.notice" role="status">
 			{{ length > articleLimit ? t.full : missing ? t.missingMedia : uploading ? t.uploadInProgress : status }}
 		</div>
 		<div v-if="preview" :class="$style.read">
-			<ArticleBody :title="form.title" :intro="form.intro" :body="publication.body" :files="publication.files" :fileIds="publication.files.map(file => file.id)" :coverId="form.coverId" :user="user"/>
+			<ArticleBody :title="form.title" :body="publication.body" :files="publication.files" :fileIds="publication.files.map(file => file.id)" :coverId="form.coverId" :user="user"/>
 		</div>
 		<RichEditor
 			v-show="!preview" ref="editor" v-model="form.body" :files="form.files" :disabled="busy"
@@ -69,13 +69,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<button type="button" class="_textButton" :disabled="busy" @click="discard">{{ i18n.ts._drafts.delete }}</button>
 		</footer>
 		<MkModalWindow v-if="review" ref="dialog" :width="460" :height="648" @click="closeReview" @close="closeReview" @esc="closeReview" @closed="review = false">
-			<template #header>{{ t.publishTitle }}</template>
+			<template #header>{{ form.sourceId ? t.edit : t.publishTitle }}</template>
 			<div :class="$style.review" class="_gaps">
 				<div :class="$style.summary">
 					<strong>{{ form.title }}</strong>
 					<small>{{ i18n.tsx._article.length({ n: length.toLocaleString() }) }}</small>
 				</div>
-				<label :class="$style.intro">
+				<label v-if="!form.sourceId" :class="$style.intro">
 					<span>{{ t.intro }}</span>
 					<textarea v-model="form.intro" rows="3" maxlength="280" :disabled="busy" :placeholder="t.introHint"></textarea>
 				</label>
@@ -94,12 +94,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<i class="ti ti-eye-off"></i>
 					<input v-model="form.cw" :placeholder="i18n.ts.useCw + ' · ' + i18n.ts.annotation" :aria-label="i18n.ts.useCw" maxlength="100" :disabled="busy">
 				</label>
-				<div class="_caption">{{ t.publishHint }}</div>
+				<div class="_caption">{{ form.sourceId ? t.updateHint : t.publishHint }}</div>
 			</div>
 			<template #footer>
 				<div :class="$style.actions">
 					<MkButton rounded :disabled="busy" @click="closeReview">{{ i18n.ts.cancel }}</MkButton>
-					<MkButton primary rounded :wait="busy" :disabled="!valid || busy" @click="publish">{{ i18n.ts.publish }}</MkButton>
+					<MkButton primary rounded :wait="busy" :disabled="!valid || busy" @click="publish">{{ form.sourceId ? i18n.ts._noteEdit.save : i18n.ts.publish }}</MkButton>
 				</div>
 			</template>
 		</MkModalWindow>
@@ -112,7 +112,10 @@ import { computed, defineAsyncComponent, markRaw, nextTick, ref, useTemplateRef,
 import type { entities } from 'misskey-js';
 import { getInlineImageIndices, buildIndexMap, inlineImageToken } from '@@/js/mfm-inline-image.js';
 import { i18n } from '@/i18n.js';
-import { ensureSignin, incNotesCount } from '@/i.js';
+import { globalEvents } from '@/events.js';
+import { shareArticle } from './use-article-actions.js';
+import { ensureSignin } from '@/i.js';
+import { misskeyApi } from '@/utility/misskey-api.js';
 import { selectFile } from '@/utility/drive.js';
 import { articleCount, articleLimit, articleFileLimit, articleImages, remapArticleImages } from '@/utility/article-mfm.js';
 import { useRouter } from '@/router.js';
@@ -137,6 +140,7 @@ const editor = useTemplateRef('editor');
 const title = useTemplateRef('title');
 const dialog = useTemplateRef('dialog');
 const busy = ref(false);
+const sourceConflict = ref(false);
 const uploading = ref(false);
 const preview = ref(false);
 const review = ref(false);
@@ -286,7 +290,7 @@ async function saveCopy() {
 	if (busy.value || uploading.value || !conflicted.value) return;
 	busy.value = true;
 	try {
-		const { createdDraft } = await os.apiWithDialog('notes/drafts/create', articlePayload(form.value), user.token);
+		const { createdDraft } = await os.apiWithDialog('notes/drafts/create', articlePayload({ ...form.value, sourceId: undefined, sourceRevision: undefined }), user.token);
 		await finish();
 		emit('saved', createdDraft);
 		router.replace('/articles/:draftId', { params: { draftId: createdDraft.id } });
@@ -326,18 +330,29 @@ async function publish() {
 			dialog.value?.close();
 			return;
 		}
-		const { createdNote } = await os.apiWithDialog('notes/create', {
+		const { createdNote } = await misskeyApi('notes/create', {
 			...articlePayload(publication.value),
 			articleDraftId: id.value ?? undefined,
 			articleRevision: articleRevision.value,
 		}, user.token);
 		await finish();
-		incNotesCount();
 		dialog.value?.close();
-		os.toast(t.publishedToast);
-		router.replace('/notes/:noteId/:initialTab?', { params: { noteId: createdNote.id } });
+		const editing = form.value.sourceId != null;
+		globalEvents.emit('articleUpdated', createdNote.id);
+		os.toast(editing ? t.updatedToast : t.publishedToast);
+		router.replace('/articles/read/:articleId', { params: { articleId: createdNote.id } });
+		if (!editing) {
+			await nextTick();
+			void shareArticle(createdNote, form.value.intro);
+		}
 	} catch (err) {
-		if (isDraftConflict(err)) await markConflict();
+		sourceConflict.value = (err as { code?: string })?.code === 'ARTICLE_CONFLICT';
+		if (isDraftConflict(err) || sourceConflict.value) {
+			dialog.value?.close();
+			await markConflict();
+		} else {
+			await os.alert({ type: 'error', title: t.saveFailed, text: (err as { message?: string })?.message ?? i18n.ts.error });
+		}
 	} finally {
 		busy.value = false;
 	}

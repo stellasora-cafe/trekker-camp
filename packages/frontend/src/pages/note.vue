@@ -4,13 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<ArticleReading v-if="note && isArticle" :key="note.id" :note="note" :initialTab="initialTab">
-	<div v-if="clips?.length" class="_gaps_s" :class="$style.articleClips">
-		<strong>{{ i18n.ts.clip }}</strong>
-		<MkClipPreview v-for="item in clips" :key="item.id" :clip="item"/>
-	</div>
-</ArticleReading>
-<PageWithHeader v-else :actions="headerActions" :tabs="headerTabs">
+<PageWithHeader :actions="headerActions" :tabs="headerTabs">
 	<div class="_spacer" style="--MI_SPACER-w: 800px;">
 		<Transition :name="prefer.s.animation ? 'fade' : ''" mode="out-in">
 			<div v-if="note">
@@ -24,7 +18,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<MkButton rounded :class="$style.loadButton" @click="showNext = 'user'"><i class="ti ti-chevron-up"></i> <i class="ti ti-user"></i></MkButton>
 					</div>
 					<div class="_margin _gaps_s">
-						<MkNoteDetailed :key="note.id" v-model:note="note" :initialTab="initialTab" :class="$style.note"/>
+						<MkNoteDetailed :key="noteRenderKey(note)" v-model:note="note" :initialTab="initialTab" :class="$style.note"/>
 					</div>
 					<div v-if="clips && clips.length > 0" class="_margin">
 						<div style="font-weight: bold; padding: 12px;">{{ i18n.ts.clip }}</div>
@@ -56,6 +50,10 @@ import { host } from '@@/js/config.js';
 import MkNoteDetailed from '@/components/MkNoteDetailed.vue';
 import MkButton from '@/components/MkButton.vue';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { useRouter } from '@/router.js';
+import { articlePath, articleUrl } from '@/utility/article-link.js';
+import { applyNoteEdit, noteRenderKey } from '@/composables/use-note-edits.js';
+import { useGlobalEvent } from '@/events.js';
 import { definePage } from '@/page.js';
 import { i18n } from '@/i18n.js';
 import { dateString } from '@/filters/date.js';
@@ -67,7 +65,6 @@ import { $i } from '@/i.js';
 import { Paginator } from '@/utility/paginator.js';
 import { consumePrefetchedNote, getSeededNote, seedUserLite } from '@/utility/navigation-prefetch.js';
 
-const ArticleReading = defineAsyncComponent(() => import('./articles/reading.vue'));
 const MkNotesTimeline = defineAsyncComponent(() => import('@/components/MkNotesTimeline.vue'));
 const MkClipPreview = defineAsyncComponent(() => import('@/components/MkClipPreview.vue'));
 
@@ -80,7 +77,6 @@ const props = defineProps<{
 }>();
 
 const note = ref<null | Misskey.entities.Note>(CTX_NOTE);
-const isArticle = computed(() => note.value && getAppearNote(note.value)?.article != null);
 const clips = ref<Misskey.entities.Clip[]>();
 const showPrev = ref<'user' | 'channel' | false>(false);
 const showNext = ref<'user' | 'channel' | false>(false);
@@ -187,6 +183,23 @@ function fetchNote() {
 	});
 }
 
+useGlobalEvent('noteEdited', updated => {
+	if (!note.value) return;
+	const fresh = applyNoteEdit(note.value, updated);
+	if (fresh !== note.value) {
+		fetchGeneration++;
+		note.value = fresh;
+	}
+});
+
+// The old focused reader used the launch post id and a hash. Its normal post link keeps the discussion.
+const router = useRouter();
+watch(() => [note.value, router.currentRef.value._parsedRoute.fullPath] as const, ([post, path]) => {
+	if (post && path === `/notes/${post.id}#read` && post.text?.endsWith(articleUrl(post.id))) {
+		router.replaceByPath(articlePath(post.id) + '#read');
+	}
+}, { immediate: true });
+
 watch(() => props.noteId, fetchNote, {
 	immediate: true,
 });
@@ -224,8 +237,6 @@ definePage(() => ({
 .fade-leave-to {
 	opacity: 0;
 }
-
-.articleClips { padding: 16px; }
 
 .loadNext,
 .loadPrev {

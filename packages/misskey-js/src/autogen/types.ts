@@ -1124,6 +1124,24 @@ export type paths = {
          */
         post: operations['app___show'];
     };
+    '/articles/delete': {
+        /**
+         * articles/delete
+         * @description Remove a publication at its current revision. Independent posts sharing its URL remain available.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:notes*
+         */
+        post: operations['articles___delete'];
+    };
+    '/articles/show': {
+        /**
+         * articles/show
+         * @description Get a published article visible to the caller. Only the cover and excerpt are included unless withBody is true.
+         *
+         *     **Credential required**: *No*
+         */
+        post: operations['articles___show'];
+    };
     '/auth/accept': {
         /**
          * auth/accept
@@ -3585,7 +3603,7 @@ export type paths = {
     '/notes/create': {
         /**
          * notes/create
-         * @description No description provided.
+         * @description Create a post, or publish an independent article when article is supplied. Publishing an article does not create a timeline entry.
          *
          *     **Credential required**: *Yes* / **Permission**: *write:notes*
          */
@@ -3860,6 +3878,15 @@ export type paths = {
          *     **Credential required**: *Yes* / **Permission**: *write:notes*
          */
         post: operations['notes___unrenote'];
+    };
+    '/notes/update': {
+        /**
+         * notes/update
+         * @description Edit an eligible original post or quote in place. Requires the current revision. Earlier replies remain accessible by direct link.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:notes*
+         */
+        post: operations['notes___update'];
     };
     '/notes/user-list-timeline': {
         /**
@@ -5025,6 +5052,11 @@ export type components = {
              * @example xxxxxxxxxx
              */
             id: string;
+            revision?: number;
+            editCount?: number;
+            /** Format: date-time */
+            editedAt?: string;
+            replyToPreviousVersion?: boolean;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -5032,6 +5064,11 @@ export type components = {
             text: string | null;
             article?: {
                 body?: string;
+                /** Format: id */
+                discussionId?: string;
+                /** Format: id */
+                sourceId?: string;
+                sourceRevision?: number;
                 intro?: string;
                 length: number;
                 title: string;
@@ -5118,6 +5155,11 @@ export type components = {
             text: string | null;
             article?: {
                 body?: string;
+                /** Format: id */
+                discussionId?: string;
+                /** Format: id */
+                sourceId?: string;
+                sourceRevision?: number;
                 intro?: string;
                 length: number;
                 title: string;
@@ -15557,6 +15599,138 @@ export interface operations {
                 };
                 content: {
                     'application/json': components['schemas']['App'];
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    articles___delete: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** Format: misskey:id */
+                    articleId: string;
+                    revision: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (without any results) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    articles___show: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** Format: misskey:id */
+                    articleId: string;
+                    /** @default false */
+                    withBody?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Note'];
                 };
             };
             /** @description Client error */
@@ -35511,12 +35685,24 @@ export interface operations {
                 'application/json': {
                     article?: {
                         title: string;
+                        /** Format: misskey:id */
+                        sourceId?: string;
+                        /** @description Published revision matching sourceId. Both are required when editing an article. */
+                        sourceRevision?: number;
+                        /** @description Optional share text kept only in drafts. It does not become part of the published article. */
                         intro?: string;
                         /** Format: misskey:id */
                         coverId: string | null;
                         fileIds?: string[];
                         body: string;
                     };
+                    /**
+                     * Format: misskey:id
+                     * @description Associate the first explicit share by the article author with its discussion. The post must include its local article URL.
+                     */
+                    articleShareId?: string;
+                    /** @description Revision of the post being replied to. A mismatch rejects a stale reply. */
+                    replyRevision?: number;
                     /** Format: misskey:id */
                     articleDraftId?: string;
                     /** @description Revision returned by the server. Required when updating, deleting or publishing an existing article draft. */
@@ -35763,6 +35949,11 @@ export interface operations {
                 'application/json': {
                     article?: {
                         title: string;
+                        /** Format: misskey:id */
+                        sourceId?: string;
+                        /** @description Published revision matching sourceId. Both are required when editing an article. */
+                        sourceRevision?: number;
+                        /** @description Optional share text kept only in drafts. It does not become part of the published article. */
                         intro?: string;
                         /** Format: misskey:id */
                         coverId: string | null;
@@ -36021,6 +36212,11 @@ export interface operations {
                     draftId: string;
                     article?: {
                         title: string;
+                        /** Format: misskey:id */
+                        sourceId?: string;
+                        /** @description Published revision matching sourceId. Both are required when editing an article. */
+                        sourceRevision?: number;
+                        /** @description Optional share text kept only in drafts. It does not become part of the published article. */
                         intro?: string;
                         /** Format: misskey:id */
                         coverId: string | null;
@@ -37401,6 +37597,7 @@ export interface operations {
                 content: {
                     'application/json': {
                         id: string;
+                        revision?: number;
                         reactions: {
                             [key: string]: number;
                         };
@@ -37835,6 +38032,85 @@ export interface operations {
             204: {
                 headers: {
                     [name: string]: unknown;
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    notes___update: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** Format: misskey:id */
+                    noteId: string;
+                    revision: number;
+                    text: string | null;
+                    cw: string | null;
+                    fileIds?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Note'];
                 };
             };
             /** @description Client error */

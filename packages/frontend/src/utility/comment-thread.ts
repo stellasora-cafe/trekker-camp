@@ -18,7 +18,7 @@ export type FetchChildren = (noteId: string, limit: number, untilId?: string) =>
 
 /** 引用ではなく、そのノートへの直接の返信かどうか */
 export function isDirectReply(note: Misskey.entities.Note, parentId: string): boolean {
-	return note.replyId === parentId;
+	return !note.replyToPreviousVersion && note.replyId === parentId;
 }
 
 async function fetchDirectReplies(parentId: string, fetchChildren: FetchChildren, budget: number, pageSize: number): Promise<Misskey.entities.Note[]> {

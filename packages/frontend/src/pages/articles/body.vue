@@ -5,7 +5,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <article class="_selectable" :class="$style.root" :data-article-loaded="visible.length / parts.length">
-	<div v-if="intro" :class="$style.intro"><Mfm :text="intro" :author="user" :emojiUrls="emojis"/></div>
 	<MkMediaList v-if="cover" :class="$style.cover" :mediaList="[cover]" :user="user"/>
 	<h1 :class="$style.title">{{ title || i18n.ts._article.untitled }}</h1>
 	<slot name="byline" :time="time">
@@ -64,7 +63,6 @@ const PotentialStrip = defineAsyncComponent(() => import('./potential-strip.vue'
 
 const props = defineProps<{
 	title: string;
-	intro?: string;
 	body: string;
 	files: entities.DriveFile[];
 	fileIds: string[];
@@ -161,7 +159,6 @@ watch(() => props.body, () => {
 	overflow-wrap: anywhere;
 }
 
-.intro { margin: 0 0 12px; line-height: 1.5; }
 .cover, .media {
 	overflow: hidden;
 	background: var(--MI_THEME-bg);

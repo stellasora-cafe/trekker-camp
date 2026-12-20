@@ -110,7 +110,8 @@ export class NoteDraftService {
 		const policies = await this.roleService.getUserPolicies(me.id);
 
 		// An article is always updated as a complete document, separate from regular drafts.
-		if ((draft.article != null) !== (data.article != null)) {
+		if ((draft.article != null) !== (data.article != null) ||
+			draft.article?.sourceId !== data.article?.sourceId || draft.article?.sourceRevision !== data.article?.sourceRevision) {
 			throw new IdentifiableError(invalidArticle.id, invalidArticle.message);
 		}
 		if (draft.article && articleRevision !== draft.articleRevision) {

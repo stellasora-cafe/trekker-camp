@@ -7,6 +7,7 @@ import * as Misskey from 'misskey-js';
 import type { PathResolvedResult, RouteDef } from '@/lib/nirax.js';
 import { $i } from '@/i.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { globalEvents } from '@/events.js';
 import { offline } from '@/utility/offline.js';
 import { preloadResolvedRoute } from '@/utility/route-preload.js';
 
@@ -34,6 +35,13 @@ const noteSeeds = new Map<string, CacheEntry<Misskey.entities.Note>>();
 const userLiteSeeds = new Map<string, CacheEntry<Misskey.entities.UserLite>>();
 const notePrefetches = new Map<string, PrefetchEntry<Misskey.entities.Note>>();
 const userPrefetches = new Map<string, PrefetchEntry<Misskey.entities.UserDetailed>>();
+
+globalEvents.on('noteEdited', note => {
+	// Old previews may also contain the edited post as a quote or a reply target.
+	notePrefetches.clear();
+	noteSeeds.clear();
+	seedNote(note);
+});
 
 function accountScope(): string {
 	return $i?.id ?? 'guest';
@@ -127,7 +135,7 @@ export function prefetchNote(noteId: string): void {
 	const entry: PrefetchEntry<Misskey.entities.Note> = {
 		promise: misskeyApi('notes/show', { noteId }).then((note) => {
 			entry.settled = true;
-			seedNote(note);
+			if (notePrefetches.get(key) === entry) seedNote(note);
 			return note;
 		}),
 		startedAt: now,

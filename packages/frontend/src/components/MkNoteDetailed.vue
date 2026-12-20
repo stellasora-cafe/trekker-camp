@@ -8,13 +8,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 	v-if="!muted && !hideByPlugin && !isDeleted"
 	ref="rootEl"
 	v-hotkey="keymap"
-	:class="[$style.root, { [$style.article]: appearNote.article, [$style.focused]: focused }]"
+	:class="$style.root"
 	tabindex="0"
 >
-	<div v-if="appearNote.reply && appearNote.reply.replyId">
+	<div v-if="appearNote.replyToPreviousVersion" :class="$style.originalEdited" role="status">
+		<i class="ti ti-pencil"></i> {{ i18n.ts._noteEdit.originalEdited }}
+	</div>
+	<div v-else-if="appearNote.reply && appearNote.reply.replyId">
 		<MkNoteSub v-for="note in conversation" :key="note.id" :class="$style.replyToMore" :note="note"/>
 	</div>
-	<MkNoteSub v-if="appearNote.replyId" :note="appearNote?.reply ?? null" :class="$style.replyTo"/>
+	<MkNoteSub v-if="!appearNote.replyToPreviousVersion && appearNote.replyId" :note="appearNote?.reply ?? null" :class="$style.replyTo"/>
 	<div v-if="isRenote" :class="$style.renote">
 		<MkAvatar :class="$style.renoteAvatar" :user="note.user" link preview/>
 		<i class="ti ti-repeat" style="margin-right: 4px;"></i>
@@ -44,7 +47,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 	<template v-else>
 		<article :class="$style.note" @contextmenu.stop="onContextmenu">
-			<header v-if="!appearNote.article || (appearNote.cw != null && !showContent)" :class="$style.noteHeader">
+			<header :class="$style.noteHeader">
 				<MkAvatar :class="$style.noteHeaderAvatar" :user="appearNote.user" indicator link preview/>
 				<div :class="$style.noteHeaderBody">
 					<div>
@@ -53,6 +56,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						</MkA>
 						<span v-if="appearNote.user.isBot" :class="$style.isBot">bot</span>
 						<div :class="$style.noteHeaderInfo">
+							<span v-if="appearNote.editedAt" :title="lastEdited(appearNote.editedAt)" :class="$style.edited">{{ i18n.ts._noteEdit.edited }}</span>
 							<span v-if="appearNote.visibility !== 'public'" style="margin-left: 0.5em;" :title="i18n.ts._visibility[appearNote.visibility]">
 								<i v-if="appearNote.visibility === 'home'" class="ti ti-home"></i>
 								<i v-else-if="appearNote.visibility === 'followers'" class="ti ti-lock"></i>
@@ -85,37 +89,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</p>
 				<div v-show="appearNote.cw == null || showContent">
 					<span v-if="appearNote.isHidden" style="opacity: 0.5">({{ i18n.ts.private }})</span>
-					<MkA v-if="appearNote.replyId" :class="$style.noteReplyTarget" :to="`/notes/${appearNote.replyId}`"><i class="ti ti-arrow-back-up"></i></MkA>
-					<MkArticleReader v-if="appearNote.article && (appearNote.cw == null || showContent)" :note="appearNote" :focused="focused">
-						<template #menu>
-							<button ref="menuButton" type="button" class="_button" :class="$style.more" :aria-label="i18n.ts.more" @click="showMenu()"><i class="ti ti-dots"></i></button>
-						</template>
-						<template #actions>
-							<div :class="$style.actions">
-								<button v-if="canInteract" type="button" class="_button" :aria-label="i18n.ts.reply" @click="reply()">
-									<i class="ti ti-message-circle"></i><span v-if="appearNote.repliesCount">{{ number(appearNote.repliesCount) }}</span>
-								</button>
-								<button v-if="canInteract" ref="renoteButton" type="button" class="_button" :disabled="!canRenote" :aria-label="i18n.ts.renote" @click="renote()">
-									<i class="ti ti-repeat"></i><span v-if="appearNote.renoteCount">{{ number(appearNote.renoteCount) }}</span>
-								</button>
-								<button v-if="canInteract" ref="reactButton" type="button" class="_button" :class="{ [$style.reacted]: $appearNote.myReaction }" :aria-label="i18n.ts.reaction" :aria-pressed="$appearNote.myReaction != null" @click="toggleReact()">
-									<MkReactionIcon v-if="$appearNote.myReaction" :reaction="$appearNote.myReaction"/>
-									<i v-else class="ti ti-heart"></i>
-									<span v-if="$appearNote.reactionCount">{{ number($appearNote.reactionCount) }}</span>
-								</button>
-								<button v-if="prefer.s.showClipButtonInNoteFooter && $i" ref="clipButton" type="button" class="_button" :aria-label="i18n.ts.clip" @click="clip()"><i class="ti ti-paperclip"></i></button>
-								<slot name="articleTools"></slot>
-							</div>
-							<MkReactionsViewer
-								v-if="!focused && canInteract && appearNote.reactionAcceptance !== 'likeOnly' && $appearNote.reactionCount"
-								:reactions="$appearNote.reactions" :reactionEmojis="$appearNote.reactionEmojis" :myReaction="$appearNote.myReaction" :noteId="appearNote.id"
-							/>
-						</template>
-					</MkArticleReader>
+					<MkA v-if="!appearNote.replyToPreviousVersion && appearNote.replyId" :class="$style.noteReplyTarget" :to="`/notes/${appearNote.replyId}`"><i class="ti ti-arrow-back-up"></i></MkA>
+					<MkArticleCard v-if="appearNote.article" :note="appearNote"/>
 					<Mfm
-						v-else-if="!appearNote.article && appearNote.text"
+						v-else-if="displayText"
 						:parsedNodes="parsed"
-						:text="appearNote.text" :files="appearNote.files"
+						:text="displayText" :files="appearNote.files"
 						:author="appearNote.user"
 						:nyaize="'respect'"
 						:emojiUrls="appearNote.emojis"
@@ -123,7 +102,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						:enableEmojiMenuReaction="true"
 						class="_selectable"
 					/>
-					<a v-if="appearNote.renote != null" :class="$style.rn">RN:</a>
+					<a v-if="!articleId && appearNote.renote != null" :class="$style.rn">RN:</a>
 					<div v-if="translating || translation" :class="$style.translation">
 						<MkLoading v-if="translating" mini/>
 						<div v-else-if="translation">
@@ -144,6 +123,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						:emojiUrls="appearNote.emojis"
 						:class="$style.poll"
 					/>
+					<MkArticleCard v-if="articleId && (appearNote.cw == null || showContent)" :articleId="articleId"/>
 					<div v-if="isEnabledUrlPreview">
 						<MkUrlPreview v-for="url in urls" :key="url" :url="url" :compact="true" :detail="true" style="margin-top: 6px;"/>
 					</div>
@@ -151,10 +131,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 				<MkA v-if="appearNote.channel && !inChannel" :class="$style.channel" :to="`/channels/${appearNote.channel.id}`"><i class="ti ti-device-tv"></i> {{ appearNote.channel.name }}</MkA>
 			</div>
-			<footer v-if="!appearNote.article">
+			<footer>
 				<div :class="$style.noteFooterInfo">
 					<MkA :to="notePage(appearNote)">
-						<MkTime :time="appearNote.createdAt" mode="detail" colored/>
+						<time v-if="appearNote.editedAt" :datetime="appearNote.editedAt">{{ lastEdited(appearNote.editedAt) }}</time>
+						<MkTime v-else :time="appearNote.createdAt" mode="detail" colored/>
 					</MkA>
 					<span style="margin-left: 0.5em;">
 						<span style="border: 1px solid var(--MI_THEME-divider); margin-right: 0.5em;"></span>
@@ -205,13 +186,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</button>
 			</footer>
 		</article>
-		<div v-show="!focused">
-			<button v-if="appearNote.article && $i && canInteract" class="_button" type="button" :class="$style.replyPrompt" @click="reply()">
-				<MkAvatar :class="$style.replyAvatar" :user="$i"/>
-				<span :class="$style.replyHint">{{ i18n.ts._article.replyHint }}</span>
-				<strong>{{ i18n.ts.reply }}</strong>
-			</button>
-			<MkPostForm v-else-if="$i && canInteract" :class="$style.replyForm" :reply="appearNote" fixed :autofocus="false"/>
+		<div>
+			<MkPostForm v-if="$i && canInteract" :class="$style.replyForm" :reply="appearNote" fixed :autofocus="false"/>
 			<div :class="$style.tabs">
 				<button class="_button" :class="[$style.tab, { [$style.tabActive]: tab === 'replies' }]" @click="tab = 'replies'"><i class="ti ti-arrow-back-up"></i> {{ i18n.ts.replies }}</button>
 				<button class="_button" :class="[$style.tab, { [$style.tabActive]: tab === 'renotes' }]" @click="tab = 'renotes'"><i class="ti ti-repeat"></i> {{ i18n.ts.renotes }}</button>
@@ -286,7 +262,8 @@ import { $i } from '@/i.js';
 import MkPostForm from '@/components/MkPostForm.vue';
 import MkNoteSimple from '@/components/MkNoteSimple.vue';
 import MkReactionsViewer from '@/components/MkReactionsViewer.vue';
-import MkArticleReader from '@/components/MkArticleReader.vue';
+import { lastEdited } from '@/utility/note-edit.js';
+import MkArticleCard from '@/components/MkArticleCard.vue';
 import MkMediaList from '@/components/MkMediaList.vue';
 import MkCwButton from '@/components/MkCwButton.vue';
 import MkPoll from '@/components/MkPoll.vue';
@@ -307,7 +284,6 @@ const MkNoteComments = defineAsyncComponent({
 
 const props = withDefaults(defineProps<{
 	note: Misskey.entities.Note;
-	focused?: boolean;
 	initialTab?: 'replies' | 'renotes' | 'reactions';
 }>(), {
 	initialTab: 'replies',
@@ -340,6 +316,8 @@ const {
 	canInteract,
 	canRenote,
 	isMyRenote,
+	displayText,
+	articleId,
 	parsed,
 	urls,
 	showTicker,
@@ -431,6 +409,19 @@ const galleryFiles = appearNote.article ? [] : filterUnreferencedFiles(appearNot
 </script>
 
 <style lang="scss" module>
+.edited {
+	opacity: 0.72;
+	font-size: 0.85em;
+	font-weight: normal;
+}
+
+.originalEdited {
+	padding: 12px 20px;
+	border-bottom: 1px solid var(--MI_THEME-divider);
+	font-size: 0.9em;
+	color: var(--MI_THEME-fgTransparent);
+}
+
 .root {
 	position: relative;
 	transition: box-shadow 0.1s ease;
@@ -718,72 +709,6 @@ const galleryFiles = appearNote.article ? [] : filterUnreferencedFiles(appearNot
 .reactionTabActive {
 	border-color: var(--MI_THEME-accent);
 }
-
-.root.article {
-	contain: none;
-	overflow: visible;
-	font-size: 1rem;
-
-	> .note {
-		padding: 12px 16px 0;
-		font-size: inherit;
-	}
-
-	&.focused > .note { padding-top: 0; }
-	&.focused .renote { display: none; }
-
-	.cw { padding-bottom: 16px; }
-	.noteHeaderAvatar { width: 40px; height: 40px; }
-}
-
-.more, .actions > button {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	flex-shrink: 0;
-	min-width: 34px;
-	min-height: 36px;
-	border-radius: 99px;
-	gap: 5px;
-	color: var(--MI_THEME-fg);
-	font-size: 13px;
-
-	> i { font-size: 18px; }
-	&:disabled { opacity: 0.4; }
-	&:hover:not(:disabled), &:focus-visible { color: var(--MI_THEME-accent); background: var(--MI_THEME-accentedBg); }
-}
-
-.actions {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	margin-bottom: 8px;
-	> button.reacted { color: var(--MI_THEME-love); }
-}
-
-.focused .actions {
-	margin: 24px 0 36px;
-	border-block: 1px solid var(--MI_THEME-divider);
-}
-
-.replyPrompt {
-	width: 100%;
-	display: flex;
-	align-items: center;
-	gap: 12px;
-	padding: 16px;
-	border-top: 1px solid var(--MI_THEME-divider);
-	text-align: start;
-	.replyHint { flex: 1; min-width: 0; opacity: 0.65; }
-	strong {
-		border-radius: 99px;
-		background: var(--MI_THEME-accent);
-		color: var(--MI_THEME-fgOnAccent);
-		font-size: 14px;
-		padding: 8px 18px;
-	}
-}
-.replyAvatar { flex: 0 0 40px; width: 40px; height: 40px; }
 
 @container (max-width: 500px) {
 	.root {

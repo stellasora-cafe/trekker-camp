@@ -53,10 +53,10 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			const query = this.queryService.makePaginationQuery(this.notesRepository.createQueryBuilder('note'), ps.sinceId, ps.untilId, ps.sinceDate, ps.untilDate)
 				.andWhere(new Brackets(qb => {
 					qb
-						.where('note.replyId = :noteId', { noteId: ps.noteId })
+						.where('note.replyId = :noteId AND note.replyRevision = reply.revision', { noteId: ps.noteId })
 						.orWhere(new Brackets(qb => {
 							qb
-								.where('note.renoteId = :noteId', { noteId: ps.noteId })
+								.where('note.renoteId = :noteId AND note.replyId IS DISTINCT FROM :noteId', { noteId: ps.noteId })
 								.andWhere(new Brackets(qb => {
 									qb
 										.where('note.text IS NOT NULL')

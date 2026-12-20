@@ -14,6 +14,10 @@ export const packedNoteSchema = {
 			format: 'id',
 			example: 'xxxxxxxxxx',
 		},
+		revision: { type: 'number', optional: true, nullable: false },
+		editCount: { type: 'number', optional: true, nullable: false },
+		editedAt: { type: 'string', optional: true, nullable: false, format: 'date-time' },
+		replyToPreviousVersion: { type: 'boolean', optional: true, nullable: false },
 		createdAt: {
 			type: 'string',
 			optional: false, nullable: false,

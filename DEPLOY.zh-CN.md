@@ -165,20 +165,34 @@ Caddy 信任 [Cloudflare 官方网段](https://www.cloudflare.com/ips/)传来的
 
 WebSocket 由 Caddy 正常转发，CDN 保持 WebSockets 启用。缓存规则沿用应用响应头，为 `/api/*`、`/streaming*` 和登录页面保留动态访问，避免设置整站强制缓存。
 
+### 独立文章升级与链接
+
+迁移 `1797789350676` 把旧版文章的全文、封面和附件放进 `article` 表，保留作者、可见范围和发布时间。原始导语留在分享帖，文章摘要取自正文。原帖 ID、回复、反应、转发和收藏关系保留。旧的 `/notes/<id>` 继续打开讨论，`/articles/read/<id>` 打开文章。旧文章与分享帖沿用相同的 ID，通过路径区分。新文章和分享帖有各自的 ID。
+
+升级前检查站点 `url` 配置，迁移使用这个地址生成站内链接。先备份，停写后按常规流程迁移。在恢复外部流量前核对原文章数与迁移后的文章数、全文长度和附件顺序，抽查原帖链接、原评论、受限文章和 `/notes/<id>#read`。不要为旧文章补发新帖。
+
+新文章发布后仅出现在个人主页的文章栏。作者可以取消分享，也可以在普通发帖框内修改文案、引用其他帖子后再发出。作者通过文章的分享入口首次发出的关联帖由 `article."postId"` 指向。删除该帖或编辑掉文章链接，不会删除文章。编辑文章会为关联帖开启新的讨论，其他人的分享帖不受影响。旧评论保留原地址，访问时显示“原帖已修改”。系统不提供旧版正文。用户导出中，文章记录以 `type: "article"` 区分，`text` 为全文，分享帖单独导出。
+
 ### 文章上线后只回退应用
 
-文章已经写入后，保留数据库和迁移记录。不要执行 `pnpm revert`、`migration:revert` 或手工删列。`1797404060448` 的逆向迁移会删除 `note.article`、`note.articleBody` 和 `note_draft.article`，`1797515479547` 的逆向迁移会删除 `note_draft.articleRevision`。已发布文章的 `note.text` 只有摘要，草稿全文在 `note_draft.text`，两者都依赖文章元数据。恢复上线前的整库备份也会丢失备份后的写入。
+保留数据库和迁移记录。不要在生产执行 `pnpm revert`、`migration:revert` 或手工删列。独立文章、已修改的内容和绑定原文的草稿无法安全降级到单帖结构，`1797789350676` 会在检测到这些数据时拒绝逆向迁移。更早的 `1797404060448` 和 `1797515479547` 逆向迁移还会删除旧版文章字段及草稿版本。恢复上线前的整库备份也会丢失备份后的写入。
 
-**适用范围**　先在隔离副本上验证目标应用与当前数据库兼容。文章功能上线前的版本会把文章草稿当普通草稿读写，也不校验版本。此类旧版仅可在维护状态下供内部排查，不开放用户流量。需要恢复对外服务时，使用保留文章字段识别、草稿隔离和版本校验的兼容构建。若同批还包含其他迁移，逐项确认兼容性。
+**适用范围**　先在隔离副本上验证目标应用与当前数据库兼容。旧版应用无法识别独立文章和评论所属版本，可能把旧评论重新列出，或把编辑草稿发布成另一个帖子。此类旧版仅可在维护状态下供内部排查，不开放用户流量。恢复对外服务须使用识别独立文章、评论版本和草稿版本的兼容构建。若同批还包含其他迁移，逐项确认兼容性。
 
 1. 用 `camp status` 确认部署目录、数据目录和服务状态。记录部署目录的 `.config/server-release` 指向的当前发布目录，以及当前和目标发布目录 `RELEASE.json` 的提交号与 Web 镜像摘要。保留两套发布文件。先完成备份并验证可读，确认目标镜像可用。不要将密钥或备份提交到仓库。
 2. 经授权进入维护窗口，沿用 `scripts/deploy.sh` 的独占锁 `/run/lock/trekker-camp-deploy.lock` 和 `begin_update_maintenance` 流程。确认数据目录下 `.config/maintenance/updating` 生效，外部 API 返回 503，停止所有 Web、队列及其他写入者。保持数据库和 Redis 运行，停写后再做一次 `pg_dump -Fc` 并用 `pg_restore -l` 检查。保存下方查询的有序结果用于比对。
 3. 只替换应用进程。沿用部署脚本 `compose()` 的项目、网络、配置和挂载，用最后一份临时 Compose 覆盖文件将 `web.image` 固定为目标摘要，`command` 设为 `["node", "scripts/start.mjs"]`，环境变量设为 `MK_ONLY_SERVER=1`、`MK_NO_DAEMONS=1`、`MK_DISABLE_CLUSTERING=1`。用同一组 Compose 参数执行 `up -d --no-deps --no-build --pull never --force-recreate web`。核对运行镜像与命令，保持维护标记，不切换持久发布指针，不执行默认的 `--migrate`。仅从本机检查 `POST /api/meta` 和测试账号的只读接口。
-4. 停止临时 Web，复查下方结果。任何差异都要保持停写、保存现场，核对备份和日志。结果相同后，移除临时覆盖，切回已验证的文章版本，先在维护状态下按同样方式检查 `notes/show`（`withArticleBody: true`）和 `notes/drafts/list`（指定 `draftId`），核对全文、元数据、草稿版本与迁移记录。停止诊断进程后释放手工锁，确认 `camp update` 将选中已验证的兼容构建，再由它接管维护标记、启动队列和恢复正常自启。检查 `camp status`、HTTPS 与读写健康。不要在持有手工锁时嵌套调用 CLI。
+4. 停止临时 Web，复查下方结果。任何差异都要保持停写、保存现场，核对备份和日志。结果相同后，移除临时覆盖，切回已验证的文章版本，先在维护状态下按同样方式检查 `articles/show`（指定 `articleId` 和 `withBody: true`）、`notes/show`、`notes/replies` 和 `notes/drafts/list`（指定 `draftId`），核对全文、关联分享帖、评论可见性、草稿版本与迁移记录。停止诊断进程后释放手工锁，确认 `camp update` 将选中已验证的兼容构建，再由它接管维护标记、启动队列和恢复正常自启。检查 `camp status`、HTTPS 与读写健康。不要在持有手工锁时嵌套调用 CLI。
 
 ```sql
-SELECT 'article' AS kind, id, md5(jsonb_build_array(article, "articleBody", text, "fileIds", visibility, cw)::text) AS digest
-FROM note WHERE article IS NOT NULL
+SELECT 'article' AS kind, a.id, md5(jsonb_build_array(a.article, a."articleBody", a.text, a."fileIds", a.visibility,
+    a.cw, a."postId", a.revision, a."editedAt", a.mentions, a.tags)::text) AS digest
+FROM article a
+UNION ALL
+SELECT 'post', n.id, md5(jsonb_build_array(n.text, n.cw, n."fileIds", n.visibility, n."editedAt", n.revision,
+    n."editCount", n."repliesCount", n."replyId", n."replyRevision")::text)
+FROM note n WHERE n.revision <> 0 OR n."replyRevision" <> 0
+    OR EXISTS (SELECT 1 FROM article a WHERE a."postId" IN (n.id, n."replyId"))
 UNION ALL
 SELECT 'draft', id, md5(jsonb_build_array(article, text, "articleRevision", "fileIds", visibility, cw)::text)
 FROM note_draft WHERE article IS NOT NULL
@@ -187,7 +201,9 @@ SELECT 'migration', id::text, md5(jsonb_build_array("timestamp", name)::text) FR
 ORDER BY 1, 2;
 ```
 
-**本地演练**　2026-12-17 在隔离的 PostgreSQL 18 和 Redis 7 上，通过新版 API 发布一篇文章并将另一篇草稿更新至版本 1，两份正文均超过十万字。停新版后，在原库启动 `263ab47420` 后端，确认旧版能读摘要、会将文章草稿列为普通草稿。停旧版再启动新版，全文和版本读回一致，文章、草稿及迁移记录比对无差异。演练使用本机构建的后端进程，未切换生产镜像或公网流量。
+**独立文章迁移演练**　2026-12-21 在隔离的 PostgreSQL 18 中，用含有 20 万字正文、MFM 导语、封面、回复和回应的旧文章验证了迁移。首次升级后原帖 ID 和互动保留，分享留有原导语，卡片摘要来自正文。无新写入时回退比对原始字段一致。重新升级并模拟一次编辑后，逆向迁移被拒绝。
+
+**旧版文章演练记录**　2026-12-17 在隔离的 PostgreSQL 18 和 Redis 7 上，通过新版 API 发布一篇文章并将另一篇草稿更新至版本 1，两份正文均超过十万字。停新版后，在原库启动 `263ab47420` 后端，确认旧版能读摘要、会将文章草稿列为普通草稿。停旧版再启动新版，全文和版本读回一致，文章、草稿及迁移记录比对无差异。演练使用本机构建的后端进程，未切换生产镜像或公网流量。
 
 ### CLI 自更新
 

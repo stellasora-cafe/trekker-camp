@@ -8,9 +8,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<div>
 		<span v-if="note.isHidden" style="opacity: 0.5">({{ i18n.ts.private }})</span>
 		<span v-if="note.deletedAt" style="opacity: 0.5">({{ i18n.ts.deletedNote }})</span>
-		<MkA v-if="note.replyId" :class="$style.reply" :to="`/notes/${note.replyId}`"><i class="ti ti-arrow-back-up"></i></MkA>
+		<MkA v-if="note.replyId && !note.replyToPreviousVersion" :class="$style.reply" :to="`/notes/${note.replyId}`"><i class="ti ti-arrow-back-up"></i></MkA>
 		<MkArticleCard v-if="note.article" :note="note"/>
-		<Mfm v-else-if="note.text" :text="note.text" :files="note.files" :parsedNodes="collapsed ? collapsedParsed : null" :author="note.user" :nyaize="'respect'" :emojiUrls="note.emojis"/>
+		<Mfm v-else-if="displayText" :text="displayText" :files="note.files" :parsedNodes="collapsed ? collapsedParsed : null" :author="note.user" :nyaize="'respect'" :emojiUrls="note.emojis"/>
+		<MkArticleCard v-if="articleId" :articleId="articleId"/>
 		<MkA v-if="note.renoteId" :class="$style.rp" :to="`/notes/${note.renoteId}`">RN: ...</MkA>
 	</div>
 	<details v-if="galleryFiles.length > 0">
@@ -52,6 +53,7 @@ import { inject, ref, useTemplateRef } from 'vue';
 import * as Misskey from 'misskey-js';
 import * as mfm from 'mfm-js';
 import { shouldCollapsed } from '@@/js/collapsed.js';
+import { notePreview } from '@/utility/article-link.js';
 import { prefer } from '@/preferences.js';
 import { useFloatingCollapse } from '@/composables/use-floating-collapse.js';
 import { truncateMfmNodes, COLLAPSED_RENDER_CHARS } from '@@/js/mfm-truncate.js';
@@ -68,6 +70,7 @@ const props = defineProps<{
 
 const mock = inject(DI.mock, false);
 const $note = props.note.poll ? useNoteCapture({ note: props.note, parentNote: null, mock }).$note : null;
+const { displayText, articleId } = notePreview(props.note.article ? null : props.note.text, false);
 const isLong = !props.note.article && shouldCollapsed(props.note, []);
 
 const collapsed = ref(isLong);
@@ -75,7 +78,7 @@ const rootEl = useTemplateRef('rootEl');
 const { floatingVisible, collapse } = useFloatingCollapse({ rootEl, contentEl: rootEl, collapsed, isLong });
 
 // 折りたたみ中は先頭部分だけを描画する（長文でタイムラインが重くならないように）
-const collapsedParsed = isLong && props.note.text ? truncateMfmNodes(mfm.parse(props.note.text), COLLAPSED_RENDER_CHARS).nodes : null;
+const collapsedParsed = isLong && displayText ? truncateMfmNodes(mfm.parse(displayText), COLLAPSED_RENDER_CHARS).nodes : null;
 
 const galleryFiles = props.note.article ? [] : filterUnreferencedFiles(props.note.files ?? [], props.note.text);
 </script>

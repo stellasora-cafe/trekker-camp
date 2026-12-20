@@ -10,9 +10,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<template v-if="focused">
 				<div :class="$style.progress" :style="{ transform: 'scaleX(' + progress + ')' }"></div>
 				<button ref="close" v-tooltip="t.leaveReader" type="button" class="_button" :class="$style.tool" :aria-label="t.leaveReader" @click="exitFocus"><i class="ti ti-x"></i></button>
-				<button v-tooltip="bookmarkLabel" type="button" class="_button" :class="[$style.tool, { [$style.on]: favorited }]" :disabled="savingFavorite" :aria-label="bookmarkLabel" :aria-pressed="favorited" @click="toggleFavorite()">
-					<i :class="favorited ? 'ti ti-bookmark-filled' : 'ti ti-bookmark'"></i>
-				</button>
+				<button v-if="article" v-tooltip="i18n.ts.copyLink" type="button" class="_button" :class="$style.tool" :aria-label="i18n.ts.copyLink" @click="copyToClipboard(articleUrl(article.id))"><i class="ti ti-link"></i></button>
 			</template>
 			<template v-else>
 				<button type="button" class="_button" :class="$style.tool" :aria-label="i18n.ts.goBack" @click="goBack(router)"><i class="ti ti-arrow-left"></i></button>
@@ -21,38 +19,53 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</template>
 		</header>
 		<div ref="column" :class="$style.column">
-			<MkNoteDetailed :note="note" :initialTab="initialTab" :focused="focused">
-				<template #articleTools>
+			<MkLoading v-if="loading"/>
+			<div v-else-if="!article" :class="$style.warning">
+				{{ t.missingArticle }}
+				<MkButton rounded @click="load()">{{ i18n.ts.retry }}</MkButton>
+			</div>
+			<div v-else-if="article.cw != null && !revealed" :class="$style.warning">
+				<Mfm :text="article.cw" :author="article.user"/>
+				<MkButton rounded @click="revealed = true">{{ t.showArticle }}</MkButton>
+			</div>
+			<MkArticleReader v-else :key="article.id" :note="article" :focused="focused">
+				<template #menu>
+					<button type="button" class="_button" :class="$style.tool" :aria-label="i18n.ts.more" @click="articleMenu($event, article!)"><i class="ti ti-dots"></i></button>
+				</template>
+				<template #actions>
 					<div :class="$style.tools">
-						<button v-tooltip="bookmarkLabel" type="button" class="_button" :class="[$style.tool, { [$style.on]: favorited }]" :disabled="savingFavorite" :aria-pressed="favorited" :aria-label="bookmarkLabel" @click="toggleFavorite()">
-							<i :class="favorited ? 'ti ti-bookmark-filled' : 'ti ti-bookmark'"></i>
-						</button>
-						<button v-tooltip="i18n.ts.share" type="button" class="_button" :class="$style.tool" :aria-label="i18n.ts.share" @click="share"><i class="ti ti-upload"></i></button>
+						<MkA v-if="article?.article?.discussionId" :to="`/notes/${article.article.discussionId}`" :class="$style.discussion"><i class="ti ti-message-circle"></i> {{ t.openDiscussion }}</MkA>
+						<button v-tooltip="i18n.ts.copyLink" type="button" class="_button" :class="$style.tool" :aria-label="i18n.ts.copyLink" @click="copyToClipboard(articleUrl(article!.id))"><i class="ti ti-link"></i></button>
+						<MkButton rounded primary small @click="shareArticle(article!)"><i class="ti ti-feather"></i> {{ t.sharePost }}</MkButton>
 					</div>
 				</template>
-			</MkNoteDetailed>
-			<slot v-if="!focused"></slot>
+			</MkArticleReader>
 		</div>
 	</div>
 </Teleport>
 </template>
 
 <script lang="ts" setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import type { entities } from 'misskey-js';
-import MkNoteDetailed from '@/components/MkNoteDetailed.vue';
+import MkArticleReader from '@/components/MkArticleReader.vue';
+import MkButton from '@/components/MkButton.vue';
+import { useGlobalEvent } from '@/events.js';
+import { definePage } from '@/page.js';
+import { articlePath, articleUrl, notePreview } from '@/utility/article-link.js';
+import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
+import { misskeyApi } from '@/utility/misskey-api.js';
 import { useDesktopControlsInset } from '@/composables/use-desktop-controls-inset.js';
 import { useScrollPositionKeeper } from '@/composables/use-scroll-position-keeper.js';
-import { getAppearNote } from '@/utility/get-appear-note.js';
 import { goBack, useRouter } from '@/router.js';
 import { i18n } from '@/i18n.js';
 import { prefer } from '@/preferences.js';
-import { useArticleActions } from './use-article-actions.js';
+import { articleMenu, shareArticle } from './use-article-actions.js';
 
-const props = defineProps<{
-	note: entities.Note;
-	initialTab?: 'replies' | 'renotes' | 'reactions';
-}>();
+const props = defineProps<{ articleId: string }>();
+const article = shallowRef<entities.Note>();
+const loading = ref(true);
+const revealed = ref(false);
 const router = useRouter();
 const t = i18n.ts._article;
 const scroller = useTemplateRef('scroller');
@@ -62,10 +75,46 @@ const close = useTemplateRef('close');
 const expand = useTemplateRef('expand');
 const inset = useDesktopControlsInset(header);
 const progress = ref(0);
-const { favorited, savingFavorite, toggleFavorite, share } = useArticleActions(getAppearNote(props.note) ?? props.note);
-const bookmarkLabel = computed(() => favorited.value ? i18n.ts.unfavorite : i18n.ts.favorite);
-const path = router.getCurrentFullPath().split('#')[0];
-const focused = computed(() => router.currentRef.value._parsedRoute.fullPath === path + '#read');
+const path = computed(() => articlePath(props.articleId));
+let generation = 0;
+
+async function load() {
+	const request = ++generation;
+	loading.value = true;
+	revealed.value = false;
+	article.value = undefined;
+	try {
+		const result = await misskeyApi('articles/show', { articleId: props.articleId, withBody: true });
+		if (generation === request) article.value = result;
+	} catch {
+		// Do not distinguish inaccessible and deleted publications.
+	} finally {
+		if (generation === request) loading.value = false;
+	}
+}
+
+watch(() => props.articleId, load, { immediate: true });
+useGlobalEvent('articleUpdated', id => {
+	if (id === props.articleId) void load();
+});
+useGlobalEvent('notePosted', note => {
+	if (article.value && article.value.userId === note.userId && !article.value.article?.discussionId &&
+		notePreview(note.text, false).articleId === props.articleId) void load();
+});
+useGlobalEvent('noteEdited', note => {
+	if (article.value?.article?.discussionId === note.id && notePreview(note.text, false).articleId !== props.articleId) void load();
+});
+useGlobalEvent('noteDeleted', id => {
+	if (article.value?.article?.discussionId === id) void load();
+});
+
+definePage(() => ({
+	title: article.value?.cw ?? article.value?.article?.title ?? t.name,
+	icon: 'ti ti-article',
+	path: path.value,
+}));
+
+const focused = computed(() => router.currentRef.value._parsedRoute.fullPath === path.value + '#read');
 let openedHere = false;
 let resize: ResizeObserver | undefined;
 
@@ -73,13 +122,13 @@ useScrollPositionKeeper(scroller);
 
 function enterFocus() {
 	openedHere = true;
-	router.pushByPath(path + '#read');
+	router.pushByPath(path.value + '#read');
 }
 
 function exitFocus() {
 	if (!focused.value) return;
 	if (openedHere) goBack(router);
-	else router.replaceByPath(path);
+	else router.replaceByPath(path.value);
 }
 
 function updateProgress() {
@@ -156,6 +205,7 @@ onBeforeUnmount(() => resize?.disconnect());
 
 .column {
 	min-height: calc(100% - 53px);
+	padding: 18px 16px 32px;
 }
 
 .header {
@@ -176,7 +226,19 @@ onBeforeUnmount(() => resize?.disconnect());
 	height: 100%;
 }
 
-.tools { display: flex; align-items: center; }
+.tools {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 10px;
+	flex-wrap: wrap;
+	margin: 12px 0;
+}
+
+.discussion { margin-inline-end: auto; font-size: 0.9em; color: var(--MI_THEME-accent); }
+.warning { display: grid; justify-items: center; gap: 16px; margin: 32px auto; }
+.focused .tools { justify-content: center; }
+.focused .discussion { margin-inline-end: 0; }
 
 .tool {
 	display: inline-grid;
@@ -189,7 +251,6 @@ onBeforeUnmount(() => resize?.disconnect());
 	&:hover, &:focus-visible { color: var(--MI_THEME-accent); background: var(--MI_THEME-accentedBg); }
 }
 
-.on { color: var(--MI_THEME-accent); }
 .header .tool { margin-inline: 8px; }
 
 .focused {

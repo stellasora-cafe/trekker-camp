@@ -8,7 +8,6 @@ import { onBeforeUnmount, onMounted, ref, watch, toRaw } from 'vue';
 import type { entities } from 'misskey-js';
 import { buildIndexMap } from '@@/js/mfm-inline-image.js';
 import { mainRouter } from '@/router.js';
-import { globalEvents } from '@/events.js';
 import { ensureSignin } from '@/i.js';
 import { i18n } from '@/i18n.js';
 import * as os from '@/os.js';
@@ -19,6 +18,8 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 import { articleCount, articleLimit, articleImages, remapArticleImages } from '@/utility/article-mfm.js';
 
 export type ArticleForm = {
+	sourceId?: string;
+	sourceRevision?: number;
 	title: string;
 	intro: string;
 	body: string;
@@ -47,6 +48,8 @@ export function publicationForm(form: ArticleForm): ArticleForm {
 export function articlePayload(form: ArticleForm) {
 	return {
 		article: {
+			sourceId: form.sourceId,
+			sourceRevision: form.sourceRevision,
 			title: form.title,
 			intro: form.intro || undefined,
 			body: form.body,
@@ -64,6 +67,8 @@ export function articleForm(note: entities.NoteDraft | entities.Note): ArticleFo
 	const files = note.files ?? [];
 	const indices = buildIndexMap(note.fileIds ?? [], files.map(file => file.id));
 	return {
+		sourceId: article.sourceId,
+		sourceRevision: article.sourceRevision,
 		title: article.title,
 		intro: article.intro ?? '',
 		body: remapArticleImages(article.body ?? note.text ?? '', n => indices(n) ?? 0),
@@ -299,19 +304,19 @@ export async function editArticle(note: entities.Note) {
 	const user = ensureSignin();
 	if (!note.article || note.userId !== user.id) return;
 	const t = i18n.ts._article;
-	const result = await os.confirm({ type: 'warning', title: t.edit, text: t.editConfirm });
-	if (result.canceled) return;
+	const full = note.article.body != null ? note : await misskeyApi('articles/show', { articleId: note.id, withBody: true }, user.token).catch(() => null);
 	try {
-		const full = await os.apiWithDialog('notes/show', { noteId: note.id, withArticleBody: true }, user.token);
-		if (full.article?.body == null) return os.alert({ type: 'error', text: t.missingArticle });
+		if (full?.article?.body == null) return os.alert({ type: 'error', text: t.missingArticle });
 		if (full.fileIds?.some(id => !full.files?.some(file => file.id === id))) {
 			return os.alert({ type: 'error', text: t.cannotEditMissingMedia });
 		}
-		const { createdDraft } = await os.apiWithDialog('notes/drafts/create', articlePayload(articleForm(full)), user.token);
-		await os.apiWithDialog('notes/delete', { noteId: note.id }, user.token);
-		globalEvents.emit('noteDeleted', note.id);
+		const { createdDraft } = await os.apiWithDialog('notes/drafts/create', articlePayload({
+			...articleForm(full),
+			sourceId: full.id,
+			sourceRevision: full.revision ?? 0,
+		}), user.token);
 		mainRouter.push('/articles/:draftId', { params: { draftId: createdDraft.id } });
 	} catch {
-		// API errors are displayed by apiWithDialog. Never remove the source before a draft exists.
+		// apiWithDialog already reported the failure. The published version is unchanged.
 	}
 }

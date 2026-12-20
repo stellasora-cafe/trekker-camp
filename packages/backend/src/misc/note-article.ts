@@ -14,14 +14,23 @@ export const articleDraftConflict = {
 	id: '0d650797-145f-440d-b0cf-4e750c7b6ad1',
 } as const;
 
+export const articleConflict = {
+	message: 'The published article was updated or removed. Your draft has been kept.',
+	code: 'ARTICLE_CONFLICT',
+	id: '8de43781-6bb2-4bbf-a37b-049d8775818f',
+} as const;
+
 export const invalidArticle = {
 	message: 'Invalid article content, cover or post options.',
 	code: 'INVALID_ARTICLE',
 	id: '53d9a93b-2615-42c5-969e-5c822b3db90b',
 } as const;
 
-export function articleMetadata(input: { title: string; intro?: string; coverId: string | null; body: string }): NoteArticle {
-	return { title: input.title, intro: input.intro, coverId: input.coverId, length: Array.from(input.body).length };
+export function articleMetadata(input: Omit<NoteArticle, 'length'> & { body: string }): NoteArticle {
+	return {
+		title: input.title, intro: input.intro, coverId: input.coverId, length: Array.from(input.body).length,
+		sourceId: input.sourceId, sourceRevision: input.sourceRevision,
+	};
 }
 
 export function validateArticle(article: NoteArticle, files: Pick<MiDriveFile, 'id' | 'type'>[], data: {
@@ -32,7 +41,7 @@ export function validateArticle(article: NoteArticle, files: Pick<MiDriveFile, '
 	isActuallyScheduled?: boolean;
 	hasPoll?: boolean;
 }) {
-	if (data.replyId || data.renoteId || data.channelId || data.isActuallyScheduled || data.hasPoll || data.visibility === 'specified' ||
+	if ((article.sourceId == null) !== (article.sourceRevision == null) || data.replyId || data.renoteId || data.channelId || data.isActuallyScheduled || data.hasPoll || data.visibility === 'specified' ||
 		(article.coverId != null && !files.some(file => file.id === article.coverId && file.type.startsWith('image/')))) {
 		throw new IdentifiableError(invalidArticle.id, invalidArticle.message);
 	}
