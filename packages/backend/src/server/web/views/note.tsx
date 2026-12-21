@@ -29,7 +29,7 @@ export function NotePage(props: CommonProps<{
 				<meta property="og:type" content="article" />
 				<meta property="og:title" content={title} />
 				<meta property="og:description" content={summary} />
-				<meta property="og:url" content={`${props.config.url}/notes/${props.note.id}`} />
+				<meta property="og:url" content={`${props.config.url}/${article ? 'articles/read' : 'notes'}/${props.note.id}`} />
 				{videos.map(video => (
 					<>
 						<meta property="og:video:url" content={video.url} />
@@ -73,7 +73,7 @@ export function NotePage(props: CommonProps<{
 				) : null}
 				<meta name="misskey:user-username" content={props.note.user.username} />
 				<meta name="misskey:user-id" content={props.note.user.id} />
-				<meta name="misskey:note-id" content={props.note.id} />
+				<meta name={article ? 'misskey:article-id' : 'misskey:note-id'} content={props.note.id} />
 
 				{props.federationEnabled ? (
 					<>

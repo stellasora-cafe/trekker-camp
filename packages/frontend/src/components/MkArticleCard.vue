@@ -4,8 +4,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<MkA v-if="note.article" :to="`/notes/${note.id}`" :class="$style.card">
-	<div v-if="cover" :class="$style.cover">
+<MkA v-if="note?.article" :to="articlePath(note.id)" :class="[$style.card, { [$style.compact]: compact }]">
+	<div v-if="cover && !note.cw" :class="$style.cover">
 		<MkImgWithBlurhash :src="hidden ? null : cover.thumbnailUrl ?? cover.url" :alt="cover.comment ?? ''" :hash="cover.blurhash" :forceBlurhash="hidden" :class="$style.image"/>
 		<i v-if="hidden" class="ti ti-eye-off" :class="$style.sensitive" :aria-label="i18n.ts.sensitive"></i>
 	</div>
@@ -14,22 +14,53 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<i class="ti ti-article"></i> {{ i18n.ts._article.name }}
 			<span>{{ i18n.tsx._article.length({ n: note.article.length.toLocaleString() }) }}</span>
 		</div>
-		<strong :class="$style.title">{{ note.article.title }}</strong>
-		<div v-if="note.text && note.text !== note.article.title" :class="$style.excerpt">{{ note.text }}</div>
+		<strong :class="$style.title">{{ note.cw ?? note.article.title }}</strong>
+		<div v-if="!note.cw && note.text && note.text !== note.article.title" :class="$style.excerpt">{{ note.text }}</div>
+		<div :class="$style.byline"><MkUserName :user="note.user"/><span v-if="note.editedAt" :title="lastEdited(note.editedAt)"> · {{ i18n.ts._noteEdit.edited }}</span></div>
 		<span :class="$style.read">{{ i18n.ts._article.read }} <i class="ti ti-arrow-right"></i></span>
 	</div>
+</MkA>
+<MkA v-else-if="articleId" :to="articlePath(articleId)" :class="[$style.card, $style.content]">
+	<i class="ti ti-article"></i> {{ failed ? i18n.ts._article.missingArticle : i18n.ts._article.name }}
 </MkA>
 </template>
 
 <script lang="ts" setup>
-import { computed } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
+import { articlePath } from '@/utility/article-link.js';
+import { lastEdited } from '@/utility/note-edit.js';
+import { misskeyApi } from '@/utility/misskey-api.js';
+import { useGlobalEvent } from '@/events.js';
 import type { entities } from 'misskey-js';
 import MkImgWithBlurhash from '@/components/MkImgWithBlurhash.vue';
 import { i18n } from '@/i18n.js';
 import { prefer } from '@/preferences.js';
 
-const props = defineProps<{ note: entities.Note }>();
-const cover = computed(() => props.note.files?.find(file => file.id === props.note.article?.coverId));
+const props = defineProps<{ note?: entities.Note; articleId?: string; compact?: boolean }>();
+const fetched = shallowRef<entities.Note>();
+const note = computed(() => props.note ?? fetched.value);
+const failed = ref(false);
+const cover = computed(() => note.value?.files?.find(file => file.id === note.value?.article?.coverId));
+
+let request = 0;
+
+async function load() {
+	const generation = ++request;
+	fetched.value = undefined;
+	failed.value = false;
+	if (!props.articleId || props.note) return;
+	try {
+		const result = await misskeyApi('articles/show', { articleId: props.articleId });
+		if (generation === request) fetched.value = result;
+	} catch {
+		if (generation === request) failed.value = true;
+	}
+}
+
+watch(() => props.articleId, load, { immediate: true });
+useGlobalEvent('articleUpdated', id => {
+	if (id === props.articleId) void load();
+});
 const hidden = computed(() => prefer.s.nsfw !== 'ignore' && (prefer.s.nsfw !== 'respect' || cover.value?.isSensitive === true));
 </script>
 
@@ -49,6 +80,16 @@ const hidden = computed(() => prefer.s.nsfw !== 'ignore' && (prefer.s.nsfw !== '
 		border-color: var(--MI_THEME-accent);
 		background: var(--MI_THEME-panelHighlight);
 	}
+}
+
+.compact {
+	display: flex;
+	align-items: center;
+
+	.cover { flex: 0 0 88px; align-self: stretch; aspect-ratio: auto; }
+	.content { flex: 1; min-width: 0; padding: 10px 12px; }
+	.title { font-size: 1em; margin: 4px 0; }
+	.excerpt, .read { display: none; }
 }
 
 .cover {
@@ -75,6 +116,12 @@ const hidden = computed(() => prefer.s.nsfw !== 'ignore' && (prefer.s.nsfw !== '
 
 .content {
 	padding: 14px 18px 16px;
+}
+
+.byline {
+	margin-top: 6px;
+	color: var(--MI_THEME-fgTransparent);
+	font-size: 0.86em;
 }
 
 .title, .excerpt {

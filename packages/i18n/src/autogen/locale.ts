@@ -14560,6 +14560,36 @@ export interface Locale extends ILocale {
          */
         "mfm": string;
     };
+    "_noteEdit": {
+        /**
+         * 已修改
+         */
+        "edited": string;
+        /**
+         * 最后编辑于 {time} · {date}
+         */
+        "lastEdited": ParameterizedString<"time" | "date">;
+        /**
+         * 原帖已修改
+         */
+        "originalEdited": string;
+        /**
+         * 保存修改
+         */
+        "save": string;
+        /**
+         * 保存后原链接不变，旧回复将从新讨论中隐藏。
+         */
+        "hint": string;
+        /**
+         * 这条帖子已无法编辑。普通帖在发布后 1 小时内最多可修改 5 次。
+         */
+        "unavailable": string;
+        /**
+         * 原帖已修改。请先复制编辑框中的内容，再刷新页面重试。
+         */
+        "conflict": string;
+    };
     "_article": {
         /**
          * 文章
@@ -14758,25 +14788,37 @@ export interface Locale extends ILocale {
          */
         "moreByAuthor": string;
         /**
-         * 发布你的回复
-         */
-        "replyHint": string;
-        /**
-         * 导语（可选）
-         */
-        "intro": string;
-        /**
-         * 写几句介绍，显示在时间线和文章封面上方。
-         */
-        "introHint": string;
-        /**
          * 编辑文章
          */
         "edit": string;
         /**
-         * 先将全文保存为草稿，再撤下原帖。重新发布后会生成新链接，原帖的回应和转发不会保留。继续吗？
+         * 保存后原链接不变，首次分享帖的旧回复将从新讨论中隐藏。
          */
-        "editConfirm": string;
+        "updateHint": string;
+        /**
+         * 文章已更新
+         */
+        "updatedToast": string;
+        /**
+         * 删除这篇文章？已有分享帖会保留，文章链接将失效。
+         */
+        "removeArticle": string;
+        /**
+         * 原文已被修改或删除。已保留你的草稿，可以另存后继续编辑。
+         */
+        "sourceConflict": string;
+        /**
+         * 发帖分享
+         */
+        "sharePost": string;
+        /**
+         * 查看分享帖
+         */
+        "openDiscussion": string;
+        /**
+         * 显示文章
+         */
+        "showArticle": string;
         /**
          * 删除这篇文章草稿？
          */
@@ -14862,7 +14904,15 @@ export interface Locale extends ILocale {
          */
         "discardLocal": string;
         /**
-         * 关注你的人和你在导语或正文中提及的人都能阅读。发布前请检查 @ 提及。
+         * 所有人都能阅读。分享帖默认公开。
+         */
+        "publicHint": string;
+        /**
+         * 所有人都能阅读。分享帖默认不在全站首页展示。
+         */
+        "homeHint": string;
+        /**
+         * 关注你的人和你在正文或内容提示中提及的人都能阅读。发布前请检查 @ 提及。
          */
         "followersHint": string;
         /**
@@ -14874,7 +14924,7 @@ export interface Locale extends ILocale {
          */
         "audience": string;
         /**
-         * 文章将显示在你的个人主页和相应的时间线上。
+         * 文章会显示在个人主页。发布后可选择发帖分享到时间线。
          */
         "publishHint": string;
         /**

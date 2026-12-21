@@ -176,6 +176,9 @@ import type {
 	AppCreateResponse,
 	AppShowRequest,
 	AppShowResponse,
+	ArticlesDeleteRequest,
+	ArticlesShowRequest,
+	ArticlesShowResponse,
 	AuthAcceptRequest,
 	AuthBeginPasswordResetRequest,
 	AuthBeginPasswordResetResponse,
@@ -659,6 +662,8 @@ import type {
 	NotesTranslateRequest,
 	NotesTranslateResponse,
 	NotesUnrenoteRequest,
+	NotesUpdateRequest,
+	NotesUpdateResponse,
 	NotesUserListTimelineRequest,
 	NotesUserListTimelineResponse,
 	NotificationsCreateRequest,
@@ -902,6 +907,8 @@ export type Endpoints = {
 	'ap/show': { req: ApShowRequest; res: ApShowResponse };
 	'app/create': { req: AppCreateRequest; res: AppCreateResponse };
 	'app/show': { req: AppShowRequest; res: AppShowResponse };
+	'articles/delete': { req: ArticlesDeleteRequest; res: EmptyResponse };
+	'articles/show': { req: ArticlesShowRequest; res: ArticlesShowResponse };
 	'auth/accept': { req: AuthAcceptRequest; res: EmptyResponse };
 	'auth/begin-password-reset': { req: AuthBeginPasswordResetRequest; res: AuthBeginPasswordResetResponse };
 	'auth/send-code': { req: AuthSendCodeRequest; res: AuthSendCodeResponse };
@@ -1198,6 +1205,7 @@ export type Endpoints = {
 	'notes/timeline': { req: NotesTimelineRequest; res: NotesTimelineResponse };
 	'notes/translate': { req: NotesTranslateRequest; res: NotesTranslateResponse };
 	'notes/unrenote': { req: NotesUnrenoteRequest; res: EmptyResponse };
+	'notes/update': { req: NotesUpdateRequest; res: NotesUpdateResponse };
 	'notes/user-list-timeline': { req: NotesUserListTimelineRequest; res: NotesUserListTimelineResponse };
 	'notifications/create': { req: NotificationsCreateRequest; res: EmptyResponse };
 	'notifications/flush': { req: EmptyRequest; res: EmptyResponse };

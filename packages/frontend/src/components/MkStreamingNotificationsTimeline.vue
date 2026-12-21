@@ -29,7 +29,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<span style="height: 1em; width: 1px; background: var(--MI_THEME-divider);"></span>
 					<span>{{ getSeparatorInfo(paginator.items.value[i -1].createdAt, notification.createdAt)?.nextText }} <i class="ti ti-chevron-down"></i></span>
 				</div>
-				<MkNote v-if="['reply', 'quote', 'mention'].includes(notification.type) && 'note' in notification" :class="$style.content" :note="notification.note" :withHardMute="true"/>
+				<MkNote v-if="['reply', 'quote', 'mention'].includes(notification.type) && 'note' in notification" :key="noteRenderKey(notification.note)" :class="$style.content" :note="notification.note" :withHardMute="true"/>
 				<XNotification v-else :class="$style.content" :notification="notification" :withTime="true" :full="true"/>
 			</div>
 		</component>
@@ -49,6 +49,8 @@ import { useDocumentVisibility } from '@@/js/use-document-visibility.js';
 import { getScrollContainer, scrollToTop } from '@@/js/scroll.js';
 import XNotification from '@/components/MkNotification.vue';
 import MkNote from '@/components/MkNote.vue';
+import { applyNoteEdit, noteRenderKey } from '@/composables/use-note-edits.js';
+import { useGlobalEvent } from '@/events.js';
 import { useStream } from '@/stream.js';
 import { i18n } from '@/i18n.js';
 import MkPullToRefresh from '@/components/MkPullToRefresh.vue';
@@ -73,6 +75,14 @@ const paginator = prefer.s.useGroupedNotifications ? markRaw(new Paginator('i/no
 		excludeTypes: props.excludeTypes ?? undefined,
 	})),
 }));
+
+useGlobalEvent('noteEdited', updated => {
+	for (const notification of paginator.items.value) {
+		if (!('note' in notification)) continue;
+		const note = applyNoteEdit(notification.note, updated);
+		if (note !== notification.note) paginator.updateItem(notification.id, item => ({ ...item, note }));
+	}
+});
 
 function isTop() {
 	if (scrollContainer == null) return true;

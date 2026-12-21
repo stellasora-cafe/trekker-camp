@@ -13,7 +13,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	@click="onNoteClick"
 	@auxclick="onNoteClick"
 >
-	<MkNoteSub v-if="appearNote.replyId && !renoteCollapsed && !hideReplyTo" :note="appearNote?.reply ?? null" :class="$style.replyTo"/>
+	<MkNoteSub v-if="!appearNote.replyToPreviousVersion && appearNote.replyId && !renoteCollapsed && !hideReplyTo" :note="appearNote?.reply ?? null" :class="$style.replyTo"/>
 	<div v-if="pinned" :class="$style.tip"><i class="ti ti-pin"></i> {{ i18n.ts.pinnedNote }}</div>
 	<div v-if="isRenote" :class="$style.renote">
 		<div v-if="note.channel" :class="$style.colorBar" :style="{ background: note.channel.color }"></div>
@@ -67,12 +67,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<div v-show="appearNote.cw == null || showContent" ref="contentEl" :class="[{ [$style.contentCollapsed]: collapsed }]">
 					<div :class="$style.text">
 						<span v-if="appearNote.isHidden" style="opacity: 0.5">({{ i18n.ts.private }})</span>
-						<MkA v-if="appearNote.replyId && !hideReplyTo" :class="$style.replyIcon" :to="`/notes/${appearNote.replyId}`"><i class="ti ti-arrow-back-up"></i></MkA>
+						<MkA v-if="!appearNote.replyToPreviousVersion && appearNote.replyId && !hideReplyTo" :class="$style.replyIcon" :to="`/notes/${appearNote.replyId}`"><i class="ti ti-arrow-back-up"></i></MkA>
 						<MkArticleCard v-if="appearNote.article" :note="appearNote"/>
 						<Mfm
-							v-else-if="!appearNote.article && appearNote.text"
+							v-else-if="displayText"
 							:parsedNodes="collapsed ? collapsedParsed : parsed"
-							:text="appearNote.text" :files="appearNote.files"
+							:text="displayText" :files="appearNote.files"
 							:author="appearNote.user"
 							:nyaize="'respect'"
 							:emojiUrls="appearNote.emojis"
@@ -101,6 +101,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						:emojiUrls="appearNote.emojis"
 						:class="$style.poll"
 					/>
+					<MkArticleCard v-if="articleId && (appearNote.cw == null || showContent)" :articleId="articleId"/>
 					<div v-if="isEnabledUrlPreview">
 						<MkUrlPreview v-for="url in urls" :key="url" :url="url" :compact="true" :detail="false" :class="$style.urlPreview"/>
 					</div>
@@ -287,6 +288,8 @@ const {
 	hardMuted,
 	collapsed,
 	renoteCollapsed,
+	displayText,
+	articleId,
 	parsed,
 	collapsedParsed,
 	urls,

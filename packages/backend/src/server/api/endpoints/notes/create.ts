@@ -9,14 +9,15 @@ import { Inject, Injectable } from '@nestjs/common';
 import { MAX_NOTE_TEXT_LENGTH } from '@/const.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { articleParam, articleRevisionParam } from '@/server/api/note-article.js';
-import { articleDraftConflict, articleMetadata, invalidArticle } from '@/misc/note-article.js';
+import { articleConflict, articleDraftConflict, articleMetadata, invalidArticle } from '@/misc/note-article.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
-import { NoteCreateService } from '@/core/NoteCreateService.js';
+import { editConflict, NoteCreateService } from '@/core/NoteCreateService.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { ApiError, federationDisabled } from '../../error.js';
 
 export const meta = {
 	tags: ['notes'],
+	description: 'Create a post, or publish an independent article when article is supplied. Publishing an article does not create a timeline entry.',
 
 	requireCredential: true,
 
@@ -43,6 +44,8 @@ export const meta = {
 
 	errors: {
 		invalidArticle,
+		articleConflict,
+		editConflict,
 		articleDraftConflict,
 		articleDraftUnavailable: {
 			message: 'The article draft is no longer available.',
@@ -140,6 +143,8 @@ export const paramDef = {
 	type: 'object',
 	properties: {
 		article: articleParam,
+		articleShareId: { type: 'string', format: 'misskey:id', description: 'Associate the first explicit share by the article author with its discussion. The post must include its local article URL.' },
+		replyRevision: { type: 'integer', minimum: 0, description: 'Revision of the post being replied to. A mismatch rejects a stale reply.' },
 		articleDraftId: { type: 'string', format: 'misskey:id' },
 		articleRevision: articleRevisionParam,
 		visibility: { type: 'string', enum: ['public', 'home', 'followers', 'specified'], default: 'public' },
@@ -256,6 +261,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 					article: ps.article ? articleMetadata(ps.article) : null,
 					articleDraftId: ps.articleDraftId,
 					articleRevision: ps.articleRevision,
+					articleShareId: ps.articleShareId,
+					replyRevision: ps.replyRevision,
 					text: ps.article?.body ?? ps.text ?? null,
 					replyId: ps.replyId ?? null,
 					renoteId: ps.renoteId ?? null,
@@ -276,6 +283,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			} catch (err) {
 				// TODO: 他のErrorもここでキャッチしてエラーメッセージを当てるようにしたい
 				if (err instanceof IdentifiableError) {
+					if (err.id === articleConflict.id) throw new ApiError(meta.errors.articleConflict);
+					if (err.id === editConflict.id) throw new ApiError(meta.errors.editConflict);
 					if (err.id === invalidArticle.id) throw new ApiError(meta.errors.invalidArticle);
 					if (err.id === articleDraftConflict.id) throw new ApiError(meta.errors.articleDraftConflict);
 					if (err.id === meta.errors.articleDraftUnavailable.id) throw new ApiError(meta.errors.articleDraftUnavailable);

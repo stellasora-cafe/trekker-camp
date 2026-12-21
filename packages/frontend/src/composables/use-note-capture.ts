@@ -21,7 +21,7 @@ export const noteEvents = new EventEmitter<{
 }>();
 
 const fetchEvent = new EventEmitter<{
-	[id: string]: Pick<Misskey.entities.Note, 'reactions' | 'reactionEmojis'>;
+	[id: string]: Pick<Misskey.entities.Note, 'reactions' | 'reactionEmojis' | 'revision'>;
 }>();
 
 const pollingQueue = new Map<string, {
@@ -77,21 +77,21 @@ createVisibilityAwareInterval(() => {
 		noteIds: ids,
 	}).then((items) => {
 		for (const item of items) {
-			fetchEvent.emit(item.id, {
-				reactions: item.reactions,
-				reactionEmojis: item.reactionEmojis,
-			});
+			fetchEvent.emit(item.id, item);
 		}
 	});
 }, POLLING_INTERVAL);
 
 function pollingSubscribe(props: {
-	note: Pick<Misskey.entities.Note, 'id' | 'createdAt'>;
+	note: Pick<Misskey.entities.Note, 'id' | 'createdAt' | 'revision'>;
 	$note: ReactiveNoteData;
 }) {
 	const { note, $note } = props;
 
-	function onFetched(data: Pick<Misskey.entities.Note, 'reactions' | 'reactionEmojis'>): void {
+	function onFetched(data: Pick<Misskey.entities.Note, 'reactions' | 'reactionEmojis' | 'revision'>): void {
+		if ((data.revision ?? 0) > (note.revision ?? 0)) {
+			void fetchLatestNote(note.id).then(updated => globalEvents.emit('noteEdited', updated)).catch(() => {});
+		}
 		$note.reactions = data.reactions;
 		$note.reactionCount = Object.values(data.reactions).reduce((a, b) => a + b, 0);
 		$note.reactionEmojis = data.reactionEmojis;
@@ -108,8 +108,18 @@ function pollingSubscribe(props: {
 
 const reconnectNoteRequests = new Map<string, Promise<Misskey.entities.Note>>();
 
+function fetchLatestNote(id: string) {
+	let request = reconnectNoteRequests.get(id);
+	if (!request) {
+		request = misskeyApi('notes/show', { noteId: id });
+		reconnectNoteRequests.set(id, request);
+		void request.finally(() => reconnectNoteRequests.delete(id)).catch(() => {});
+	}
+	return request;
+}
+
 function realtimeSubscribe(props: {
-	note: Pick<Misskey.entities.Note, 'id' | 'createdAt'>;
+	note: Pick<Misskey.entities.Note, 'id' | 'createdAt' | 'revision'>;
 	$note: ReactiveNoteData;
 	onRefreshed: () => void;
 }): void {
@@ -148,6 +158,11 @@ function realtimeSubscribe(props: {
 				break;
 			}
 
+			case 'edited': {
+				if (body.revision > (note.revision ?? 0)) void refreshNote();
+				break;
+			}
+
 			case 'deleted': {
 				globalEvents.emit('noteDeleted', id);
 				break;
@@ -170,15 +185,10 @@ function realtimeSubscribe(props: {
 	}
 
 	async function refreshNote() {
-		let request = reconnectNoteRequests.get(note.id);
-		if (!request) {
-			request = misskeyApi('notes/show', { noteId: note.id });
-			reconnectNoteRequests.set(note.id, request);
-			void request.finally(() => reconnectNoteRequests.delete(note.id)).catch(() => {});
-		}
 		try {
-			const updated = await request;
+			const updated = await fetchLatestNote(note.id);
 			if (disposed) return;
+			if ((updated.revision ?? 0) > (note.revision ?? 0)) globalEvents.emit('noteEdited', updated);
 			props.$note.reactions = normalizeReactions(updated.reactions);
 			props.$note.reactionCount = updated.reactionCount;
 			props.$note.reactionEmojis = updated.reactionEmojis;

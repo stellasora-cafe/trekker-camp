@@ -16,7 +16,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<MkCwButton v-model="showContent" :text="text.trim()" :files="files" :poll="poll" style="margin: 4px 0;"/>
 			</p>
 			<div v-show="!useCw || showContent">
-				<Mfm :text="text.trim()" :files="files" :author="user" :nyaize="'respect'" :i="user"/>
+				<Mfm v-if="preview.displayText" :text="preview.displayText" :files="files" :author="user" :nyaize="'respect'" :i="user"/>
+				<MkArticleCard v-if="preview.articleId && (!useCw || showContent)" :articleId="preview.articleId"/>
 			</div>
 		</div>
 	</div>
@@ -24,7 +25,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
+import MkArticleCard from '@/components/MkArticleCard.vue';
+import { notePreview } from '@/utility/article-link.js';
 import * as Misskey from 'misskey-js';
 import type { PollEditorModelValue } from '@/components/MkPollEditor.vue';
 import MkCwButton from '@/components/MkCwButton.vue';
@@ -39,6 +42,8 @@ const props = defineProps<{
 	cw: string | null;
 	user: Misskey.entities.User;
 }>();
+
+const preview = computed(() => notePreview(props.text.trim(), false));
 </script>
 
 <style lang="scss" module>

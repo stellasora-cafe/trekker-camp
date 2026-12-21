@@ -110,6 +110,7 @@ export interface DriveEventTypes {
 }
 
 export interface NoteEventTypes {
+	edited: { revision: number };
 	pollVoted: {
 		choice: number;
 		userId: MiUser['id'];

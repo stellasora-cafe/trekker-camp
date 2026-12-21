@@ -71,6 +71,10 @@ function generateDummyUser(override?: Partial<MiUser>): MiUser {
 function generateDummyNote(override?: Partial<MiNote>): MiNote {
 	return {
 		id: 'dummy-note-1',
+		revision: 0,
+		replyRevision: 0,
+		editedAt: null,
+		editCount: 0,
 		replyId: null,
 		reply: null,
 		renoteId: null,

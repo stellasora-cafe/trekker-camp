@@ -9,6 +9,7 @@ import type { MiMeta, NotesRepository } from '@/models/_.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { DI } from '@/di-symbols.js';
+import { ArticleService } from '@/core/ArticleService.js';
 import { CacheService } from '@/core/CacheService.js';
 import { IdService } from '@/core/IdService.js';
 import { QueryService } from '@/core/QueryService.js';
@@ -79,6 +80,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 
 		@Inject(DI.notesRepository)
 		private notesRepository: NotesRepository,
+		private articleService: ArticleService,
 		private noteEntityService: NoteEntityService,
 		private queryService: QueryService,
 		private cacheService: CacheService,
@@ -101,9 +103,12 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				}
 			}
 
-			if (ps.withArticlesOnly || !this.serverSettings.enableFanoutTimeline) {
+			if (ps.withArticlesOnly) {
+				return this.articleService.list(ps.userId, me, sinceId, untilId, ps.limit, ps.withFiles);
+			}
+
+			if (!this.serverSettings.enableFanoutTimeline) {
 				const timeline = await this.getFromDb({
-					withArticlesOnly: ps.withArticlesOnly,
 					untilId,
 					sinceId,
 					limit: ps.limit,
@@ -167,7 +172,6 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		userId: string,
 		withChannelNotes: boolean,
 		withFiles: boolean,
-		withArticlesOnly?: boolean,
 		withRenotes: boolean,
 	}, me: MiLocalUser | null) {
 		const mutingChannelIds = me
@@ -220,8 +224,6 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			excludeAuthor: true,
 			excludeUserFromMute: ps.userId,
 		});
-
-		if (ps.withArticlesOnly) query.andWhere('note.article IS NOT NULL');
 
 		if (ps.withFiles) {
 			query.andWhere('note.fileIds != \'{}\'');

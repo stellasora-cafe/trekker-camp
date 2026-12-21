@@ -9,6 +9,8 @@ import { onBeforeUnmount } from 'vue';
 
 type Events = {
 	clientNotification: (notification: Misskey.entities.Notification) => void;
+	articleUpdated: (articleId: string) => void;
+	noteEdited: (note: Misskey.entities.Note) => void;
 	notePosted: (note: Misskey.entities.Note) => void;
 	noteDeleted: (noteId: Misskey.entities.Note['id']) => void;
 	noteFavoriteChanged: (noteId: Misskey.entities.Note['id'], favorite: boolean) => void;

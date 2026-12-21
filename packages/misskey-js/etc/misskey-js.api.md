@@ -621,6 +621,15 @@ type ApShowRequest = operations['ap___show']['requestBody']['content']['applicat
 type ApShowResponse = operations['ap___show']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
+type ArticlesDeleteRequest = operations['articles___delete']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ArticlesShowRequest = operations['articles___show']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ArticlesShowResponse = operations['articles___show']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
 type AuthAcceptRequest = operations['auth___accept']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
@@ -1813,6 +1822,9 @@ declare namespace entities {
         AppCreateResponse,
         AppShowRequest,
         AppShowResponse,
+        ArticlesDeleteRequest,
+        ArticlesShowRequest,
+        ArticlesShowResponse,
         AuthAcceptRequest,
         AuthBeginPasswordResetRequest,
         AuthBeginPasswordResetResponse,
@@ -2294,6 +2306,8 @@ declare namespace entities {
         NotesTranslateRequest,
         NotesTranslateResponse,
         NotesUnrenoteRequest,
+        NotesUpdateRequest,
+        NotesUpdateResponse,
         NotesUserListTimelineRequest,
         NotesUserListTimelineResponse,
         NotificationsCreateRequest,
@@ -3566,6 +3580,12 @@ type NotesTranslateResponse = operations['notes___translate']['responses']['200'
 
 // @public (undocumented)
 type NotesUnrenoteRequest = operations['notes___unrenote']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type NotesUpdateRequest = operations['notes___update']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type NotesUpdateResponse = operations['notes___update']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type NotesUserListTimelineRequest = operations['notes___user-list-timeline']['requestBody']['content']['application/json'];

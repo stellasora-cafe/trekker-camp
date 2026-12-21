@@ -343,6 +343,9 @@ export const ROUTE_DEF = [{
 	component: page(() => import('@/pages/articles/index.vue')),
 	loginRequired: true,
 }, {
+	path: '/articles/read/:articleId',
+	component: page(() => import('@/pages/articles/reading.vue')),
+}, {
 	path: '/articles/:draftId',
 	component: page(() => import('@/pages/articles/index.vue')),
 	loginRequired: true,

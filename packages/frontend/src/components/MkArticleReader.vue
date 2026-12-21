@@ -8,17 +8,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<MkAvatar :class="$style.avatar" :user="note.user" link preview/>
 	<div :class="$style.identity">
 		<MkA v-user-preview="note.user.id" :class="$style.name" :to="userPage(note.user)"><MkUserName :user="note.user"/></MkA>
-		<div class="_ellipsis" :class="$style.muted"><MkAcct :user="note.user"/></div>
+		<div class="_ellipsis" :class="$style.muted">
+			<MkAcct :user="note.user"/><span v-if="note.editedAt" :title="lastEdited(note.editedAt)"> · {{ i18n.ts._noteEdit.edited }}</span>
+		</div>
 	</div>
 	<MkFollowButton v-if="profile && canFollow" v-model:user="profile" full/>
 	<slot name="menu"></slot>
 </div>
-<MkLoading v-if="loading"/>
-<MkError v-else-if="failed" @retry="load()"/>
 <ArticleBody
-	v-else-if="article?.article?.body != null"
+	v-if="article.article?.body != null"
 	:title="article.article.title"
-	:intro="!focused ? article.article.intro : undefined"
 	:body="article.article.body"
 	:coverId="article.article.coverId"
 	:files="article.files ?? []"
@@ -33,7 +32,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<MkFollowButton v-if="profile && canFollow" v-model:user="profile" full/>
 		</div>
 		<div :class="[$style.muted, $style.center]">
-			<MkAcct :user="article.user"/> · {{ shortDate }} · {{ time }}
+			<MkAcct :user="article.user"/> · {{ article.editedAt ? lastEdited(article.editedAt) : shortDate }} · {{ time }}
 			<i v-if="article.visibility !== 'public'" :class="article.visibility === 'home' ? 'ti ti-home' : 'ti ti-lock'" :title="i18n.ts._visibility[article.visibility]"></i>
 		</div>
 		<slot name="actions"></slot>
@@ -53,7 +52,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</aside>
 		<template v-if="!focused">
 			<div :class="[$style.muted, $style.date]">
-				<MkA :to="notePage(article)"><MkTime :time="article.createdAt" mode="absolute"/></MkA>
+				<MkA :to="articlePath(article.id)">
+					<time v-if="article.editedAt" :datetime="article.editedAt">{{ lastEdited(article.editedAt) }}</time>
+					<MkTime v-else :time="article.createdAt" mode="absolute"/>
+				</MkA>
 				<span> · {{ i18n.ts._visibility[article.visibility] }}</span>
 			</div>
 			<slot name="actions"></slot>
@@ -64,9 +66,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, shallowRef, ref, watch } from 'vue';
+import { computed, shallowRef, watch } from 'vue';
 import type { entities } from 'misskey-js';
-import { notePage } from '@@/js/note.js';
+import { articlePath } from '@/utility/article-link.js';
+import { lastEdited } from '@/utility/note-edit.js';
 import { userPage } from '@@/js/user.js';
 import { versatileLang } from '@@/js/intl-const.js';
 import ArticleBody from '@/pages/articles/body.vue';
@@ -92,32 +95,14 @@ watch(() => props.note.userId, userId => {
 	profile.value = undefined;
 	if (userId === $i?.id) {
 		profile.value = $i;
-	} else if (props.note.article?.body == null) {
+	} else {
 		misskeyApi('users/show', { userId }).then(user => {
 			if (props.note.userId === user.id) profile.value = user;
 		}).catch(() => {});
 	}
 }, { immediate: true });
 
-const article = shallowRef<entities.Note>();
-const failed = ref(false);
-const loading = ref(true);
-
-async function load() {
-	const noteId = props.note.id;
-	loading.value = true;
-	failed.value = false;
-	try {
-		const full = props.note.article?.body != null ? props.note : await misskeyApi('notes/show', { noteId, withArticleBody: true });
-		if (props.note.id === noteId) article.value = full;
-	} catch {
-		if (props.note.id === noteId) failed.value = true;
-	} finally {
-		if (props.note.id === noteId) loading.value = false;
-	}
-}
-
-watch(() => props.note.id, load, { immediate: true });
+const article = computed(() => props.note);
 </script>
 
 <style lang="scss" module>

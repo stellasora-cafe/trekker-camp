@@ -24,6 +24,7 @@ export const meta = {
 					type: 'string',
 					optional: false, nullable: false,
 				},
+				revision: { type: 'number', optional: true, nullable: false },
 				reactions: {
 					type: 'object',
 					optional: false, nullable: false,

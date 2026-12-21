@@ -15,7 +15,9 @@ export const articleParam = {
 	additionalProperties: false,
 	properties: {
 		title: { type: 'string', maxLength: 100, pattern: '^[^\\r\\n]*$' },
-		intro: { type: 'string', maxLength: 280 },
+		sourceId: { type: 'string', format: 'misskey:id' },
+		sourceRevision: { ...articleRevisionParam, description: 'Published revision matching sourceId. Both are required when editing an article.' },
+		intro: { type: 'string', maxLength: 280, description: 'Optional share text kept only in drafts. It does not become part of the published article.' },
 		coverId: { type: 'string', format: 'misskey:id', nullable: true },
 		fileIds: {
 			type: 'array', uniqueItems: true, maxItems: 100,

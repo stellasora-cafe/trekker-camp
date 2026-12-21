@@ -58,8 +58,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		super(meta, paramDef, async (ps, me) => {
 			if (me == null && this.serverSettings.ugcVisibilityForVisitor === 'none') return [];
 
-			const [note] = await this.notesRepository.query<{ id: string; userHost: string | null; replyId: string | null }[]>(
-				'SELECT id, "userHost", "replyId" FROM note WHERE id = $1', [ps.noteId],
+			const [note] = await this.notesRepository.query<{ id: string; userHost: string | null; replyId: string | null; replyRevision: number }[]>(
+				'SELECT id, "userHost", "replyId", "replyRevision" FROM note WHERE id = $1', [ps.noteId],
 			);
 			if (!note || note.userHost != null) throw new ApiError(meta.errors.noSuchNote);
 			if (note.replyId == null) return [];
@@ -67,17 +67,17 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			const offset = Math.max(0, ps.offset);
 			const conversation = await this.notesRepository.createQueryBuilder('note')
 				.addCommonTableExpression(`
-					SELECT ancestor.id, ancestor."replyId", 1 AS depth, ARRAY[CAST(:rootId AS text), ancestor.id::text] AS visited
+					SELECT ancestor.id, ancestor."replyId", ancestor."replyRevision", 1 AS depth, ARRAY[CAST(:rootId AS text), ancestor.id::text] AS visited
 					FROM note ancestor
-					WHERE ancestor.id = :replyId AND ancestor.id <> :rootId
+					WHERE ancestor.id = :replyId AND ancestor.id <> :rootId AND ancestor.revision = :replyRevision
 					UNION ALL
-					SELECT ancestor.id, ancestor."replyId", chain.depth + 1, chain.visited || ancestor.id::text
+					SELECT ancestor.id, ancestor."replyId", ancestor."replyRevision", chain.depth + 1, chain.visited || ancestor.id::text
 					FROM note ancestor
-					INNER JOIN conversation chain ON ancestor.id = chain."replyId"
+					INNER JOIN conversation chain ON ancestor.id = chain."replyId" AND ancestor.revision = chain."replyRevision"
 					WHERE chain.depth < CAST(:depthLimit AS numeric) AND NOT ancestor.id::text = ANY(chain.visited)
 				`, 'conversation', { recursive: true })
 				.innerJoin('conversation', 'chain', 'chain.id = note.id')
-				.setParameters({ rootId: note.id, replyId: note.replyId, depthLimit: offset + ps.limit })
+				.setParameters({ rootId: note.id, replyId: note.replyId, replyRevision: note.replyRevision, depthLimit: offset + ps.limit })
 				.orderBy('chain.depth', 'ASC')
 				.getMany();
 			return this.noteEntityService.packMany(conversation.slice(offset, offset + ps.limit), me);

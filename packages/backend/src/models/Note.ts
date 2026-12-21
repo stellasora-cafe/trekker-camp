@@ -13,6 +13,9 @@ import type { MiDriveFile } from './DriveFile.js';
 export type NoteArticle = {
 	title: string;
 	intro?: string;
+	// Only present on drafts of an existing article.
+	sourceId?: string;
+	sourceRevision?: number;
 	coverId: string | null;
 	length: number;
 };
@@ -33,6 +36,19 @@ export type NoteArticle = {
 export class MiNote {
 	@PrimaryColumn(id())
 	public id: string;
+
+	// Replies belong to the revision they were written against.
+	@Column('integer', { default: 0 })
+	public revision: number;
+
+	@Column('integer', { default: 0 })
+	public replyRevision: number;
+
+	@Column('smallint', { default: 0 })
+	public editCount: number;
+
+	@Column('timestamp with time zone', { nullable: true })
+	public editedAt: Date | null;
 
 	@Index()
 	@Column({

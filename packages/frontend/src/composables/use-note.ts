@@ -5,7 +5,6 @@
 
 import { ref } from 'vue';
 import type { Ref } from 'vue';
-import * as mfm from 'mfm-js';
 import * as Misskey from 'misskey-js';
 import { isLink } from '@@/js/is-link.js';
 import { shouldCollapsed } from '@@/js/collapsed.js';
@@ -19,7 +18,7 @@ import * as sound from '@/utility/sound.js';
 import * as os from '@/os.js';
 import { instance } from '@/instance.js';
 import { reactionPicker } from '@/utility/reaction-picker.js';
-import { extractUrlFromMfm } from '@/utility/extract-url-from-mfm.js';
+import { notePreview } from '@/utility/article-link.js';
 import { getNoteClipMenu, getNoteMenu, getRenoteMenu, getAbuseNoteMenu, getCopyNoteLinkMenu } from '@/utility/get-note-menu.js';
 import { noteEvents, useNoteCapture } from '@/composables/use-note-capture.js';
 import { deepClone } from '@/utility/clone.js';
@@ -158,8 +157,8 @@ export function useNote(
 	// 導出値
 	// rawNote / appearNote / $i.id / prefer.s は変化しないので一度だけ計算する
 	const isMyRenote = $i != null && ($i.id === rawNote.userId);
-	const parsed = !appearNote.article && appearNote.text ? mfm.parse(appearNote.text) : null;
-	const urls = parsed ? extractUrlFromMfm(parsed).filter((url) => appearNote.renote?.url !== url && appearNote.renote?.uri !== url) : null;
+	const { parsed, displayText, articleId, urls: links } = notePreview(appearNote.article ? null : appearNote.text);
+	const urls = links.filter(link => appearNote.renote?.url !== link && appearNote.renote?.uri !== link);
 	const isLong = !appearNote.article && shouldCollapsed(appearNote, urls ?? []);
 	const collapsed = ref(isLong);
 	// 折りたたみ中は先頭部分だけを描画する（長文でタイムラインが重くならないように）
@@ -451,6 +450,8 @@ export function useNote(
 
 		// 導出値
 		isMyRenote,
+		displayText,
+		articleId,
 		parsed,
 		collapsedParsed,
 		urls,

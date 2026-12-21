@@ -246,26 +246,12 @@ export function getNoteMenu(props: {
 		});
 	}
 
-	function delEdit(): void {
-		os.confirm({
-			type: 'warning',
-			text: i18n.ts.deleteAndEditConfirm,
-		}).then(({ canceled }) => {
-			if (canceled) return;
-			if ($i == null) return;
-
-			misskeyApi('notes/delete', {
-				noteId: appearNote.id,
-			}).then(() => {
-				globalEvents.emit('noteDeleted', appearNote.id);
-			});
-
-			os.post({ initialNote: appearNote, renote: appearNote.renote, reply: appearNote.reply, channel: appearNote.channel });
-
-			if (Date.now() - new Date(appearNote.createdAt).getTime() < 1000 * 60 && appearNote.userId === $i.id) {
-				claimAchievement('noteDeletedWithin1min');
-			}
-		});
+	function edit(): void {
+		if (appearNote.fileIds?.some(id => !appearNote.files?.some(file => file.id === id))) {
+			void os.alert({ type: 'error', text: i18n.ts._article.cannotEditMissingMedia });
+			return;
+		}
+		void os.post({ initialNote: appearNote, renote: appearNote.renote, channel: appearNote.channel, instant: true });
 	}
 
 	function toggleThreadMute(mute: boolean): void {
@@ -276,7 +262,7 @@ export function getNoteMenu(props: {
 
 	async function copyContent() {
 		if (appearNote.article) {
-			const full = await os.apiWithDialog('notes/show', { noteId: appearNote.id, withArticleBody: true });
+			const full = await os.apiWithDialog('articles/show', { articleId: appearNote.id, withBody: true });
 			if (full.article?.body) copyToClipboard(full.article.title + '\n\n' + full.article.body);
 			return;
 		}
@@ -537,14 +523,17 @@ export function getNoteMenu(props: {
 
 		if (appearNote.userId === $i.id || $i.isModerator || $i.isAdmin) {
 			menuItems.push({ type: 'divider' });
-			if (appearNote.userId === $i.id) {
+			const editable = !appearNote.replyId && !appearNote.hasPoll && !appearNote.poll &&
+				!Misskey.note.isPureRenote(appearNote) && !$i.pinnedNoteIds?.includes(appearNote.id) &&
+				(appearNote.editCount ?? 0) < 5 && Date.now() < new Date(appearNote.createdAt).getTime() + 3600000;
+			if (appearNote.userId === $i.id && (appearNote.article || editable)) {
 				menuItems.push({
 					icon: 'ti ti-edit',
-					text: appearNote.article ? i18n.ts._article.edit : i18n.ts.deleteAndEdit,
+					text: appearNote.article ? i18n.ts._article.edit : i18n.ts.edit,
 					action: appearNote.article ? async () => {
 						const { editArticle } = await import('@/pages/articles/draft.js');
 						await editArticle(appearNote);
-					} : delEdit,
+					} : edit,
 				});
 			}
 			if (props.currentAntenna != null) {

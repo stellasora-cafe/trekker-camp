@@ -47,11 +47,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<template #empty><div :class="$style.empty">{{ t.emptyPublished }}</div></template>
 					<template #default="{ items }">
 						<div v-for="note in (items as entities.Note[])" :key="note.id" :class="$style.row">
-							<MkA :to="`/notes/${note.id}`" :class="$style.entry">
+							<MkA :to="`/articles/read/${note.id}`" :class="$style.entry">
 								<div :class="$style.rowText">
 									<strong>{{ note.article?.title }}</strong>
 									<span :class="$style.snippet">{{ note.cw || note.text }}</span>
-									<span :class="$style.meta"><MkTime :time="note.createdAt"/> · {{ i18n.ts._visibility[note.visibility] }}</span>
+									<span :class="$style.meta"><MkTime :time="note.editedAt ?? note.createdAt"/><span v-if="note.editedAt"> · {{ i18n.ts._noteEdit.edited }}</span> · {{ i18n.ts._visibility[note.visibility] }}</span>
 								</div>
 								<MkImgWithBlurhash v-if="thumbnail(note)" :class="$style.thumbnail" :src="thumbnail(note)" :hash="null" alt=""/>
 							</MkA>

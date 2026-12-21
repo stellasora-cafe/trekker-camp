@@ -13,6 +13,7 @@ import type Logger from '@/logger.js';
 import { DriveService } from '@/core/DriveService.js';
 import { createTemp } from '@/misc/create-temp.js';
 import type { MiPoll } from '@/models/Poll.js';
+import { MiArticle } from '@/models/Article.js';
 import type { MiNote } from '@/models/Note.js';
 import { bindThis } from '@/decorators.js';
 import { DriveFileEntityService } from '@/core/entities/DriveFileEntityService.js';
@@ -37,7 +38,10 @@ class NoteStream extends ReadableStream<Record<string, unknown>> {
 		let exportedNotesCount = 0;
 		let cursor: MiNote['id'] | null = null;
 
-		const totalPromise = notesRepository.countBy({ userId });
+		const articles = notesRepository.manager.getRepository(MiArticle);
+		let exportingArticles = false;
+		const totalPromise = Promise.all([notesRepository.countBy({ userId }), articles.countBy({ userId })])
+			.then(([notes, publications]) => notes + publications);
 
 		const serialize = (
 			note: MiNote,
@@ -47,7 +51,8 @@ class NoteStream extends ReadableStream<Record<string, unknown>> {
 			return {
 				id: note.id,
 				text: note.articleBody ?? note.text,
-				...(note.article ? { article: note.article } : {}),
+				...(note.article ? { type: 'article', article: note.article } : {}),
+				editedAt: note.editedAt?.toISOString(),
 				createdAt: idService.parse(note.id).date.toISOString(),
 				fileIds: note.fileIds,
 				files: files,
@@ -64,18 +69,18 @@ class NoteStream extends ReadableStream<Record<string, unknown>> {
 
 		super({
 			async pull(controller): Promise<void> {
-				const notes = await notesRepository.createQueryBuilder('note').addSelect('note.articleBody').setFindOptions({
-					where: {
-						userId,
-						...(cursor !== null ? { id: MoreThan(cursor) } : {}),
-					},
-					take: 100, // 100件ずつ取得
-					order: { id: 1 },
-				}).getMany();
-
+				const where = { userId, ...(cursor !== null ? { id: MoreThan(cursor) } : {}) };
+				let notes = exportingArticles ? [] : await notesRepository.find({ where, take: 100, order: { id: 1 } });
+				if (notes.length === 0) {
+					const page = await articles.createQueryBuilder('article').addSelect('article.articleBody')
+						.setFindOptions({ where: exportingArticles ? where : { userId }, take: 10, order: { id: 1 } }).getMany();
+					exportingArticles = true;
+					notes = page.map(article => article.toNote());
+				}
 				if (notes.length === 0) {
 					job.updateProgress(100);
 					controller.close();
+					return;
 				}
 
 				cursor = notes.at(-1)?.id ?? null;

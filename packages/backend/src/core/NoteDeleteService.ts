@@ -64,7 +64,7 @@ export class NoteDeleteService {
 		const deletedAt = new Date();
 
 		if (note.replyId) {
-			await this.notesRepository.decrement({ id: note.replyId }, 'repliesCount', 1);
+			await this.notesRepository.decrement({ id: note.replyId, revision: note.replyRevision }, 'repliesCount', 1);
 		}
 
 		if (!quiet) {

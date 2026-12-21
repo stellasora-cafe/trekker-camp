@@ -24,6 +24,7 @@ export interface PostFormProps {
 	initialFiles?: Misskey.entities.DriveFile[];
 	initialLocalOnly?: boolean;
 	initialVisibleUsers?: Misskey.entities.UserLite[];
+	articleShareId?: string;
 	initialNote?: Misskey.entities.Note;
 	instant?: boolean;
 };

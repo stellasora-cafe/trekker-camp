@@ -2806,6 +2806,28 @@ _visibility:
   disableFederation: "連合なし"
   disableFederationDescription: "他サーバーへの配信を行いません"
 
+_noteEdit:
+  edited: "編集済み"
+  lastEdited: "最終編集 {time} · {date}"
+  originalEdited: "元の投稿は編集されました"
+  save: "変更を保存"
+  hint: "リンクは変わりません。編集前の返信は新しいスレッドには表示されません。"
+  unavailable: "この投稿は編集できません。通常の投稿は投稿後1時間以内に5回まで編集できます。"
+  conflict: "元の投稿は編集されました。再読み込みしてからやり直してください。入力内容はそのままです。"
+_article:
+  edit: "記事を編集"
+  publicHint: "誰でも読めます。共有する投稿の初期設定は「パブリック」です。"
+  homeHint: "誰でも読めます。共有する投稿の初期設定は「ホームに表示しない」です。"
+  followersHint: "フォロワーと、本文や内容の警告でメンションしたユーザーが読めます。"
+  publishHint: "記事はプロフィールに表示されます。公開後、投稿でタイムラインに共有できます。"
+  updateHint: "リンクは変わりません。最初の共有投稿の古い返信は新しいスレッドには表示されません。"
+  updatedToast: "記事を更新しました"
+  removeArticle: "記事を削除しますか？共有投稿は残りますが、記事のリンクは無効になります。"
+  sourceConflict: "元の記事が変更または削除されました。下書きを別名で保存して編集を続けられます。"
+  sharePost: "投稿で共有"
+  openDiscussion: "共有投稿を見る"
+  showArticle: "記事を表示"
+
 _postForm:
   quitInspiteOfThereAreUnuploadedFilesConfirm: "アップロードされていないファイルがありますが、破棄してフォームを閉じますか？"
   uploaderTip: "ファイルはまだアップロードされていません。ファイルのメニューから、リネームや画像のクロップ、ウォーターマークの付与、圧縮の有無などを設定できます。ファイルはノート投稿時に自動でアップロードされます。"

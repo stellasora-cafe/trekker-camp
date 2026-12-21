@@ -188,11 +188,9 @@ export class NoteEntityService implements OnModuleInit {
 		packedNote.fileIds = [];
 		packedNote.files = [];
 		packedNote.text = null;
-		if (packedNote.article) {
-			packedNote.article = undefined;
-			packedNote.tags = undefined;
-			packedNote.mentions = undefined;
-		}
+		packedNote.article = undefined;
+		packedNote.tags = undefined;
+		packedNote.mentions = undefined;
 		packedNote.poll = undefined;
 		packedNote.cw = null;
 		packedNote.isHidden = true;
@@ -405,7 +403,7 @@ export class NoteEntityService implements OnModuleInit {
 		const note = typeof src === 'object' ? src : await this.noteLoader.load(src);
 		const host = note.userHost;
 
-		const bufferedReactions = opts._hint_?.bufferedReactions != null
+		const bufferedReactions = note.article ? { deltas: {}, pairs: [] } : opts._hint_?.bufferedReactions != null
 			? (opts._hint_.bufferedReactions.get(note.id) ?? { deltas: {}, pairs: [] })
 			: this.meta.enableReactionsBuffering
 				? await this.reactionsBufferingService.get(note.id)
@@ -449,6 +447,9 @@ export class NoteEntityService implements OnModuleInit {
 			user: packedUsers?.get(note.userId) ?? this.userEntityService.pack(note.user ?? note.userId, me),
 			text: text,
 			article: note.article ?? undefined,
+			revision: note.revision ?? 0,
+			editCount: note.editCount || undefined,
+			editedAt: note.editedAt?.toISOString(),
 			cw: note.cw,
 			visibility: note.visibility,
 			localOnly: note.localOnly,
@@ -511,6 +512,11 @@ export class NoteEntityService implements OnModuleInit {
 			} : {}),
 		}, true);
 
+		if (packed.reply && (note.replyRevision ?? 0) !== (packed.reply.revision ?? 0)) {
+			packed.reply = null;
+			packed.replyToPreviousVersion = true;
+		}
+
 		this.treatVisibility(packed);
 
 		if (!opts.skipHide) {
@@ -553,7 +559,7 @@ export class NoteEntityService implements OnModuleInit {
 		}
 		const emojiNames = this.aggregateNoteEmojis([...representedNotes]);
 		const [bufferedReactions, packedFiles, packedUsers] = await Promise.all([
-			this.meta.enableReactionsBuffering ? this.reactionsBufferingService.getMany(options?.directReactionLookup
+			this.meta.enableReactionsBuffering && !notes.every(n => n.article) ? this.reactionsBufferingService.getMany(options?.directReactionLookup
 				? [...new Set([...representedNotes].map(note => note.id))]
 				: [...getAppearNoteIds(reactionNotes)]) : null,
 			fileIds.size > 0 ? this.driveFileEntityService.packManyByIdsMap([...fileIds]) : new Map<MiNote['fileIds'][number], Packed<'DriveFile'> | null>(),
@@ -739,6 +745,7 @@ export class NoteEntityService implements OnModuleInit {
 				visibleUserIds: true,
 				mentions: true,
 				replyUserId: true,
+				revision: true,
 				reactions: true,
 				reactionAndUserPairCache: true,
 			},
@@ -764,6 +771,7 @@ export class NoteEntityService implements OnModuleInit {
 
 			return this.customEmojiService.populateEmojis(reactionEmojiNames, note.userHost).then(reactionEmojis => ({
 				id: note.id,
+				revision: note.revision,
 				reactions,
 				reactionEmojis,
 			}));
