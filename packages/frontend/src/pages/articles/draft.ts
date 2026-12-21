@@ -21,7 +21,7 @@ export type ArticleForm = {
 	sourceId?: string;
 	sourceRevision?: number;
 	title: string;
-	intro: string;
+	intro?: string;
 	body: string;
 	coverId: string | null;
 	files: entities.DriveFile[];
@@ -70,7 +70,7 @@ export function articleForm(note: entities.NoteDraft | entities.Note): ArticleFo
 		sourceId: article.sourceId,
 		sourceRevision: article.sourceRevision,
 		title: article.title,
-		intro: article.intro ?? '',
+		intro: article.intro,
 		body: remapArticleImages(article.body ?? note.text ?? '', n => indices(n) ?? 0),
 		coverId: files.some(file => file.id === article.coverId) ? article.coverId : null,
 		files,
@@ -114,7 +114,7 @@ export function useArticleDraft(key: string, onSaved: (draft: entities.NoteDraft
 	const t = i18n.ts._article;
 	const visibility = prefer.s.rememberNoteVisibility ? store.s.visibility : prefer.s.defaultNoteVisibility;
 	const form = ref<ArticleForm>({
-		title: '', intro: '', body: '', coverId: null, files: [], cw: '',
+		title: '', body: '', coverId: null, files: [], cw: '',
 		visibility: visibility === 'specified' ? 'followers' : visibility === 'public' && !user.policies.canPublicNote ? 'home' : visibility,
 	});
 	const ready = ref(false);

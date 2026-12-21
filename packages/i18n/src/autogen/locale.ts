@@ -14788,14 +14788,6 @@ export interface Locale extends ILocale {
          */
         "moreByAuthor": string;
         /**
-         * 分享帖文案（可选）
-         */
-        "intro": string;
-        /**
-         * 发布后会填入发帖框，你可以修改或取消发送。
-         */
-        "introHint": string;
-        /**
          * 编辑文章
          */
         "edit": string;
@@ -14912,6 +14904,14 @@ export interface Locale extends ILocale {
          */
         "discardLocal": string;
         /**
+         * 所有人都能阅读。分享帖默认公开。
+         */
+        "publicHint": string;
+        /**
+         * 所有人都能阅读。分享帖默认不在全站首页展示。
+         */
+        "homeHint": string;
+        /**
          * 关注你的人和你在正文或内容提示中提及的人都能阅读。发布前请检查 @ 提及。
          */
         "followersHint": string;
@@ -14924,7 +14924,7 @@ export interface Locale extends ILocale {
          */
         "audience": string;
         /**
-         * 文章将显示在个人主页的「文章」栏。只有分享帖会进入时间线。
+         * 文章会显示在个人主页。发布后可选择发帖分享到时间线。
          */
         "publishHint": string;
         /**

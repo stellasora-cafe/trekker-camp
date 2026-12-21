@@ -68,17 +68,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<footer v-if="!preview && id && !conflicted" :class="$style.bottom">
 			<button type="button" class="_textButton" :disabled="busy" @click="discard">{{ i18n.ts._drafts.delete }}</button>
 		</footer>
-		<MkModalWindow v-if="review" ref="dialog" :width="460" :height="648" @click="closeReview" @close="closeReview" @esc="closeReview" @closed="review = false">
+		<MkModalWindow v-if="review" ref="dialog" :width="460" :height="520" @click="closeReview" @close="closeReview" @esc="closeReview" @closed="review = false">
 			<template #header>{{ form.sourceId ? t.edit : t.publishTitle }}</template>
 			<div :class="$style.review" class="_gaps">
 				<div :class="$style.summary">
 					<strong>{{ form.title }}</strong>
 					<small>{{ i18n.tsx._article.length({ n: length.toLocaleString() }) }}</small>
 				</div>
-				<label v-if="!form.sourceId" :class="$style.intro">
-					<span>{{ t.intro }}</span>
-					<textarea v-model="form.intro" rows="3" maxlength="280" :disabled="busy" :placeholder="t.introHint"></textarea>
-				</label>
 				<fieldset :class="$style.audience">
 					<legend>{{ t.audience }}</legend>
 					<label v-for="choice in availableChoices" :key="choice.value" :class="{ [$style.picked]: form.visibility === choice.value }">
@@ -155,8 +151,8 @@ const missing = computed(() => {
 });
 const valid = computed(() => !!form.value.title.trim() && !!form.value.body.trim() && length.value <= articleLimit && !missing.value);
 const choices = [
-	{ value: 'public', icon: 'ti ti-world', description: i18n.ts._visibility.publicDescription },
-	{ value: 'home', icon: 'ti ti-home', description: i18n.ts._visibility.homeDescription },
+	{ value: 'public', icon: 'ti ti-world', description: t.publicHint },
+	{ value: 'home', icon: 'ti ti-home', description: t.homeHint },
 	{ value: 'followers', icon: 'ti ti-lock', description: t.followersHint },
 ] as const;
 const availableChoices = computed(() => choices.filter(choice => choice.value !== 'public' || user.policies.canPublicNote));
@@ -330,8 +326,10 @@ async function publish() {
 			dialog.value?.close();
 			return;
 		}
+		// Only older drafts carry share text. Keep it in the post composer, out of the article.
+		const { intro, ...article } = publication.value;
 		const { createdNote } = await misskeyApi('notes/create', {
-			...articlePayload(publication.value),
+			...articlePayload(article),
 			articleDraftId: id.value ?? undefined,
 			articleRevision: articleRevision.value,
 		}, user.token);
@@ -343,7 +341,7 @@ async function publish() {
 		router.replace('/articles/read/:articleId', { params: { articleId: createdNote.id } });
 		if (!editing) {
 			await nextTick();
-			void shareArticle(createdNote, form.value.intro);
+			void shareArticle(createdNote, intro);
 		}
 	} catch (err) {
 		sourceConflict.value = (err as { code?: string })?.code === 'ARTICLE_CONFLICT';
@@ -515,21 +513,6 @@ defineExpose({ leave });
 	small { flex: none; opacity: 0.65; }
 }
 
-.intro {
-	display: grid;
-	gap: 8px;
-	> span { font-weight: bold; }
-	textarea {
-		padding: 10px 12px;
-		background: transparent;
-		color: inherit;
-		font: inherit;
-		border: 1px solid var(--MI_THEME-divider);
-		border-radius: 10px;
-		resize: vertical;
-	}
-}
-
 .audience {
 	border: 0;
 	padding: 0;
@@ -587,7 +570,6 @@ defineExpose({ leave });
 .actions {
 	justify-content: flex-end;
 	gap: 10px;
-	padding: 12px 20px;
 }
 
 @container (max-width: 535px) {
