@@ -110,6 +110,7 @@ describe('CustomEmojiService', () => {
 			const additions = [
 				{ name: 'stella_sora_900510701', file: 'stella_sora_900510701.png', category: '星塔旅人 日服官方 第22期', aliases: ['日服', '第22期'], license: 'Test fixture' },
 				{ name: 'stella_sora_900533301', file: 'stella_sora_900533301.gif', category: '星塔旅人 日服官方 第23期', aliases: ['日服', '第23期', '动态'], license: 'Test fixture' },
+				{ name: 'stella_sora_900542801', file: 'stella_sora_900542801.gif', category: '星塔旅人 日服官方 第24期', aliases: ['日服', '第24期', '日服24-1', '动态'], license: 'Test fixture' },
 			];
 
 			expect(await service.importCampEmojis({ rootDir, url })).toBe(2);
