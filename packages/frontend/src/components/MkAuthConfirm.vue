@@ -16,7 +16,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 	>
 		<div v-if="phase === 'accountSelect'" key="accountSelect" :class="$style.root" class="_gaps">
 			<div :class="$style.header" class="_gaps_s">
-				<div :class="$style.iconFallback">
+				<img v-if="localIcon && icon && !iconFailed" :class="$style.localIcon" :src="icon" :alt="name ?? ''" @error="iconFailed = true"/>
+				<div v-else :class="$style.iconFallback">
 					<i class="ti ti-user"></i>
 				</div>
 				<div :class="$style.headerText">{{ i18n.ts.pleaseSelectAccount }}</div>
@@ -52,7 +53,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</div>
 		<div v-else-if="phase === 'consent'" key="consent" :class="$style.root" class="_gaps">
 			<div :class="$style.header" class="_gaps_s">
-				<img v-if="icon" :class="$style.icon" :src="getProxiedImageUrl(icon, 'preview')"/>
+				<img v-if="icon && !iconFailed" :class="localIcon ? $style.localIcon : $style.icon" :src="localIcon ? icon : getProxiedImageUrl(icon, 'preview')" alt="" @error="iconFailed = true"/>
 				<div v-else :class="$style.iconFallback">
 					<i class="ti ti-apps"></i>
 				</div>
@@ -140,6 +141,8 @@ import { ensureHeartlinkUnlocked } from '@/utility/heartlink/access.js';
 const props = defineProps<{
 	name?: string;
 	icon?: string;
+	/** Only server-pinned artwork may load directly before consent. */
+	localIcon?: boolean;
 	permissions?: (typeof Misskey.permissions[number])[];
 	manualWaiting?: boolean;
 	waitOnDeny?: boolean;
@@ -150,6 +153,7 @@ const emit = defineEmits<{
 	(ev: 'deny', token: string): void;
 }>();
 
+const iconFailed = ref(false);
 const waiting = ref(false);
 const loadingAccounts = ref(false);
 const accountsFailed = ref(false);
@@ -367,6 +371,7 @@ defineExpose({
 	max-width: 320px;
 }
 
+.localIcon,
 .icon,
 .iconFallback {
 	display: block;
@@ -375,11 +380,15 @@ defineExpose({
 	height: 54px;
 }
 
+.localIcon,
+.icon {
+	object-fit: contain;
+}
+
 .icon {
 	border-radius: 50%;
 	border: 1px solid var(--MI_THEME-divider);
 	background-color: #fff;
-	object-fit: contain;
 }
 
 .iconFallback {

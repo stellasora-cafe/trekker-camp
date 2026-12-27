@@ -20,6 +20,7 @@ const _package = JSON.parse(fs.readFileSync(_dirname + '/package.json', 'utf-8')
 const _rootPackageDir = resolve(_dirname, '../../');
 const _rootPackage = JSON.parse(fs.readFileSync(resolve(_rootPackageDir, 'package.json'), 'utf-8'));
 const _frontendLocalesDir = resolve(_dirname, '../../built/_frontend_dist_/locales');
+const _campLocales = resolve(_rootPackageDir, 'packages/frontend-shared/js/camp-locales.json');
 const _localesDir = resolve(_rootPackageDir, 'locales');
 
 const entryPoints = fs.globSync('./src/**/**.{ts,tsx}');
@@ -55,6 +56,7 @@ function copyLocales(): void {
 
 	fs.mkdirSync(destDir, { recursive: true });
 
+	fs.copyFileSync(_campLocales, resolve(destDir, 'camp.json'));
 	const files = languages.map(lang => `${lang}.yml`);
 	for (const file of files) {
 		fs.copyFileSync(resolve(srcDir, file), resolve(destDir, file));
@@ -118,11 +120,11 @@ function buildDts(): Promise<unknown> {
 }
 
 async function watchSrc(): Promise<void> {
-	const localesWatcher = chokidarWatch(_localesDir, {
+	const localesWatcher = chokidarWatch([_localesDir, _campLocales], {
 		ignoreInitial: true,
 	});
 	localesWatcher.on('all', async (event, path) => {
-		if (!path.endsWith('.yml')) return;
+		if (!path.endsWith('.yml') && resolve(path) !== _campLocales) return;
 		console.log(`[${_package.name}] locales changed: ${event} ${path}`);
 		copyLocales();
 		await writeFrontendLocalesJson();

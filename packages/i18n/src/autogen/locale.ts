@@ -1851,6 +1851,10 @@ export interface Locale extends ILocale {
          */
         "description": string;
         /**
+         * 投诉与监管联系
+         */
+        "regulatoryContact": string;
+        /**
          * 开发与维护
          */
         "team": string;
@@ -10574,7 +10578,285 @@ export interface Locale extends ILocale {
          */
         "moreDetailedGuideHere": string;
     };
+    "_gameProfile": {
+        /**
+         * 游戏资料卡
+         */
+        "title": string;
+        /**
+         * 星塔旅人
+         */
+        "game": string;
+        /**
+         * 尘沙工具箱 · NoyaBox
+         */
+        "toolbox": string;
+        /**
+         * 由尘沙工具箱同步
+         */
+        "syncSource": string;
+        /**
+         * 在工具箱的「设置 → 旅人营地」绑定游戏账号，即可在这里展示资料。默认仅自己可见。
+         */
+        "connect": string;
+        /**
+         * 切换游戏账号
+         */
+        "account": string;
+        /**
+         * 主卡
+         */
+        "primary": string;
+        /**
+         * 设为主页主卡
+         */
+        "makePrimary": string;
+        /**
+         * 资料卡未公开或已移除
+         */
+        "unavailable": string;
+        /**
+         * 无法读取游戏资料
+         */
+        "failed": string;
+        /**
+         * 操作未完成，请刷新资料卡再试。
+         */
+        "error": string;
+        /**
+         * 刷新资料卡
+         */
+        "refresh": string;
+        /**
+         * 旅团核心成员
+         */
+        "team": string;
+        /**
+         * 称号 #{id}
+         */
+        "titleFallback": ParameterizedString<"id">;
+        /**
+         * 旅人 #{id}
+         */
+        "memberFallback": ParameterizedString<"id">;
+        /**
+         * 卡池 #{id}
+         */
+        "poolFallback": ParameterizedString<"id">;
+        /**
+         * 招募记录
+         */
+        "pulls": string;
+        /**
+         * {count} 抽
+         */
+        "pullCount": ParameterizedString<"count">;
+        /**
+         * 分类 {id}
+         */
+        "pool": ParameterizedString<"id">;
+        /**
+         * 旅人好感度
+         */
+        "bond": string;
+        /**
+         * 经验
+         */
+        "experience": string;
+        /**
+         * 已收藏
+         */
+        "favorite": string;
+        /**
+         * 管理与可见性
+         */
+        "privacy": string;
+        /**
+         * 各项的可见范围不能超过整张资料卡。即使隐藏好感度排行和明细，好感度称号仍会显示星级，可能透露对应旅人的好感等级。如需保密，请将「佩戴称号及等级」也设为「仅自己」。
+         */
+        "privacyHelp": string;
+        /**
+         * 仅自己
+         */
+        "private": string;
+        /**
+         * 仅关注者
+         */
+        "followers": string;
+        /**
+         * 访客视角
+         */
+        "previewPublic": string;
+        /**
+         * 关注者视角
+         */
+        "previewFollowers": string;
+        /**
+         * 按已保存的可见性预览
+         */
+        "previewHint": string;
+        /**
+         * 解除绑定
+         */
+        "unbind": string;
+        /**
+         * 这将停止该游戏账号的同步并隐藏资料卡。云端历史将永久保留，重新绑定后可恢复。
+         */
+        "unbindConfirm": string;
+        /**
+         * 已解绑
+         */
+        "archived": string;
+        /**
+         * 资料卡已隐藏。重新在工具箱内绑定即可恢复云端历史。
+         */
+        "archiveHint": string;
+        /**
+         * 永久删除云端档案
+         */
+        "deleteCloud": string;
+        /**
+         * 此游戏账号的云端资料、招募记录和好感度将被永久删除，无法恢复。不会删除工具箱的本地记录。
+         */
+        "deleteConfirm": string;
+        /**
+         * 分享预览
+         */
+        "sharePreview": string;
+        /**
+         * 图片只包含公开内容。图片保存后无法收回，链接按访问时的权限展示。
+         */
+        "shareHint": string;
+        /**
+         * 这张卡片尚未公开。请先在可见性设置中选择想分享的内容。
+         */
+        "sharePrivate": string;
+        /**
+         * 在图片中隐藏 UID
+         */
+        "maskUid": string;
+        /**
+         * 复制图片
+         */
+        "copyImage": string;
+        /**
+         * 发布到营地动态
+         */
+        "compose": string;
+        /**
+         * 系统分享
+         */
+        "systemShare": string;
+        /**
+         * 此设备不支持该操作，可以复制链接或保存图片。
+         */
+        "fallback": string;
+        /**
+         * 图片生成失败，仍可分享链接。
+         */
+        "posterError": string;
+        /**
+         * 公开内容已更改，请重新预览。
+         */
+        "changed": string;
+        "region": {
+            /**
+             * 国服官服
+             */
+            "cn": string;
+            /**
+             * B 服
+             */
+            "bili": string;
+            /**
+             * 日服
+             */
+            "jp": string;
+            /**
+             * 台服
+             */
+            "tw": string;
+            /**
+             * 国际服
+             */
+            "intl": string;
+            /**
+             * 韩服
+             */
+            "kr": string;
+        };
+        "field": {
+            /**
+             * 整张资料卡
+             */
+            "card": string;
+            /**
+             * 区服
+             */
+            "region": string;
+            /**
+             * UID
+             */
+            "uid": string;
+            /**
+             * 游戏昵称
+             */
+            "nickname": string;
+            /**
+             * 玩家等级
+             */
+            "level": string;
+            /**
+             * 游戏头像
+             */
+            "avatarId": string;
+            /**
+             * 个人称谓
+             */
+            "appellation": string;
+            /**
+             * 签名
+             */
+            "signature": string;
+            /**
+             * 佩戴称号及等级
+             */
+            "titles": string;
+            /**
+             * 核心成员
+             */
+            "members": string;
+            /**
+             * 抽卡统计
+             */
+            "stats": string;
+            /**
+             * 逐抽记录
+             */
+            "history": string;
+            /**
+             * 好感度排行
+             */
+            "ranking": string;
+            /**
+             * 好感度明细
+             */
+            "affinity": string;
+            /**
+             * 同步时间
+             */
+            "updatedAt": string;
+        };
+    };
     "_permissions": {
+        /**
+         * 读取游戏资料、招募记录和好感度
+         */
+        "read:game-profiles": string;
+        /**
+         * 绑定游戏账号并同步游戏档案
+         */
+        "write:game-profiles": string;
         /**
          * 查看账户信息
          */
@@ -14516,9 +14798,25 @@ export interface Locale extends ILocale {
          */
         "shareTitle": ParameterizedString<"name" | "acct">;
         /**
-         * 请在 Fediverse 上关注我！
+         * 在旅人营地查看个人主页
          */
         "shareText": string;
+        /**
+         * 扫码访问个人主页
+         */
+        "scanProfile": string;
+        /**
+         * 扫码查看详情
+         */
+        "scanContent": string;
+        /**
+         * 无法确认公开范围，仅提供链接。
+         */
+        "linkOnly": string;
+        /**
+         * 旋转名片
+         */
+        "rotateCard": string;
         /**
          * 切换镜头
          */

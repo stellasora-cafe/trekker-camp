@@ -44,6 +44,9 @@ export const ROUTE_DEF = [{
 	path: '/@:acct/followers',
 	component: page(() => import('@/pages/user/followers.vue')),
 }, {
+	path: '/game-profile/:userId/:cardId',
+	component: page(() => import('@/pages/user/game-profile-page.vue')),
+}, {
 	name: 'user',
 	path: '/@:acct/:page?',
 	component: page(() => import('@/pages/user/index.vue')),

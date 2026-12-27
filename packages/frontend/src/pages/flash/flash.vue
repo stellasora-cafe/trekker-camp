@@ -21,7 +21,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 								<MkButton v-if="flash.isLiked" v-tooltip="i18n.ts.unlike" asLike class="button" rounded primary @click="unlike()"><i class="ti ti-heart"></i><span v-if="flash?.likedCount && flash.likedCount > 0" style="margin-left: 6px;">{{ flash.likedCount }}</span></MkButton>
 								<MkButton v-else v-tooltip="i18n.ts.like" asLike class="button" rounded @click="like()"><i class="ti ti-heart"></i><span v-if="flash?.likedCount && flash.likedCount > 0" style="margin-left: 6px;">{{ flash.likedCount }}</span></MkButton>
 								<MkButton v-tooltip="i18n.ts.copyLink" class="button" rounded @click="copyLink"><i class="ti ti-link ti-fw"></i></MkButton>
-								<MkButton v-tooltip="i18n.ts.share" class="button" rounded @click="share"><i class="ti ti-share ti-fw"></i></MkButton>
+								<MkButton v-tooltip="i18n.ts.share" :aria-label="i18n.ts.share" class="button" rounded @click="share"><i class="ti ti-share ti-fw"></i></MkButton>
 								<MkButton v-if="$i && $i.id !== flash.user.id" class="button" rounded @mousedown="showMenu"><i class="ti ti-dots ti-fw"></i></MkButton>
 							</div>
 						</div>
@@ -81,7 +81,7 @@ import MkFolder from '@/components/MkFolder.vue';
 import MkCode from '@/components/MkCode.vue';
 import { prefer } from '@/preferences.js';
 import { $i } from '@/i.js';
-import { isSupportShare } from '@/utility/navigator.js';
+import { openShare } from '@/utility/share.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
 import { pleaseLogin } from '@/utility/please-login.js';
 
@@ -103,51 +103,21 @@ function fetchFlash() {
 	});
 }
 
-function share(ev: PointerEvent) {
+function share() {
 	if (!flash.value) return;
 
-	const menuItems: MenuItem[] = [];
-
-	menuItems.push({
-		text: i18n.ts.shareWithNote,
-		icon: 'ti ti-pencil',
-		action: shareWithNote,
+	openShare({
+		kind: 'link',
+		title: flash.value.title,
+		text: flash.value.summary ?? undefined,
+		url: `${url}/play/${flash.value.id}`,
 	});
-
-	if (isSupportShare()) {
-		menuItems.push({
-			text: i18n.ts.share,
-			icon: 'ti ti-share',
-			action: shareWithNavigator,
-		});
-	}
-
-	os.popupMenu(menuItems, ev.currentTarget ?? ev.target);
 }
 
 function copyLink() {
 	if (!flash.value) return;
 
 	copyToClipboard(`${url}/play/${flash.value.id}`);
-}
-
-function shareWithNavigator() {
-	if (!flash.value) return;
-
-	navigator.share({
-		title: flash.value.title,
-		text: flash.value.summary,
-		url: `${url}/play/${flash.value.id}`,
-	});
-}
-
-function shareWithNote() {
-	if (!flash.value) return;
-
-	os.post({
-		initialText: `${flash.value.title}\n${url}/play/${flash.value.id}`,
-		instant: true,
-	});
 }
 
 async function like() {

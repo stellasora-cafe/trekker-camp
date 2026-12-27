@@ -10,7 +10,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<template #sub>
 				<span>{{ countdownDate }}</span>
 				<span> / </span>
-				<span class="_monospace">@{{ acct(item.user) }}</span>
+				<span class="_monospace">@{{ displayAcct(item.user) }}</span>
 			</template>
 		</MkUserCardMini>
 	</MkA>
@@ -27,7 +27,7 @@ import MkUserCardMini from '@/components/MkUserCardMini.vue';
 import * as os from '@/os.js';
 import { i18n } from '@/i18n.js';
 import { useLowresTime } from '@@/js/use-lowres-time.js';
-import { userPage, acct } from '@@/js/user.js';
+import { userPage, displayAcct } from '@@/js/user.js';
 
 const props = defineProps<{
 	item: Misskey.entities.UsersGetFollowingUsersByBirthdayResponse[number];

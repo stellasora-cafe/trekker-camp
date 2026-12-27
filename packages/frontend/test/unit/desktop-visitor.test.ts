@@ -180,6 +180,15 @@ describe('desktop instance tools', () => {
 		expect(entries.find(item => 'text' in item && item.text === i18n.ts.instanceInfo)).toMatchObject({ type: 'link', to: '/about' });
 	});
 
+	test('guest menu leaves both camp policies accessible outside the desktop tool window', () => {
+		desktop();
+		const entries = menu();
+		expect(entries).toEqual(expect.arrayContaining([
+			expect.objectContaining({ type: 'a', text: i18n.ts.termsOfService, target: '_blank', href: 'https://www.stellasora.cafe/trekker-camp/terms/' }),
+			expect.objectContaining({ type: 'a', text: i18n.ts.privacyPolicy, target: '_blank', href: 'https://www.stellasora.cafe/trekker-camp/privacy/' }),
+		]));
+	});
+
 	test('desktop mode is explicit and external URLs cannot enter the tool window', () => {
 		expect(desktopWindowMode()).toBe('browser');
 		desktop();

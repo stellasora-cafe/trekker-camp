@@ -75,12 +75,13 @@ const clientConfig: ModuleOptions<'client_id'> = {
 	},
 };
 
-function getMeta(html: string): { transactionId: string | undefined, clientName: string | undefined, clientLogo: string | undefined } {
+function getMeta(html: string): { transactionId: string | undefined, clientName: string | undefined, clientLogo: string | undefined, localLogo: string | undefined } {
 	const doc = htmlParser.parse(`<div>${html}</div>`);
 	return {
 		transactionId: doc.querySelector('meta[name="misskey:oauth:transaction-id"]')?.attributes.content,
 		clientName: doc.querySelector('meta[name="misskey:oauth:client-name"]')?.attributes.content,
 		clientLogo: doc.querySelector('meta[name="misskey:oauth:client-logo"]')?.attributes.content,
+		localLogo: doc.querySelector('meta[name="misskey:oauth:client-logo"]')?.attributes['data-local'],
 	};
 }
 
@@ -899,6 +900,7 @@ describe('OAuth', () => {
 				assert.strictEqual(response.status, 200);
 				const meta = getMeta(await response.text());
 				assert.strictEqual(meta.clientName, 'Misklient JSON');
+				assert.strictEqual(meta.localLogo, undefined);
 				assert.strictEqual(meta.clientLogo, `http://127.0.0.1:${clientPort}/logo.png`);
 			});
 

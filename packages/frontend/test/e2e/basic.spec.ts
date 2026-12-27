@@ -11,7 +11,7 @@ import {
 	// locator helper
 	locateMkInput, locateMkSwitch, locateMkTextarea,
 	// utils
-	registerUser, resetState, visitHome, closeUserSetupDialog, postNote,
+	registerUser, resetState, visitHome, closeUserSetupDialog, postNote, acceptSignupRules,
 	// page utils
 	waitApiResponse, signIn,
 } from './utils.js';
@@ -65,6 +65,10 @@ test.describe('After setup instance', () => {
 
 		await locateMkSwitch(page, 'signup-rules-notes-agree').click();
 		await page.getByTestId('modal-dialog-ok').click();
+		await test.expect(page.getByTestId('signup-rules-continue')).toBeDisabled();
+		await page.getByTestId('modal-dialog-ok').waitFor({ state: 'hidden' });
+		await locateMkSwitch(page, 'signup-rules-policies-agree').click();
+		await page.getByTestId('modal-dialog-ok').click();
 		await page.getByTestId('signup-rules-continue').click();
 
 		test.expect(await page.getByTestId('signup-submit').isDisabled()).toBeTruthy();
@@ -91,10 +95,7 @@ test.describe('After setup instance', () => {
 		await page.getByTestId('signup-rules-continue').waitFor({ state: 'visible' });
 		test.expect(await page.getByTestId('signup-rules-continue').isDisabled()).toBeTruthy();
 
-		await locateMkSwitch(page, 'signup-rules-notes-agree').click();
-		await page.getByTestId('modal-dialog-ok').click();
-		test.expect(await page.getByTestId('signup-rules-continue').isDisabled()).toBeFalsy();
-		await page.getByTestId('signup-rules-continue').click();
+		await acceptSignupRules(page);
 
 		await locateMkInput(page, 'signup-username').fill('alice');
 		await locateMkInput(page, 'signup-password').fill('alice1234');

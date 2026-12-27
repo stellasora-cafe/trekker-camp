@@ -41,7 +41,7 @@ type ApiRequest = FastifyRequest<{ Body: Record<string, unknown> | undefined, Qu
 
 export function resolveApiEndpoint(endpoint: ApiEndpoint) {
 	const { name, meta } = endpoint;
-	const isHeartlinkNoStore = name === 'users/report-abuse' || name.startsWith('heartlink/') || name.startsWith('admin/heartlink/');
+	const isSensitiveNoStore = name.startsWith('game-profiles/') || name === 'users/report-abuse' || name.startsWith('heartlink/') || name.startsWith('admin/heartlink/');
 	const isFederationDisabled = name.startsWith('ap/') || name.startsWith('federation/') ||
 		name.startsWith('admin/federation/') || name.startsWith('admin/relays/') ||
 		name === 'admin/emoji/copy' || name === 'admin/emoji/list-remote' || name === 'i/move';
@@ -50,8 +50,8 @@ export function resolveApiEndpoint(endpoint: ApiEndpoint) {
 		spanName: 'API: ' + name,
 		rateLimit: meta.limit ? { ...meta.limit, key: meta.limit.key ?? name } : undefined,
 		cacheControl: meta.cacheSec ? 'public, max-age=' + meta.cacheSec : undefined,
-		isHeartlinkNoStore,
-		isHeartlinkErrorRedact: isHeartlinkNoStore || name.startsWith('chat/messages/') || name.startsWith('chat/rooms/'),
+		isSensitiveNoStore,
+		redactRequestOnError: isSensitiveNoStore || name.startsWith('chat/messages/') || name.startsWith('chat/rooms/'),
 		isFederationDisabled,
 		isGuestPing: name === 'ping' &&
 			!meta.requireFile && !meta.secure && !meta.limit && !meta.requireCredential &&
@@ -206,8 +206,8 @@ export class ApiCallService implements OnApplicationShutdown {
 			throw err;
 		} else {
 			const errId = randomUUID();
-			if (ep.isHeartlinkErrorRedact) {
-				this.logger.write({ level: 'error', eventName: 'api.endpoint.failed', message: 'Heartlink request failed.',
+			if (ep.redactRequestOnError) {
+				this.logger.write({ level: 'error', eventName: 'api.endpoint.failed', message: 'Sensitive request failed.',
 					attributes: { 'api.endpoint': ep.name, 'error.id': errId, 'error.type': err.name } });
 				throw new ApiError(null, { e: { id: errId } });
 			}
@@ -254,7 +254,7 @@ export class ApiCallService implements OnApplicationShutdown {
 		body = request.method === 'GET' ? request.query : request.body,
 		agentRequest = false,
 	): void | Promise<void> {
-		if (ep.isHeartlinkNoStore) reply.header('Cache-Control', 'no-store');
+		if (ep.isSensitiveNoStore) reply.header('Cache-Control', 'no-store');
 		// https://datatracker.ietf.org/doc/html/rfc6750.html#section-2.1 (case sensitive)
 		const token = request.headers.authorization?.startsWith('Bearer ')
 			? request.headers.authorization.slice(7)

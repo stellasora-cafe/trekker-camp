@@ -1,0 +1,101 @@
+/*
+ * SPDX-FileCopyrightText: trekker-camp contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import type { Endpoints } from 'misskey-js';
+import { i18n } from '@/i18n.js';
+
+export const fields = ['card', 'region', 'uid', 'nickname', 'level', 'avatarId', 'appellation', 'signature', 'titles', 'members', 'stats', 'history', 'ranking', 'affinity', 'updatedAt'] as const;
+export type Card = Endpoints['game-profiles/show']['res']['profiles'][number];
+export type Visibility = NonNullable<Card['visibility']>;
+type Region = NonNullable<Card['region']>;
+type Title = { name?: string; long?: string; short?: string; starIcons?: number[] };
+export type Artwork = {
+	avatars?: Record<number, string>;
+	frames?: Record<number, string>;
+	stars?: Record<number, string>;
+	cards?: Record<number, string>;
+	titles?: Record<string, Title & { levels?: (Title & { level: number })[] }>;
+	epithets?: Record<number, string>;
+	items?: Record<number, { name: string; rarity: number; kind: string }>;
+	banners?: Record<number, string>;
+};
+
+export const noyaBoxIcon = '/client-assets/camp/branding/noyabox-v1.png';
+export const noyaBoxUrl = 'https://www.stellasora.cafe/noyabox/';
+export const campLogo = '/client-assets/trekker-camp/branding/wordmark-dark-v1.png';
+
+const root = '/client-assets/camp/profiles/v1/';
+
+export async function getArtwork(region: Region = 'cn', signal?: AbortSignal): Promise<Artwork> {
+	const response = await window.fetch(root + region + '.json', { signal, credentials: 'omit', cache: 'no-cache' });
+	if (!response.ok) throw new Error('Missing game artwork');
+	return response.json();
+}
+
+export function asset(path?: string): string | undefined {
+	if (!path || !/^[a-z0-9_/-][a-z0-9_./-]*\.(?:png|webp|jpe?g)$/i.test(path) || path.includes('..')) return;
+	return root + path;
+}
+
+export function cardLabel(card: Card, index: number): string {
+	const t = i18n.ts._gameProfile;
+	return [
+		card.region && t.region[card.region],
+		card.profile?.nickname,
+		card.uid ? 'UID ' + card.uid : undefined,
+		!card.active ? t.archived : card.primary ? t.primary : undefined,
+	].filter(Boolean).join(' · ') || t.title + ' ' + (index + 1);
+}
+
+// Star group IDs are not counts. Each server manifest supplies exact slot icons.
+function hearts(art: Artwork, variant?: Title) {
+	const icons = (variant?.starIcons ?? []).map(id => asset(art.stars?.[id]));
+	return icons.every((icon): icon is string => !!icon) ? icons : [];
+}
+
+// This projection is used by both the live card and share image renderer. Never recover
+// missing fields from the owner's other profiles, local storage or previous views.
+export function portrait(card: Card, art: Artwork, maskUid = false) {
+	const p = card.profile ?? {};
+	const t = i18n.ts._gameProfile;
+	const tx = i18n.tsx._gameProfile;
+	const prefix = p.titlePrefix ? art.epithets?.[p.titlePrefix] : '';
+	const suffix = p.titleSuffix ? art.epithets?.[p.titleSuffix] : '';
+	return {
+		region: card.region && t.region[card.region],
+		uid: maskUid ? undefined : card.uid,
+		nickname: p.nickname,
+		level: p.level,
+		appellation: p.appellation || [prefix, suffix].filter(Boolean).join(card.region === 'intl' || card.region === 'kr' ? ' ' : ''),
+		signature: p.signature,
+		avatar: p.avatarId ? asset(art.avatars?.[p.avatarId]) : undefined,
+		frame: p.frameId ? asset(art.frames?.[p.frameId]) : undefined,
+		showCard: p.showSkinId ? asset(art.cards?.[p.showSkinId]) : undefined,
+		titles: (p.titles ?? []).flatMap(({ id, name, level }, slot) => {
+			if (!id) return [];
+			const packed = id >= 10000000;
+			const base = packed ? Math.floor(id / 100) : id;
+			const title = art.titles?.[id] ?? art.titles?.[base];
+			const grade = level || (packed ? id % 100 : undefined);
+			const variant = title?.levels?.findLast(v => grade != null && v.level <= grade) ?? title;
+			const file = slot === 0 ? variant?.long : variant?.short;
+			return [{
+				slot,
+				label: name || title?.name || tx.titleFallback({ id }),
+				url: asset(file),
+				hearts: hearts(art, variant),
+				grade: variant?.starIcons?.length === 0 && grade !== 99 ? undefined : grade,
+			}];
+		}),
+		members: (p.members ?? []).slice(0, 3).map(m => m.id === 0 ? null : ({
+			name: m.name || art.items?.[m.id]?.name || tx.memberFallback({ id: m.id }),
+			level: m.level,
+			image: asset(art.cards?.[m.skinId || m.id]),
+		})),
+		total: card.stats?.total,
+	};
+}
+
+export type Portrait = ReturnType<typeof portrait>;

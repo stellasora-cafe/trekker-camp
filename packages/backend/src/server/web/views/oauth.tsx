@@ -10,6 +10,7 @@ export function OAuthPage(props: CommonProps<{
 	transactionId: string;
 	clientName: string;
 	clientLogo?: string;
+	localLogo: boolean;
 	scope: string[];
 }>) {
 
@@ -21,7 +22,7 @@ export function OAuthPage(props: CommonProps<{
 			<>
 				<meta name="misskey:oauth:transaction-id" content={props.transactionId} />
 				<meta name="misskey:oauth:client-name" content={props.clientName} />
-				{props.clientLogo ? <meta name="misskey:oauth:client-logo" content={props.clientLogo} /> : null}
+				{props.clientLogo ? <meta name="misskey:oauth:client-logo" content={props.clientLogo} data-local={props.localLogo ? 'true' : undefined} /> : null}
 				<meta name="misskey:oauth:scope" content={props.scope.join(' ')} />
 			</>
 		);

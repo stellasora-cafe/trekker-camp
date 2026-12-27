@@ -1,0 +1,90 @@
+{
+	"zh-TW": {
+		"_aboutCamp": {
+			"regulatoryContact": "申訴與主管機關聯絡窗口"
+		},
+		"_gameProfile": {
+			"title": "遊戲資料卡",
+			"game": "星塔旅人",
+			"toolbox": "塵沙工具箱 · NoyaBox",
+			"syncSource": "由塵沙工具箱同步",
+			"connect": "在工具箱的「設定 → 旅人營地」綁定遊戲帳號，即可在這裡展示資料。預設僅自己可見。",
+			"account": "切換遊戲帳號",
+			"primary": "主卡",
+			"makePrimary": "設為首頁主卡",
+			"unavailable": "資料卡未公開或已移除",
+			"failed": "無法讀取遊戲資料",
+			"error": "操作未完成，請重新整理資料卡再試。",
+			"refresh": "重新整理資料卡",
+			"team": "旅團核心成員",
+			"titleFallback": "稱號 #{id}",
+			"memberFallback": "旅人 #{id}",
+			"poolFallback": "卡池 #{id}",
+			"pulls": "招募紀錄",
+			"pullCount": "{count} 抽",
+			"pool": "分類 {id}",
+			"bond": "旅人好感度",
+			"experience": "經驗",
+			"favorite": "已收藏",
+			"privacy": "管理與可見性",
+			"privacyHelp": "各項的可見範圍不能超過整張資料卡。即使隱藏好感度排行和明細，好感度稱號仍會顯示星級，可能透露對應旅人的好感等級。如需保密，請將「配戴稱號與等級」也設為「僅自己」。",
+			"private": "僅自己",
+			"followers": "僅跟隨者",
+			"previewPublic": "訪客視角",
+			"previewFollowers": "跟隨者視角",
+			"previewHint": "依已儲存的可見性預覽",
+			"unbind": "解除綁定",
+			"unbindConfirm": "這將停止此遊戲帳號的同步並隱藏資料卡。雲端歷史將永久保留，重新綁定後可復原。",
+			"archived": "已解除綁定",
+			"archiveHint": "資料卡已隱藏。重新在工具箱內綁定即可復原雲端歷史。",
+			"deleteCloud": "永久刪除雲端檔案",
+			"deleteConfirm": "此遊戲帳號的雲端資料、招募紀錄和好感度將被永久刪除，無法復原。不會刪除工具箱的本機紀錄。",
+			"sharePreview": "分享預覽",
+			"shareHint": "圖片只包含公開內容。圖片儲存後無法收回，連結依造訪時的權限顯示。",
+			"sharePrivate": "這張卡片尚未公開。請先在可見性設定中選擇想分享的內容。",
+			"maskUid": "在圖片中隱藏 UID",
+			"copyImage": "複製圖片",
+			"compose": "發佈到營地動態",
+			"systemShare": "系統分享",
+			"fallback": "此裝置不支援該操作，可複製連結或儲存圖片。",
+			"posterError": "圖片產生失敗，仍可分享連結。",
+			"changed": "公開內容已變更，請重新預覽。",
+			"region": {
+				"cn": "陸服",
+				"bili": "B 服",
+				"jp": "日服",
+				"tw": "台服",
+				"intl": "國際服",
+				"kr": "韓服"
+			},
+			"field": {
+				"card": "整張資料卡",
+				"region": "伺服器",
+				"uid": "UID",
+				"nickname": "遊戲暱稱",
+				"level": "玩家等級",
+				"avatarId": "遊戲頭像",
+				"appellation": "個人稱謂",
+				"signature": "簽名",
+				"titles": "配戴稱號與等級",
+				"members": "核心成員",
+				"stats": "抽卡統計",
+				"history": "逐抽紀錄",
+				"ranking": "好感度排行",
+				"affinity": "好感度明細",
+				"updatedAt": "同步時間"
+			}
+		},
+		"_permissions": {
+			"read:game-profiles": "讀取遊戲資料、招募紀錄和好感度",
+			"write:game-profiles": "綁定遊戲帳號並同步遊戲檔案"
+		},
+		"_qr": {
+			"shareText": "在旅人營地查看我的個人資料",
+			"scanProfile": "掃描以查看個人資料",
+			"scanContent": "掃描以查看內容",
+			"linkOnly": "無法確認公開範圍，僅可分享連結。",
+			"rotateCard": "旋轉卡片"
+		}
+	}
+}

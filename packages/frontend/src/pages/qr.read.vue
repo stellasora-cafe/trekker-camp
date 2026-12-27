@@ -5,7 +5,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <div
-	ref="rootEl"
 	:class="$style.root"
 	:style="{
 		'--MI-QrReadViewHeight': 'calc(100cqh - var(--MI-stickyTop, 0px) - var(--MI-stickyBottom, 0px))',
@@ -67,22 +66,17 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import QrScanner from 'qr-scanner';
-import { onActivated, onDeactivated, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
-import * as misskey from 'misskey-js';
-import { getScrollContainer } from '@@/js/scroll.js';
-import type { ApShowResponse } from 'misskey-js/entities.js';
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, shallowRef, useTemplateRef } from 'vue';
+import type { LocalQr } from '@/utility/resolve-local-qr.js';
 import * as os from '@/os.js';
 import { i18n } from '@/i18n.js';
 import MkUserInfo from '@/components/MkUserInfo.vue';
-import { misskeyApi } from '@/utility/misskey-api.js';
+import { resolveLocalQr } from '@/utility/resolve-local-qr.js';
 import MkNote from '@/components/MkNote.vue';
 import MkTab from '@/components/MkTab.vue';
 import MkButton from '@/components/MkButton.vue';
 import MkQrReadRawViewer from '@/pages/qr.read.raw-viewer.vue';
 
-const LIST_RERENDER_INTERVAL = 1500;
-
-const rootEl = useTemplateRef('rootEl');
 const videoEl = useTemplateRef('videoEl');
 const overlayEl = useTemplateRef('overlayEl');
 
@@ -90,95 +84,25 @@ const scannerInstance = shallowRef<QrScanner | null>(null);
 
 const tab = ref<'users' | 'notes' | 'all'>('users');
 
-// higher is recent
 const results = ref(new Set<string>());
-// lower is recent
-const uris = ref<string[]>([]);
-const sources = new Map<string, ApShowResponse | null>();
-const users = ref<(misskey.entities.UserDetailed)[]>([]);
-const usersCount = ref(0);
-const notes = ref<misskey.entities.Note[]>([]);
-const notesCount = ref(0);
+const recent = shallowRef<LocalQr[]>([]);
+const users = computed(() => recent.value.filter(item => item.type === 'user').map(item => item.object));
+const notes = computed(() => recent.value.filter(item => item.type === 'note').map(item => item.object));
+let latest = 0;
 
-const timer = ref<number | null>(null);
+async function processResult(result: QrScanner.ScanResult, fromFile = false) {
+	const value = result.data.trim();
+	// The camera reports the same code every frame. A new file import can retry a failed lookup.
+	if (!value || (!fromFile && results.value.has(value))) return;
+	results.value.add(value);
 
-function updateLists() {
-	const responses = uris.value.map(uri => sources.get(uri)).filter((r): r is ApShowResponse => !!r);
-	users.value = responses.filter(r => r.type === 'User').map(r => r.object).filter((u): u is misskey.entities.UserDetailed => !!u);
-	usersCount.value = users.value.length;
-	notes.value = responses.filter(r => r.type === 'Note').map(r => r.object).filter((n): n is misskey.entities.Note => !!n);
-	notesCount.value = notes.value.length;
-	updateRequired.value = false;
-}
-
-const updateRequired = ref(false);
-
-watch(uris, () => {
-	if (timer.value) {
-		updateRequired.value = true;
-		return;
+	const sequence = ++latest;
+	const item = await resolveLocalQr(value);
+	if (item) {
+		const others = recent.value.filter(entry => entry.type !== item.type || entry.object.id !== item.object.id);
+		recent.value = [item, ...others.slice(0, 29)];
 	}
-
-	updateLists();
-
-	timer.value = window.setTimeout(() => {
-		timer.value = null;
-		if (updateRequired.value) {
-			updateLists();
-		}
-	}, LIST_RERENDER_INTERVAL) as number;
-});
-
-watch(tab, () => {
-	if (timer.value) {
-		window.clearTimeout(timer.value);
-		timer.value = null;
-	}
-	updateLists();
-});
-
-async function processResult(result: QrScanner.ScanResult) {
-	if (!result) return;
-	const trimmed = result.data.trim();
-
-	if (!trimmed) return;
-
-	const haveExisted = results.value.has(trimmed);
-	results.value.add(trimmed);
-
-	try {
-		new URL(trimmed);
-	} catch {
-		if (!haveExisted) {
-			tab.value = 'all';
-		}
-		return;
-	}
-
-	if (uris.value[0] !== trimmed) {
-		// 並べ替え
-		uris.value = [trimmed, ...uris.value.slice(0, 29).filter(u => u !== trimmed)];
-	}
-
-	if (sources.has(trimmed)) return;
-	// Start fetching user info
-	sources.set(trimmed, null);
-
-	await misskeyApi('ap/show', { uri: trimmed })
-		.then(data => {
-			if (data.type === 'User') {
-				sources.set(trimmed, data);
-				tab.value = 'users';
-			} else if (data.type === 'Note') {
-				sources.set(trimmed, data);
-				tab.value = 'notes';
-			}
-			updateLists();
-		})
-		.catch(err => {
-			tab.value = 'all';
-			throw err;
-		});
+	if (sequence === latest) tab.value = item ? (item.type === 'user' ? 'users' : 'notes') : 'all';
 }
 
 const qrStarted = ref(true);
@@ -190,9 +114,7 @@ async function upload() {
 		if (files.length === 0) return;
 		for (const file of files) {
 			QrScanner.scanImage(file, { returnDetailedScanResult: true })
-				.then(result => {
-					processResult(result);
-				})
+				.then(result => processResult(result, true))
 				.catch(err => {
 					if (err.toString().includes('No QR code found')) {
 						os.alert({
@@ -339,11 +261,6 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
-	if (timer.value) {
-		window.clearTimeout(timer.value);
-		timer.value = null;
-	}
-
 	initializeId++;
 	scannerInstance.value?.destroy();
 });

@@ -32,8 +32,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { computed, watch, provide, ref, markRaw } from 'vue';
 import * as Misskey from 'misskey-js';
-import { url } from '@@/js/config.js';
-import type { MenuItem } from '@/types/menu.js';
 import type { PageHeaderItem } from '@/types/page-header.js';
 import MkNotesTimeline from '@/components/MkNotesTimeline.vue';
 import { $i } from '@/i.js';
@@ -43,8 +41,7 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 import { definePage } from '@/page.js';
 import MkButton from '@/components/MkButton.vue';
 import { clipsCache } from '@/cache.js';
-import { isSupportShare } from '@/utility/navigator.js';
-import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
+import { openShare } from '@/utility/share.js';
 import { genEmbedCode } from '@/utility/get-embed-code.js';
 import { assertServerContext, serverContext } from '@/server-context.js';
 import { Paginator } from '@/utility/paginator.js';
@@ -106,12 +103,27 @@ async function unfavorite() {
 	});
 }
 
-const headerActions = computed<PageHeaderItem[] | null>(() => clip.value && isOwned.value ? [{
+const publicActions = computed<PageHeaderItem[]>(() => {
+	const current = clip.value;
+	if (!current?.isPublic || current.id !== props.clipId) return [];
+	return [{
+		icon: 'ti ti-share',
+		text: i18n.ts.share,
+		handler: () => openShare({ kind: 'clip', id: current.id }),
+	}, {
+		icon: 'ti ti-code',
+		text: i18n.ts.embed,
+		handler: () => genEmbedCode('clips', current.id),
+	}];
+});
+
+const headerActions = computed<PageHeaderItem[]>(() => clip.value && isOwned.value ? [{
 	icon: 'ti ti-pencil',
 	text: i18n.ts.edit,
 	handler: async (): Promise<void> => {
 		if (clip.value == null) return;
 
+		const clipId = clip.value.id;
 		const { canceled, result } = await os.form(clip.value.name, {
 			name: {
 				type: 'string',
@@ -133,52 +145,13 @@ const headerActions = computed<PageHeaderItem[] | null>(() => clip.value && isOw
 			},
 		});
 
-		if (canceled) return;
+		if (canceled || props.clipId !== clipId) return;
 
-		os.apiWithDialog('clips/update', {
-			clipId: clip.value.id,
-			...result,
-		});
-
+		const updated = await os.apiWithDialog('clips/update', { clipId, ...result });
+		if (props.clipId === clipId) clip.value = updated;
 		clipsCache.delete();
 	},
-}, ...(clip.value.isPublic ? [{
-	icon: 'ti ti-share',
-	text: i18n.ts.share,
-	handler: (ev): void => {
-		const menuItems: MenuItem[] = [];
-
-		menuItems.push({
-			icon: 'ti ti-link',
-			text: i18n.ts.copyUrl,
-			action: () => {
-				copyToClipboard(`${url}/clips/${clip.value!.id}`);
-			},
-		}, {
-			icon: 'ti ti-code',
-			text: i18n.ts.embed,
-			action: () => {
-				genEmbedCode('clips', clip.value!.id);
-			},
-		});
-
-		if (isSupportShare()) {
-			menuItems.push({
-				icon: 'ti ti-share',
-				text: i18n.ts.share,
-				action: async () => {
-					navigator.share({
-						title: clip.value!.name,
-						text: clip.value!.description ?? '',
-						url: `${url}/clips/${clip.value!.id}`,
-					});
-				},
-			});
-		}
-
-		os.popupMenu(menuItems, ev.currentTarget ?? ev.target);
-	},
-}] satisfies PageHeaderItem[] : []), {
+}, ...publicActions.value, {
 	icon: 'ti ti-trash',
 	text: i18n.ts.delete,
 	danger: true,
@@ -197,7 +170,7 @@ const headerActions = computed<PageHeaderItem[] | null>(() => clip.value && isOw
 
 		clipsCache.delete();
 	},
-}] satisfies PageHeaderItem[] : null);
+}] : publicActions.value);
 
 definePage(() => ({
 	title: clip.value ? clip.value.name : i18n.ts.clip,

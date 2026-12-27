@@ -19,7 +19,7 @@ import { miLocalStorage } from '@/local-storage.js';
 import { getUserMenu } from '@/utility/get-user-menu.js';
 import { clipsCache, favoritedChannelsCache } from '@/cache.js';
 import MkRippleEffect from '@/components/MkRippleEffect.vue';
-import { isSupportShare } from '@/utility/navigator.js';
+import { openShare } from '@/utility/share.js';
 import { getAppearNote } from '@/utility/get-appear-note.js';
 import { genEmbedCode } from '@/utility/get-embed-code.js';
 import { prefer } from '@/preferences.js';
@@ -171,23 +171,11 @@ export async function setNoteFavorite(noteId: string, favorite: boolean): Promis
 	if (favorite) claimAchievement('noteFavorited1');
 }
 
-export function getShareNoteMenu(note: Misskey.entities.Note): MenuItem | null {
-	if (!isSupportShare()) return null;
+function getShareNoteMenu(note: Misskey.entities.Note): MenuItem {
 	return {
 		icon: 'ti ti-share',
 		text: i18n.ts.share,
-		action: async () => {
-			try {
-				await navigator.share({
-					title: i18n.tsx.noteOf({ user: note.user.name ?? note.user.username }),
-					text: (note.article ? note.cw ?? note.text : note.text) ?? '',
-					url: `${url}/notes/${note.id}`,
-				});
-			} catch (err) {
-				if (err instanceof DOMException && err.name === 'AbortError') return;
-				os.alert({ type: 'error', text: i18n.ts.somethingHappened });
-			}
-		},
+		action: () => openShare({ kind: 'note', noteId: note.id }),
 	};
 }
 
@@ -413,8 +401,7 @@ export function getNoteMenu(props: {
 			}
 		}
 
-		const shareMenu = getShareNoteMenu(appearNote);
-		if (shareMenu) menuItems.push(shareMenu);
+		menuItems.push(getShareNoteMenu(appearNote));
 
 		if ((prefer.s['experimental.enableWebTranslatorApi'] && isInBrowserTranslationAvailable) || ($i.policies.canUseTranslator && instance.translatorAvailable)) {
 			menuItems.push({
@@ -590,6 +577,8 @@ export function getNoteMenu(props: {
 				menuItems.push(embedMenu);
 			}
 		}
+
+		menuItems.push(getShareNoteMenu(appearNote));
 	}
 
 	const noteActions = getPluginHandlers('note_action');

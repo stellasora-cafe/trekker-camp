@@ -37,6 +37,17 @@ async function seed() {
 }
 
 describe('offline API behavior', () => {
+	test('a public export cannot reuse stale anonymous cache data', async () => {
+		const params = { noteId: 'one' };
+		await offlineContentCache.write(location.origin, null, 'notes/show', params, { text: 'formerly public' });
+		fetcher.mockRejectedValueOnce(new TypeError('network lost'));
+		await expect(misskeyApi('notes/show', params, null, undefined, 'network-only')).rejects.toThrow('network lost');
+		expect(offline.value).toBe(true);
+		await expect(misskeyApi('notes/show', params, null, undefined, 'network-only')).rejects.toThrow();
+		expect(await misskeyApi('notes/show', params, null)).toMatchObject({ text: 'formerly public' });
+		expect(pendingApiRequestsCount.value).toBe(0);
+	});
+
 	test('a slow Heartlink witness or a structured vault failure does not take the desktop offline', async () => {
 		const timeout = vi.spyOn(AbortSignal, 'timeout');
 		try {

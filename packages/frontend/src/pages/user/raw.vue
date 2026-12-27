@@ -10,7 +10,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<MkAvatar :class="$style.userMInfoAvatar" :user="user" indicator link preview/>
 			<div :class="$style.userMInfoMetaRoot">
 				<span :class="$style.userMInfoMetaName"><MkUserName :class="$style.userMInfoMetaName" :user="user"/></span>
-				<span :class="$style.userMInfoMetaSub"><span class="acct _monospace">@{{ acct(user) }}</span></span>
+				<span :class="$style.userMInfoMetaSub"><span class="acct _monospace">@{{ displayAcct(user) }}</span></span>
 				<span :class="$style.userMInfoMetaState">
 					<span v-if="suspended" :class="$style.suspended">Suspended</span>
 					<span v-if="silenced" :class="$style.silenced">Silenced</span>
@@ -41,7 +41,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { computed } from 'vue';
 import * as Misskey from 'misskey-js';
-import { acct } from '@@/js/user.js';
+import { displayAcct } from '@@/js/user.js';
 import { i18n } from '@/i18n.js';
 import MkKeyValue from '@/components/MkKeyValue.vue';
 import FormSection from '@/components/form/section.vue';

@@ -93,7 +93,7 @@ import { prefer } from '@/preferences.js';
 import MkNote from '@/components/MkNote.vue';
 import MkInfo from '@/components/MkInfo.vue';
 import MkFoldableSection from '@/components/MkFoldableSection.vue';
-import { isSupportShare } from '@/utility/navigator.js';
+import { openShare } from '@/utility/share.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
 import { notesSearchAvailable } from '@/utility/check-permissions.js';
 import { miLocalStorage } from '@/local-storage.js';
@@ -272,24 +272,19 @@ const headerActions = computed(() => {
 			},
 		});
 
-		if (isSupportShare()) {
-			headerItems.push({
-				icon: 'ti ti-share',
-				text: i18n.ts.share,
-				handler: async (): Promise<void> => {
-					if (!channel.value) {
-						console.warn('failed to share channel. channel.value is null.');
-						return;
-					}
-
-					navigator.share({
-						title: channel.value.name,
-						text: channel.value.description ?? undefined,
-						url: `${url}/channels/${channel.value.id}`,
-					});
-				},
-			});
-		}
+		headerItems.push({
+			icon: 'ti ti-share',
+			text: i18n.ts.share,
+			handler: () => {
+				if (!channel.value || channel.value.id !== props.channelId) return;
+				openShare({
+					kind: 'link',
+					title: channel.value.name,
+					text: channel.value.isSensitive ? undefined : channel.value.description ?? undefined,
+					url: `${url}/channels/${channel.value.id}`,
+				});
+			},
+		});
 
 		if (!channel.value.isMuting) {
 			headerItems.push({

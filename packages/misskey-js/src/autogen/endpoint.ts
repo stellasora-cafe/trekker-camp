@@ -425,6 +425,16 @@ import type {
 	GalleryPostsUnlikeRequest,
 	GalleryPostsUpdateRequest,
 	GalleryPostsUpdateResponse,
+	GameProfilesBindRequest,
+	GameProfilesBindResponse,
+	GameProfilesDeleteRequest,
+	GameProfilesListResponse,
+	GameProfilesShowRequest,
+	GameProfilesShowResponse,
+	GameProfilesSyncRequest,
+	GameProfilesSyncResponse,
+	GameProfilesUnbindRequest,
+	GameProfilesUpdateRequest,
 	GetAvatarDecorationsResponse,
 	GetOnlineUsersCountResponse,
 	HashtagsListRequest,
@@ -1055,6 +1065,13 @@ export type Endpoints = {
 	'gallery/posts/show': { req: GalleryPostsShowRequest; res: GalleryPostsShowResponse };
 	'gallery/posts/unlike': { req: GalleryPostsUnlikeRequest; res: EmptyResponse };
 	'gallery/posts/update': { req: GalleryPostsUpdateRequest; res: GalleryPostsUpdateResponse };
+	'game-profiles/bind': { req: GameProfilesBindRequest; res: GameProfilesBindResponse };
+	'game-profiles/delete': { req: GameProfilesDeleteRequest; res: EmptyResponse };
+	'game-profiles/list': { req: EmptyRequest; res: GameProfilesListResponse };
+	'game-profiles/show': { req: GameProfilesShowRequest; res: GameProfilesShowResponse };
+	'game-profiles/sync': { req: GameProfilesSyncRequest; res: GameProfilesSyncResponse };
+	'game-profiles/unbind': { req: GameProfilesUnbindRequest; res: EmptyResponse };
+	'game-profiles/update': { req: GameProfilesUpdateRequest; res: EmptyResponse };
 	'get-avatar-decorations': { req: EmptyRequest; res: GetAvatarDecorationsResponse };
 	'get-online-users-count': { req: EmptyRequest; res: GetOnlineUsersCountResponse };
 	'hashtags/list': { req: HashtagsListRequest; res: HashtagsListResponse };

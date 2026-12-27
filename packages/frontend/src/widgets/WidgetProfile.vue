@@ -14,7 +14,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<MkA :class="$style.name" :to="userPage($i)">
 					<MkUserName :user="$i"/>
 				</MkA>
-				<div :class="$style.username"><MkAcct :user="$i" detail/></div>
+				<div :class="$style.username"><MkAcct :user="$i"/></div>
 			</div>
 		</div>
 	</div>

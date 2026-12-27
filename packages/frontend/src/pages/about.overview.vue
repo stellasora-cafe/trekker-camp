@@ -84,13 +84,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 						</li>
 					</ol>
 				</MkFolder>
-				<FormLink v-if="instance.tosUrl" :to="instance.tosUrl" external>
-					<template #icon><i class="ti ti-license"></i></template>
-					<template #default>{{ i18n.ts.termsOfService }}</template>
-				</FormLink>
-				<FormLink v-if="instance.privacyPolicyUrl" :to="instance.privacyPolicyUrl" external>
-					<template #icon><i class="ti ti-shield-lock"></i></template>
-					<template #default>{{ i18n.ts.privacyPolicy }}</template>
+				<FormLink v-for="policy in campAboutLinks" :key="policy.key" :to="policy.href" external>
+					<template #icon><i :class="policy.icon"></i></template>
+					<template #default>{{ policy.label }}</template>
 				</FormLink>
 				<FormLink v-if="instance.feedbackUrl" :to="instance.feedbackUrl" external>
 					<template #icon><i class="ti ti-message"></i></template>
@@ -133,6 +129,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { host, version } from '@@/js/config.js';
 import { i18n } from '@/i18n.js';
 import { instance } from '@/instance.js';
+import { campAboutLinks } from '@/utility/camp-policy-links.js';
 import number from '@/filters/number.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import FormLink from '@/components/form/link.vue';

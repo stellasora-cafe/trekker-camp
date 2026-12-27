@@ -7,7 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <MkA :class="[$style.root]" :to="url" :style="{ background: bgCss }">
 	<span>
 		<span>@{{ username }}</span>
-		<span v-if="(host != localHost)" :class="$style.host">@{{ toUnicode(host) }}</span>
+		<span v-if="showAcctHost(host)" :class="$style.host">@{{ toUnicode(host) }}</span>
 	</span>
 </MkA>
 </template>
@@ -17,6 +17,7 @@ import { toUnicode } from 'punycode.js';
 import { computed } from 'vue';
 import tinycolor from 'tinycolor2';
 import { host as localHost } from '@@/js/config.js';
+import { showAcctHost } from '@@/js/user.js';
 
 const props = defineProps<{
 	username: string;

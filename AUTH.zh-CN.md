@@ -22,6 +22,37 @@
 
 Agent 使用开放平台签发的专用密钥和 `X-Camp-Client: agent-v1` 调用 `/api/agent/v1`。接入流程、账号限额及接口清单见[营地开放平台指南](DEVELOPER-API.zh-CN.md)。
 
+### 尘沙工具箱 NoyaBox
+
+工具箱使用系统浏览器完成 OAuth 授权。用户在营地确认读取和同步权限后，工具箱获取仅限游戏资料的令牌。首次发现新的区服与 UID 组合时，工具箱会询问是否绑定。绑定和重新绑定的资料默认仅自己可见，公开内容由玩家在营地个人资料页逐项设置。
+
+1. 在本机监听 `http://127.0.0.1:<端口>/callback`，从 47631 到 47635 选择一个可用端口。客户端标识及元数据地址为 `https://camp.stellasora.cafe/oauth/noyabox.json`。营地只接受元数据列出的完整回调地址。
+2. 在浏览器发起 `GET /oauth/authorize`，带上 `response_type=code`、`client_id`、`redirect_uri`、随机 `state`、PKCE 的 `code_challenge` 和 `code_challenge_method=S256`。工具箱请求的 `scope` 是 `read:game-profiles write:game-profiles`。使用此客户端标识请求其他权限会被拒绝。
+3. 校验回调路径、`state` 和 `iss=https://camp.stellasora.cafe`。用户拒绝时结束流程。收到授权码后以表单格式请求 `POST /oauth/token`，提交 `grant_type=authorization_code`、`code`、`code_verifier` 以及原来的 `client_id` 和 `redirect_uri`。公共客户端无需提供客户端密钥。
+4. 兑换和后续 API 请求均带 `X-Camp-Client: third-party-v1`。已授权请求另带 `Authorization: Bearer <access_token>`。撤销令牌后，工具箱停止同步并提示重新连接。撤权不会删除云端档案。
+
+#### 游戏资料接口
+
+以下路径均使用 `POST /api/game-profiles/<操作>`，请求体为 JSON。账号以令牌对应的营地用户为准。同一区服可绑定多个 UID，同一 UID 也可由不同营地用户独立同步。客户端应按营地用户、绑定 ID 和版本分别保存待上传的数据。
+
+| 操作 | 调用条件 | 请求与结果 |
+| --- | --- | --- |
+| `list` | 读取权限 | 发送 `{}`，返回 `ownerId`、`username` 和 `profiles`，包含已解绑的档案 |
+| `bind` | 读取及写入权限 | 发送 `region` 和字符串 `uid`，返回绑定摘要，含 `id`、`revision` 和 `active` |
+| `sync` | 读取及写入权限 | 发送 `id`、`revision` 与本次观测的数据，返回合并后的完整快照。只发送前两项即可恢复数据 |
+| `unbind` | 写入权限 | 发送 `id` 和 `revision`，隐藏资料并永久保留历史，直到本人另行删除 |
+| `show` | 允许匿名访问 | 发送 `userId`，可选 `cardId`。服务端按访客身份过滤。设置 `summary: true` 可略去抽卡和好感度明细及排行 |
+| `update` | 仅营地本人会话 | 发送 `id`、`revision` 以及 `visibility` 或 `primary: true`，设置分项可见范围或主资料卡 |
+| `delete` | 仅营地本人会话 | 发送已解绑档案的 `id` 和最新 `revision`，永久删除该用户的这份云端档案 |
+
+区服代码为 `cn`、`bili`、`jp`、`tw`、`intl`、`kr`。解绑或重新绑定后 `revision` 会变化。若收到 HTTP 409 和 `STALE_GAME_PROFILE`，停止该版本的上传并刷新列表，切勿将旧队列改为新版本重放。
+
+- `profile` 搭配 `profileAt`，`affinity` 搭配 `affinityAt`。时间均为 Unix 毫秒。资料按字段合并，缺少的字段保持原值。好感度只接收包含所有已知旅人 ID 的较新快照，避免游戏加载时丢失旅人。
+- `history` 每批含 `category`、`gid`、Unix 秒 `time` 和 `ids`。同一类别、卡池和时间的抽卡按物品及其出现次数识别，顺序不同也能去重。相同批次保留任一来源观测到的最大份数。单次请求体上限 1 MiB，分批时应将相同批次放在同一请求中。
+- 可见范围为 `private`、`followers` 和 `public`。整张卡的 `card` 与各字段同时生效。分享前以匿名身份调用 `show` 并指定 `audience: "public"`，只使用返回的可见内容。指定 `audience` 只能收窄权限。
+
+协议字段与限制见[游戏资料结构](packages/backend/src/core/game-profiles/schema.ts)，授权、恢复、解绑和访客过滤的可运行示例见[端到端测试](packages/backend/test/e2e/game-profiles.ts)。
+
 ### 桌面版本握手
 
 客户端首次启动和检查前端更新时，请求 `GET /_desktop/frontend/manifest.json`，并发送：

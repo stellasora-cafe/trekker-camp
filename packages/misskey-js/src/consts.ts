@@ -50,6 +50,8 @@ export const followersVisibilities = ['public', 'followers', 'private'] as const
 export const permissions = [
 	'read:account',
 	'write:account',
+	'read:game-profiles',
+	'write:game-profiles',
 	'read:blocks',
 	'write:blocks',
 	'read:drive',

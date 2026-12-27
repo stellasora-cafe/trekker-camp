@@ -65,7 +65,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 								:leaveToClass="$style.transition_flip_leaveTo"
 								mode="default"
 							>
-								<template v-if="useAvatarAsStone">
+								<template v-if="useAvatarAsStone && blackUser.avatarUrl && whiteUser.avatarUrl">
 									<img v-if="stone === true" :class="$style.boardCellStone" :src="blackUser.avatarUrl ?? undefined"/>
 									<img v-else-if="stone === false" :class="$style.boardCellStone" :src="whiteUser.avatarUrl ?? undefined"/>
 								</template>

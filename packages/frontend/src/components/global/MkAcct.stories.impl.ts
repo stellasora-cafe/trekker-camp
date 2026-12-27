@@ -7,6 +7,7 @@
 import type { StoryObj } from '@storybook/vue3';
 import { userDetailed } from '../../../.storybook/fakes.js';
 import MkAcct from './MkAcct.vue';
+import { host } from '@@/js/config.js';
 export const Default = {
 	render(args) {
 		return {
@@ -38,12 +39,11 @@ export const Default = {
 		layout: 'centered',
 	},
 } satisfies StoryObj<typeof MkAcct>;
-export const Detail = {
+export const ExplicitLocalHost = {
 	...Default,
 	args: {
 		...Default.args,
-		user: userDetailed(),
-		detail: true,
+		user: { ...userDetailed(), host },
 	},
 } satisfies StoryObj<typeof MkAcct>;
 export const Long = {

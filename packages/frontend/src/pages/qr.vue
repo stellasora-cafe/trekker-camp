@@ -6,8 +6,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <div :class="$style.root" class="_pageScrollable">
 	<div class="_spacer" :class="$style.main">
-		<MkButton v-if="read" :class="$style.button" rounded @click="read = false"><i class="ti ti-qrcode"></i> {{ i18n.ts._qr.showTabTitle }}</MkButton>
-		<MkButton v-else :class="$style.button" rounded @click="read = true"><i class="ti ti-scan"></i> {{ i18n.ts._qr.readTabTitle }}</MkButton>
+		<MkButton v-if="read" :class="$style.button" rounded @click="read = false"><i aria-hidden="true" class="ti ti-qrcode"></i> {{ i18n.ts._qr.showTabTitle }}</MkButton>
+		<MkButton v-else :class="$style.button" rounded @click="read = true"><i aria-hidden="true" class="ti ti-scan"></i> {{ i18n.ts._qr.readTabTitle }}</MkButton>
 
 		<MkQrRead v-if="read"/>
 		<MkQrShow v-else/>
@@ -17,7 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { defineAsyncComponent, ref, shallowRef } from 'vue';
+import { defineAsyncComponent, ref } from 'vue';
 import MkQrShow from './qr.show.vue';
 import { definePage } from '@/page.js';
 import { i18n } from '@/i18n.js';

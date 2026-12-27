@@ -11,7 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<MkAvatar class="avatar" :user="user" indicator link preview/>
 				<div class="body">
 					<span class="name"><MkUserName class="name" :user="user"/></span>
-					<span class="sub"><span class="acct _monospace">@{{ acct(user) }}</span></span>
+					<span class="sub"><span class="acct _monospace">@{{ displayAcct(user) }}</span></span>
 					<span class="state">
 						<span v-if="suspended" class="suspended">Suspended</span>
 						<span v-if="silenced" class="silenced">Silenced</span>
@@ -221,7 +221,7 @@ import MkFileListForAdmin from '@/components/MkFileListForAdmin.vue';
 import MkInfo from '@/components/MkInfo.vue';
 import * as os from '@/os.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
-import { acct } from '@@/js/user.js';
+import { displayAcct } from '@@/js/user.js';
 import { definePage } from '@/page.js';
 import { i18n } from '@/i18n.js';
 import { useMkSelect } from '@/composables/use-mkselect.js';
@@ -568,7 +568,7 @@ const headerTabs = computed(() => isSystem.value ? [{
 }]);
 
 definePage(() => ({
-	title: user.value ? acct(user.value) : i18n.ts.userInfo,
+	title: user.value ? displayAcct(user.value) : i18n.ts.userInfo,
 	icon: 'ti ti-user-exclamation',
 }));
 </script>

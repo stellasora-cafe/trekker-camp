@@ -12,10 +12,10 @@ import { offline, isDesktopClient, serverAvailable, serverUnavailable, observeMa
 import { offlineContentCache } from '@/utility/offline-cache.js';
 export const pendingApiRequestsCount = ref(0);
 
-async function requestApi(endpoint: string, data: Record<string, unknown>, method: 'GET' | 'POST', signal?: AbortSignal): Promise<unknown> {
+async function requestApi(endpoint: string, data: Record<string, unknown>, method: 'GET' | 'POST', signal?: AbortSignal, policy?: 'network-only'): Promise<unknown> {
 	const desktop = isDesktopClient();
 	const accountId = data.i == null ? null : $i && data.i === $i.token ? $i.id : undefined;
-	const cacheable = desktop && accountId !== undefined && offlineContentCache.accepts(endpoint);
+	const cacheable = policy !== 'network-only' && desktop && accountId !== undefined && offlineContentCache.accepts(endpoint);
 	const cachedOrFail = async (error: unknown): Promise<unknown> => {
 		if (cacheable) {
 			const cached = await offlineContentCache.read(window.location.origin, accountId, endpoint, data);
@@ -75,13 +75,14 @@ export function misskeyApi<
 	data: P & { i?: string | null; } = {} as any,
 	token?: string | null | undefined,
 	signal?: AbortSignal,
+	policy?: 'network-only',
 ): Promise<_ResT> {
 	if (endpoint.includes('://')) throw new Error('invalid endpoint');
 	const body = { ...data } as Record<string, unknown>;
 	if ($i) body.i = $i.token;
 	if (token !== undefined) body.i = token;
 	pendingApiRequestsCount.value++;
-	return requestApi(endpoint, body, 'POST', signal).finally(() => { pendingApiRequestsCount.value--; }) as Promise<_ResT>;
+	return requestApi(endpoint, body, 'POST', signal, policy).finally(() => { pendingApiRequestsCount.value--; }) as Promise<_ResT>;
 }
 
 // Implements Misskey.api.ApiClient.request

@@ -65,10 +65,11 @@ function build(): Record<Language, Locale> {
 	}, {} as Locales);
 
 	removeEmpty(locales);
+	const camp = JSON.parse(fs.readFileSync(new URL('./locales/camp.json', metaUrl), 'utf-8')) as Partial<Locales>;
 
 	return Object.entries(locales).reduce<Record<Language, Locale>>((a, [k, v]) => {
 		const key = k as Language;
-		a[key] = merge<Locale>(locales[defaultLanguage], v);
+		a[key] = merge<Locale>(locales[defaultLanguage], v, camp[key]);
 
 		return a;
 	}, {} as Record<Language, Locale>);

@@ -15,7 +15,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<div class="body">
 							<div class="name">
 								<MkA v-user-preview="displayUser(req).id" class="name" :to="userPage(displayUser(req))"><MkUserName :user="displayUser(req)"/></MkA>
-								<p class="acct">@{{ acct(displayUser(req)) }}</p>
+								<p class="acct">@{{ displayAcct(displayUser(req)) }}</p>
 							</div>
 							<div v-if="tab === 'list' && displayUser(req).host == null" class="commands">
 								<MkButton class="command" rounded primary @click="accept(displayUser(req))"><i class="ti ti-check"></i> {{ i18n.ts.accept }}</MkButton>
@@ -38,7 +38,7 @@ import * as Misskey from 'misskey-js';
 import { computed, markRaw, ref, watch } from 'vue';
 import MkPagination from '@/components/MkPagination.vue';
 import MkButton from '@/components/MkButton.vue';
-import { userPage, acct } from '@@/js/user.js';
+import { userPage, displayAcct } from '@@/js/user.js';
 import * as os from '@/os.js';
 import { i18n } from '@/i18n.js';
 import { definePage } from '@/page.js';

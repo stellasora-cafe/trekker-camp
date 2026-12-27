@@ -22,7 +22,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 							<div class="title">
 								<MkUserName class="name" :user="user" :nowrap="true"/>
 								<div class="bottom">
-									<span class="username"><MkAcct :user="user" :detail="true"/></span>
+									<span class="username"><MkAcct :user="user"/></span>
 									<span v-if="user.isLocked"><i class="ti ti-lock"></i></span>
 									<span v-if="user.isBot"><i class="ti ti-robot"></i></span>
 									<button v-if="$i && !isEditingMemo && !memoDraft" class="_button add-note-button" @click="showMemoTextarea">
@@ -40,7 +40,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<div class="title">
 							<MkUserName :user="user" :nowrap="false" class="name"/>
 							<div class="bottom">
-								<span class="username"><MkAcct :user="user" :detail="true"/></span>
+								<span class="username"><MkAcct :user="user"/></span>
 								<span v-if="user.isLocked"><i class="ti ti-lock"></i></span>
 								<span v-if="user.isBot"><i class="ti ti-robot"></i></span>
 							</div>
@@ -124,6 +124,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 								<span>{{ i18n.ts.followers }}</span>
 							</MkA>
 						</div>
+						<GameProfiles v-if="user.host == null && !user.username.includes('.')" :key="user.id" :userId="user.id"/>
 					</div>
 				</div>
 
@@ -200,6 +201,7 @@ function calcAge(birthdate: string): number {
 	return yearDiff;
 }
 
+const GameProfiles = defineAsyncComponent(() => import('./game-profiles.vue'));
 const XFiles = defineAsyncComponent(() => import('./index.files.vue'));
 const XActivity = defineAsyncComponent(() => import('./index.activity.vue'));
 const XTimeline = defineAsyncComponent(() => import('./index.timeline.vue'));

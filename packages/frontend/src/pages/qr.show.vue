@@ -1,223 +1,81 @@
 <!--
-SPDX-FileCopyrightText: syuilo and misskey-project
+SPDX-FileCopyrightText: trekker-camp contributors
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
 <div :class="$style.root">
-	<div :class="[$style.content]">
-		<button
-			v-flip type="button" class="_button" :disabled="!canShare" :aria-label="i18n.ts.share" :style="{
-				'cursor': canShare ? 'pointer' : 'default',
-			}"
-			:class="$style.qr" @click="share"
-			v-html="qrSvg"
-		></button>
-		<div v-flip :class="$style.user">
-			<MkAvatar :class="$style.avatar" :user="$i" :indicator="false"/>
-			<div>
-				<div :class="$style.name"><MkCondensedLine :minScale="2 / 3"><MkUserName :user="$i" :nowrap="true"/></MkCondensedLine></div>
-				<div><MkCondensedLine :minScale="2 / 3">{{ acct }}</MkCondensedLine></div>
-			</div>
-		</div>
-		<button v-if="deviceMotionPermissionNeeded" v-flip type="button" class="_button" :class="$style.logo" @click="requestDeviceMotion">
-			<img v-if="!logoFailed" :key="logoUrl" :src="logoUrl" :alt="i18n.ts._aboutCamp.name" @error="logoFailed = true"/>
-			<span v-else>{{ i18n.ts._aboutCamp.name }}</span>
-		</button>
-		<div v-else v-flip :class="$style.logo">
-			<img v-if="!logoFailed" :key="logoUrl" :src="logoUrl" :alt="i18n.ts._aboutCamp.name" @error="logoFailed = true"/>
-			<span v-else>{{ i18n.ts._aboutCamp.name }}</span>
-		</div>
-	</div>
+	<MkSharePanel :target="target" :rotated="rotated" :class="$style.panel">
+		<template #controls>
+			<button type="button" class="_button" :class="$style.rotate" :aria-label="i18n.ts._qr.rotateCard" :aria-pressed="rotated" @click="rotate">
+				<i aria-hidden="true" class="ti ti-rotate"></i>
+			</button>
+		</template>
+	</MkSharePanel>
 </div>
 </template>
 
 <script lang="ts" setup>
-import tinycolor from 'tinycolor2';
-import { qrcode } from 'etiket/qr';
-import { computed, ref, watch, onMounted, onUnmounted } from 'vue';
-import { url, host } from '@@/js/config.js';
-import type { Directive } from 'vue';
-import { instance } from '@/instance.js';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import MkSharePanel from '@/components/MkSharePanel.vue';
 import { ensureSignin } from '@/i.js';
-import { userPage, userName } from '@@/js/user.js';
-import { store } from '@/store.js';
-import { getStaticImageUrl } from '@/utility/media-proxy.js';
 import { i18n } from '@/i18n.js';
-import { qrOptions } from '@/utility/qr-code.js';
+import { profileShareTarget } from '@/utility/share.js';
 
 const $i = ensureSignin();
-const logoFailed = ref(false);
-const logoUrl = computed(() => `/client-assets/trekker-camp/branding/wordmark-${store.s.darkMode ? 'light' : 'dark'}-v1.png`);
+const target = computed(() => profileShareTarget($i));
+const rotated = ref(false);
+const motion = window.DeviceOrientationEvent as typeof DeviceOrientationEvent & { requestPermission?: () => Promise<PermissionState> } | undefined;
 
-const acct = computed(() => `@${$i.username}@${host}`);
-const userProfileUrl = computed(() => userPage($i, undefined, true));
-const shareData = computed(() => ({
-	title: i18n.tsx._qr.shareTitle({ name: userName($i), acct: acct.value }),
-	text: i18n.ts._qr.shareText,
-	url: userProfileUrl.value,
-}));
-const canShare = computed(() => navigator.canShare && navigator.canShare(shareData.value));
-
-const qrColor = computed(() => tinycolor(instance.themeColor ?? '#86b300'));
-const qrHsl = computed(() => qrColor.value.toHsl());
-
-function share() {
-	if (!canShare.value) return;
-	return navigator.share(shareData.value);
-}
-
-const qrSvg = computed(() => {
-	return qrcode(`${url}/users/${$i.id}`, {
-		...qrOptions,
-		size: 600,
-		margin: 3,
-		color: tinycolor(`hsl(${qrHsl.value.h}, 100, 18)`).toRgbString(),
-		background: tinycolor(`hsl(${qrHsl.value.h}, 100, 97)`).toRgbString(),
-		logo: {
-			imageUrl: instance.iconUrl ? getStaticImageUrl(instance.iconUrl) : `${url}/favicon.ico`,
-			size: 0.25,
-			margin: 16,
-		},
-	});
-});
-
-//#region flip
-const THRESHOLD = -3;
-// @ts-expect-error TS(2339)
-const deviceMotionPermissionNeeded = window.DeviceMotionEvent && typeof window.DeviceMotionEvent.requestPermission === 'function';
-const flipEls: Set<Element> = new Set();
-const flip = ref(false);
+// Flip only the card when showing it across the table, leaving the controls facing the owner.
+let upsideDown = false;
 
 function handleOrientationChange(event: DeviceOrientationEvent) {
-	const isUpsideDown = event.beta ? event.beta < THRESHOLD : false;
-	flip.value = isUpsideDown;
+	if (event.beta == null || Math.abs(event.beta) < 3) return;
+	const next = event.beta < 0;
+	if (upsideDown !== next) {
+		upsideDown = next;
+		rotated.value = next;
+	}
 }
 
-watch(flip, (newState) => {
-	flipEls.forEach(el => {
-		el.classList.toggle('_qrShowFlipFliped', newState);
-	});
-});
-
-function requestDeviceMotion() {
-	if (!deviceMotionPermissionNeeded) return;
-	// @ts-expect-error TS(2339)
-	window.DeviceMotionEvent.requestPermission()
-		.then((response: string) => {
-			if (response === 'granted') {
-				window.addEventListener('deviceorientation', handleOrientationChange);
-			}
-		})
-		.catch(console.error);
+function rotate() {
+	rotated.value = !rotated.value;
+	if (motion?.requestPermission) void motion.requestPermission().catch(() => {});
 }
 
-onMounted(() => {
-	window.addEventListener('deviceorientation', handleOrientationChange);
-});
-
-onUnmounted(() => {
-	window.removeEventListener('deviceorientation', handleOrientationChange);
-});
-
-const vFlip = {
-	mounted(el: Element) {
-		flipEls.add(el);
-		el.classList.add('_qrShowFlip');
-	},
-	unmounted(el: Element) {
-		el.classList.remove('_qrShowFlip');
-		flipEls.delete(el);
-	},
-} as Directive;
-//#endregion
+onMounted(() => window.addEventListener('deviceorientation', handleOrientationChange));
+onUnmounted(() => window.removeEventListener('deviceorientation', handleOrientationChange));
 </script>
 
 <style lang="scss" module>
-$s1: 14px;
-$s2: 21px;
-$s3: 28px;
-$avatarSize: 58px;
-
 .root {
-	position: relative;
+	display: flex;
 	flex: 1;
-	display: flex;
-	flex-direction: column;
+	align-items: center;
 	justify-content: center;
 }
 
-.content {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
+.panel {
+	width: min(100%, 468px);
+	box-sizing: border-box;
+	margin-block: auto;
+	padding: clamp(12px, 3vw, 22px);
+	border-radius: var(--MI-radius);
+	background: var(--MI_THEME-panel);
 }
 
-.qr {
-	position: relative;
-	margin: 0 auto;
-	width: 100%;
-	max-width: 230px;
-	border-radius: 12px;
-	overflow: clip;
-	aspect-ratio: 1;
+.rotate {
+	position: absolute;
+	top: 8px;
+	right: 8px;
+	width: 40px;
+	height: 40px;
+	border-radius: 50%;
+	color: var(--MI_THEME-fg);
+	background: var(--MI_THEME-panel);
+	box-shadow: 0 2px 8px var(--MI_THEME-shadow);
 
-	> svg {
-		position: absolute;
-		top: 0;
-		left: 0;
-		width: 100%;
-		height: 100%;
-	}
-}
-
-.user {
-	display: flex;
-	flex-direction: column;
-	margin: $s3 auto;
-	justify-content: center;
-	align-items: center;
-	text-align: center;
-	overflow: visible;
-	width: fit-content;
-	max-width: 100%;
-}
-
-.avatar {
-	width: $avatarSize;
-	height: $avatarSize;
-	margin-bottom: 16px;
-}
-
-.name {
-	font-weight: bold;
-	font-size: 110%;
-}
-
-.logo {
-	width: 180px;
-	margin: $s3 auto 0;
-	text-align: center;
-
-	> img {
-		display: block;
-		width: 100%;
-		height: auto;
-	}
-}
-</style>
-
-<style lang="scss">
-/*
- * useCssModuleで$styleを読み込みたかったが、rollupでのunwindが壊れてしまうらしく失敗。
- * グローバルにクラスを定義することでお茶を濁す。
- */
-._qrShowFlip {
-	transition: rotate .3s linear, scale .3s .15s step-start;
-}
-
-._qrShowFlipFliped {
-	scale: -1 1;
-  rotate: x 180deg;
+	&:hover { background: var(--MI_THEME-buttonHoverBg); }
 }
 </style>

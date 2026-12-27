@@ -2463,6 +2463,71 @@ export type paths = {
          */
         post: operations['gallery___posts___update'];
     };
+    '/game-profiles/bind': {
+        /**
+         * game-profiles/bind
+         * @description Bind a region and game UID to this camp account after confirmation. Rebinding retained data resets visibility to private.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:game-profiles*
+         */
+        post: operations['game-profiles___bind'];
+    };
+    '/game-profiles/delete': {
+        /**
+         * game-profiles/delete
+         * @description Permanently remove an inactive archive from the signed-in account. Unbind it first.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes*
+         */
+        post: operations['game-profiles___delete'];
+    };
+    '/game-profiles/list': {
+        /**
+         * game-profiles/list
+         * @description Identify the authorizing camp account and list only its own game bindings, including inactive archives.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *read:game-profiles*
+         */
+        post: operations['game-profiles___list'];
+    };
+    '/game-profiles/show': {
+        /**
+         * game-profiles/show
+         * @description Read cards filtered for the viewer. Audience can only narrow access. Summary omits history, ranking and affinity arrays.
+         *
+         *     **Credential required**: *No* / **Permission**: *read:game-profiles*
+         */
+        post: operations['game-profiles___show'];
+    };
+    '/game-profiles/sync': {
+        /**
+         * game-profiles/sync
+         * @description Exchange observed game data for the merged snapshot. Send Unix milliseconds for profileAt and affinityAt, Unix seconds for draw groups. An empty update restores a device.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:game-profiles*
+         */
+        post: operations['game-profiles___sync'];
+    };
+    '/game-profiles/unbind': {
+        /**
+         * game-profiles/unbind
+         * @description Stop synchronization and hide this card while retaining its archive. Earlier revisions stop working immediately.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:game-profiles*
+         */
+        post: operations['game-profiles___unbind'];
+    };
+    '/game-profiles/update': {
+        /**
+         * game-profiles/update
+         * @description Set field visibility or select the primary card for this signed-in camp account.
+         *
+         *     **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+         *     **Credential required**: *Yes*
+         */
+        post: operations['game-profiles___update'];
+    };
     '/get-avatar-decorations': {
         /**
          * get-avatar-decorations
@@ -26385,6 +26450,752 @@ export interface operations {
                 };
                 content: {
                     'application/json': components['schemas']['GalleryPost'];
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'game-profiles___bind': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** @enum {string} */
+                    region: 'cn' | 'bili' | 'jp' | 'tw' | 'intl' | 'kr';
+                    uid: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        id: string;
+                        revision: number;
+                        /** @enum {string} */
+                        region: 'cn' | 'bili' | 'jp' | 'tw' | 'intl' | 'kr';
+                        uid: string;
+                        active: boolean;
+                        nickname?: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'game-profiles___delete': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    id: string;
+                    revision: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (without any results) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'game-profiles___list': {
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        ownerId: string;
+                        username: string;
+                        profiles: {
+                            id: string;
+                            revision: number;
+                            /** @enum {string} */
+                            region: 'cn' | 'bili' | 'jp' | 'tw' | 'intl' | 'kr';
+                            uid: string;
+                            active: boolean;
+                            nickname?: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'game-profiles___show': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** Format: misskey:id */
+                    userId: string;
+                    cardId?: string;
+                    /** @enum {string} */
+                    audience?: 'public' | 'followers';
+                    summary?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        profiles: {
+                            id: string;
+                            active: boolean;
+                            primary: boolean;
+                            revision?: number;
+                            uid?: string;
+                            /** @enum {string} */
+                            region?: 'cn' | 'bili' | 'jp' | 'tw' | 'intl' | 'kr';
+                            visibility?: {
+                                /** @enum {string} */
+                                card: 'private' | 'followers' | 'public';
+                                /** @enum {string} */
+                                uid: 'private' | 'followers' | 'public';
+                                /** @enum {string} */
+                                region: 'private' | 'followers' | 'public';
+                                /** @enum {string} */
+                                nickname: 'private' | 'followers' | 'public';
+                                /** @enum {string} */
+                                level: 'private' | 'followers' | 'public';
+                                /** @enum {string} */
+                                avatarId: 'private' | 'followers' | 'public';
+                                /** @enum {string} */
+                                appellation: 'private' | 'followers' | 'public';
+                                /** @enum {string} */
+                                signature: 'private' | 'followers' | 'public';
+                                /** @enum {string} */
+                                titles: 'private' | 'followers' | 'public';
+                                /** @enum {string} */
+                                members: 'private' | 'followers' | 'public';
+                                /** @enum {string} */
+                                stats: 'private' | 'followers' | 'public';
+                                /** @enum {string} */
+                                history: 'private' | 'followers' | 'public';
+                                /** @enum {string} */
+                                ranking: 'private' | 'followers' | 'public';
+                                /** @enum {string} */
+                                affinity: 'private' | 'followers' | 'public';
+                                /** @enum {string} */
+                                updatedAt: 'private' | 'followers' | 'public';
+                            };
+                            updatedAt?: number;
+                            profile?: {
+                                nickname?: string;
+                                level?: number;
+                                avatarId?: number;
+                                showSkinId?: number;
+                                frameId?: number;
+                                appellation?: string;
+                                titlePrefix?: number;
+                                titleSuffix?: number;
+                                signature?: string;
+                                titles?: {
+                                    id: number;
+                                    name?: string;
+                                    level?: number;
+                                }[];
+                                members?: {
+                                    id: number;
+                                    name?: string;
+                                    level?: number;
+                                    skinId?: number;
+                                }[];
+                            };
+                            stats?: {
+                                total: number;
+                                pools: {
+                                    category: number;
+                                    count: number;
+                                }[];
+                            };
+                            history?: {
+                                category: number;
+                                gid: number;
+                                time: number;
+                                ids: number[];
+                            }[];
+                            affinity?: {
+                                id: number;
+                                name: string;
+                                level: number;
+                                exp: number;
+                                need: number;
+                                favorite: boolean;
+                                ratio: number;
+                            }[];
+                            ranking?: {
+                                id: number;
+                                name: string;
+                                level: number;
+                            }[];
+                            available: ('history' | 'affinity' | 'ranking')[];
+                        }[];
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'game-profiles___sync': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    id: string;
+                    revision: number;
+                    profile?: {
+                        nickname?: string;
+                        level?: number;
+                        avatarId?: number;
+                        showSkinId?: number;
+                        frameId?: number;
+                        appellation?: string;
+                        titlePrefix?: number;
+                        titleSuffix?: number;
+                        signature?: string;
+                        titles?: {
+                            id: number;
+                            level?: number;
+                            name?: string;
+                        }[];
+                        members?: {
+                            id: number;
+                            skinId?: number;
+                            name?: string;
+                            level?: number;
+                        }[];
+                    };
+                    profileAt?: number;
+                    affinity?: {
+                        id: number;
+                        name: string;
+                        level: number;
+                        exp: number;
+                        need: number;
+                        favorite: boolean;
+                        ratio: number;
+                    }[];
+                    affinityAt?: number;
+                    history?: {
+                        category: number;
+                        gid: number;
+                        time: number;
+                        ids: number[];
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        id: string;
+                        revision: number;
+                        /** @enum {string} */
+                        region: 'cn' | 'bili' | 'jp' | 'tw' | 'intl' | 'kr';
+                        uid: string;
+                        active: boolean;
+                        nickname?: string;
+                        profile?: {
+                            nickname?: string;
+                            level?: number;
+                            avatarId?: number;
+                            showSkinId?: number;
+                            frameId?: number;
+                            appellation?: string;
+                            titlePrefix?: number;
+                            titleSuffix?: number;
+                            signature?: string;
+                            titles?: {
+                                id: number;
+                                name?: string;
+                                level?: number;
+                            }[];
+                            members?: {
+                                id: number;
+                                name?: string;
+                                level?: number;
+                                skinId?: number;
+                            }[];
+                        };
+                        profileAt?: number;
+                        affinity?: {
+                            id: number;
+                            name: string;
+                            level: number;
+                            exp: number;
+                            need: number;
+                            favorite: boolean;
+                            ratio: number;
+                        }[];
+                        affinityAt?: number;
+                        history: {
+                            category: number;
+                            gid: number;
+                            time: number;
+                            ids: number[];
+                        }[];
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'game-profiles___unbind': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    id: string;
+                    revision: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (without any results) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'game-profiles___update': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    id: string;
+                    revision: number;
+                    /** @constant */
+                    primary?: true;
+                    visibility?: {
+                        /** @enum {string} */
+                        card?: 'private' | 'followers' | 'public';
+                        /** @enum {string} */
+                        uid?: 'private' | 'followers' | 'public';
+                        /** @enum {string} */
+                        region?: 'private' | 'followers' | 'public';
+                        /** @enum {string} */
+                        nickname?: 'private' | 'followers' | 'public';
+                        /** @enum {string} */
+                        level?: 'private' | 'followers' | 'public';
+                        /** @enum {string} */
+                        avatarId?: 'private' | 'followers' | 'public';
+                        /** @enum {string} */
+                        appellation?: 'private' | 'followers' | 'public';
+                        /** @enum {string} */
+                        signature?: 'private' | 'followers' | 'public';
+                        /** @enum {string} */
+                        titles?: 'private' | 'followers' | 'public';
+                        /** @enum {string} */
+                        members?: 'private' | 'followers' | 'public';
+                        /** @enum {string} */
+                        stats?: 'private' | 'followers' | 'public';
+                        /** @enum {string} */
+                        history?: 'private' | 'followers' | 'public';
+                        /** @enum {string} */
+                        ranking?: 'private' | 'followers' | 'public';
+                        /** @enum {string} */
+                        affinity?: 'private' | 'followers' | 'public';
+                        /** @enum {string} */
+                        updatedAt?: 'private' | 'followers' | 'public';
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description OK (without any results) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
                 };
             };
             /** @description Client error */

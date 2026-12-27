@@ -12,6 +12,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<h1>{{ i18n.ts._aboutCamp.name }}</h1>
 				<p>{{ i18n.ts._aboutCamp.description }}</p>
 				<p :class="$style.version">{{ i18n.ts.version }} {{ version }}</p>
+				<div class="_buttonsCenter">
+					<a v-for="policy in campAboutLinks" :key="policy.key" :href="policy.href" class="_link" target="_blank" rel="noopener noreferrer">{{ policy.label }} <i class="ti ti-external-link" aria-hidden="true"></i></a>
+				</div>
 			</section>
 			<a href="https://github.com/stellasora-cafe" target="_blank" rel="noopener noreferrer" class="_panel" :class="$style.identity">
 				<img src="https://avatars.githubusercontent.com/u/356607548?v=4" alt="" width="48" height="48"/>
@@ -37,6 +40,7 @@ import { version } from '@@/js/config.js';
 import FormLink from '@/components/form/link.vue';
 import { i18n } from '@/i18n.js';
 import { definePage } from '@/page.js';
+import { campAboutLinks } from '@/utility/camp-policy-links.js';
 
 definePage(() => ({ title: i18n.ts.aboutCamp, icon: 'ti ti-info-circle' }));
 </script>

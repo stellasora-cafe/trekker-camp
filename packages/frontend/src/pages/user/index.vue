@@ -28,7 +28,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { defineAsyncComponent, computed, watch, ref } from 'vue';
 import * as Misskey from 'misskey-js';
-import { acct as getAcct } from '@@/js/user.js';
+import { displayAcct } from '@@/js/user.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { definePage } from '@/page.js';
 import { i18n } from '@/i18n.js';
@@ -178,7 +178,7 @@ definePage(() => {
 		icon: 'ti ti-user',
 		...identity ? {
 			title: identity.name ? `${identity.name} (@${identity.username})` : `@${identity.username}`,
-			subtitle: `@${getAcct(identity)}`,
+			subtitle: `@${displayAcct(identity)}`,
 			userName: identity,
 			avatar: identity,
 			path: `/@${identity.username}`,

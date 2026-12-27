@@ -10,12 +10,19 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<MkAuthConfirm
 				ref="authRoot"
 				:name="name"
-				:icon="logo"
+				:icon="logo?.content"
+				:localIcon="logo?.dataset.local === 'true'"
 				:permissions="permissions"
 				:waitOnDeny="true"
 				@accept="onAccept"
 				@deny="onDeny"
-			/>
+			>
+				<template v-if="hasGameProfilesScope" #consentAdditionalInfo>
+					<div class="_buttonsCenter">
+						<a v-for="policy in campPolicyLinks" :key="policy.key" :href="policy.href" class="_link" target="_blank" rel="noopener noreferrer">{{ policy.label }} <i class="ti ti-external-link" aria-hidden="true"></i></a>
+					</div>
+				</template>
+			</MkAuthConfirm>
 		</div>
 	</div>
 </PageWithAnimBg>
@@ -23,6 +30,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import * as Misskey from 'misskey-js';
+import { campPolicyLinks } from '@/utility/camp-policy-links.js';
 import { definePage } from '@/page.js';
 import MkAuthConfirm from '@/components/MkAuthConfirm.vue';
 
@@ -32,9 +40,10 @@ if (transactionIdMeta) {
 }
 
 const name = window.document.querySelector<HTMLMetaElement>('meta[name="misskey:oauth:client-name"]')?.content;
-const logo = window.document.querySelector<HTMLMetaElement>('meta[name="misskey:oauth:client-logo"]')?.content;
+const logo = window.document.querySelector<HTMLMetaElement>('meta[name="misskey:oauth:client-logo"]');
 const heartlinkDelegationMeta = window.document.querySelector<HTMLMetaElement>('meta[name="misskey:oauth:heartlink-delegation"]')?.content;
 const permissions = window.document.querySelector<HTMLMetaElement>('meta[name="misskey:oauth:scope"]')?.content.split(' ').filter((p): p is typeof Misskey.permissions[number] => (Misskey.permissions as readonly string[]).includes(p)) ?? [];
+const hasGameProfilesScope = permissions.some(scope => scope === 'read:game-profiles' || scope === 'write:game-profiles');
 
 function doPost(token: string, decision: 'accept' | 'deny', heartlinkDelegation?: string) {
 	const form = window.document.createElement('form');

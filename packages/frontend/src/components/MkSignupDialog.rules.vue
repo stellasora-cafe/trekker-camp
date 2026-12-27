@@ -30,15 +30,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<MkSwitch :modelValue="agreeServerRules" style="margin-top: 16px;" @update:modelValue="updateAgreeServerRules">{{ i18n.ts.agree }}</MkSwitch>
 			</MkFolder>
 
-			<MkFolder v-if="availableTos || availablePrivacyPolicy" :defaultOpen="true">
-				<template #label>{{ tosPrivacyPolicyLabel }}</template>
+			<MkFolder :defaultOpen="true">
+				<template #label>{{ i18n.ts.tosAndPrivacyPolicy }}</template>
 				<template #suffix><i v-if="agreeTosAndPrivacyPolicy" class="ti ti-check" style="color: var(--MI_THEME-success)"></i></template>
 				<div class="_gaps_s">
-					<div v-if="availableTos"><a :href="instance.tosUrl ?? undefined" class="_link" target="_blank">{{ i18n.ts.termsOfService }} <i class="ti ti-external-link"></i></a></div>
-					<div v-if="availablePrivacyPolicy"><a :href="instance.privacyPolicyUrl ?? undefined" class="_link" target="_blank">{{ i18n.ts.privacyPolicy }} <i class="ti ti-external-link"></i></a></div>
+					<div v-for="policy in campPolicyLinks" :key="policy.key">
+						<a :href="policy.href" class="_link" target="_blank" rel="noopener noreferrer">{{ policy.label }} <i class="ti ti-external-link" aria-hidden="true"></i></a>
+					</div>
 				</div>
 
-				<MkSwitch :modelValue="agreeTosAndPrivacyPolicy" style="margin-top: 16px;" @update:modelValue="updateAgreeTosAndPrivacyPolicy">{{ i18n.ts.agree }}</MkSwitch>
+				<MkSwitch :modelValue="agreeTosAndPrivacyPolicy" style="margin-top: 16px;" data-testid="signup-rules-policies-agree" @update:modelValue="updateAgreeTosAndPrivacyPolicy">{{ i18n.ts.agree }}</MkSwitch>
 			</MkFolder>
 
 			<MkFolder :defaultOpen="true">
@@ -62,8 +63,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, ref } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import { instance } from '@/instance.js';
+import { campPolicyLinks } from '@/utility/camp-policy-links.js';
 import { i18n } from '@/i18n.js';
 import MkButton from '@/components/MkButton.vue';
 import MkFolder from '@/components/MkFolder.vue';
@@ -72,33 +74,21 @@ import MkInfo from '@/components/MkInfo.vue';
 import * as os from '@/os.js';
 
 const availableServerRules = instance.serverRules.length > 0;
-const availableTos = instance.tosUrl != null && instance.tosUrl !== '';
-const availablePrivacyPolicy = instance.privacyPolicyUrl != null && instance.privacyPolicyUrl !== '';
 
 const agreeServerRules = ref(false);
-const agreeTosAndPrivacyPolicy = ref(false);
+// A metadata refresh can change the linked documents while confirmation is open.
+const acceptedPolicies = shallowRef<typeof campPolicyLinks.value | null>(null);
+const agreeTosAndPrivacyPolicy = computed(() => acceptedPolicies.value === campPolicyLinks.value);
 const agreeNote = ref(false);
 
 const agreed = computed(() => {
-	return (!availableServerRules || agreeServerRules.value) && ((!availableTos && !availablePrivacyPolicy) || agreeTosAndPrivacyPolicy.value) && agreeNote.value;
+	return (!availableServerRules || agreeServerRules.value) && agreeTosAndPrivacyPolicy.value && agreeNote.value;
 });
 
 const emit = defineEmits<{
 	(ev: 'cancel'): void;
 	(ev: 'done'): void;
 }>();
-
-const tosPrivacyPolicyLabel = computed(() => {
-	if (availableTos && availablePrivacyPolicy) {
-		return i18n.ts.tosAndPrivacyPolicy;
-	} else if (availableTos) {
-		return i18n.ts.termsOfService;
-	} else if (availablePrivacyPolicy) {
-		return i18n.ts.privacyPolicy;
-	} else {
-		return '';
-	}
-});
 
 async function updateAgreeServerRules(v: boolean) {
 	if (v) {
@@ -116,17 +106,18 @@ async function updateAgreeServerRules(v: boolean) {
 
 async function updateAgreeTosAndPrivacyPolicy(v: boolean) {
 	if (v) {
+		const policies = campPolicyLinks.value;
 		const confirm = await os.confirm({
 			type: 'question',
 			title: i18n.ts.doYouAgree,
 			text: i18n.tsx.iHaveReadXCarefullyAndAgree({
-				x: tosPrivacyPolicyLabel.value,
+				x: i18n.ts.tosAndPrivacyPolicy,
 			}),
 		});
 		if (confirm.canceled) return;
-		agreeTosAndPrivacyPolicy.value = true;
+		acceptedPolicies.value = policies;
 	} else {
-		agreeTosAndPrivacyPolicy.value = false;
+		acceptedPolicies.value = null;
 	}
 }
 

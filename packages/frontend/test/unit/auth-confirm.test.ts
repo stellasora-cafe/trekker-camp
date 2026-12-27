@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/vue';
 import { host } from '@@/js/config.js';
 import MkAuthConfirm from '@/components/MkAuthConfirm.vue';
+import OAuth from '@/pages/oauth.vue';
 import { i18n } from '@/i18n.js';
 
 const mocks = vi.hoisted(() => ({
@@ -20,7 +21,8 @@ vi.mock('@/accounts.js', () => ({
 }));
 vi.mock('@/utility/misskey-api.js', () => ({ misskeyApi: mocks.api }));
 vi.mock('@/os.js', () => ({ popupMenu: vi.fn(), success: vi.fn() }));
-vi.mock('@/utility/media-proxy.js', () => ({ getProxiedImageUrl: (value: string) => value }));
+vi.mock('@/page.js', () => ({ definePage: vi.fn() }));
+vi.mock('@/utility/media-proxy.js', () => ({ getProxiedImageUrl: (value: string) => '/proxy?url=' + encodeURIComponent(value) }));
 vi.mock('@/components/MkButton.vue', () => ({ default: {
 	props: ['disabled'],
 	template: '<button :disabled="disabled"><slot /></button>',
@@ -28,6 +30,7 @@ vi.mock('@/components/MkButton.vue', () => ({ default: {
 
 const global = { stubs: {
 	MkLoading: true, MkAvatar: true,
+	PageWithAnimBg: { template: '<main><slot/></main>' },
 	MkUserName: { props: ['user'], template: '<span>{{ user.name }}</span>' },
 	MkAcct: { props: ['user'], template: '<span>@{{ user.username }}</span>' },
 } };
@@ -41,7 +44,48 @@ beforeEach(() => {
 	}));
 });
 
-afterEach(cleanup);
+afterEach(() => {
+	cleanup();
+	document.head.querySelector('meta[name="misskey:oauth:client-logo"]')?.remove();
+});
+
+describe('OAuth client artwork', () => {
+	const icon = new URL('/client-assets/camp/branding/noyabox-v1.png', window.location.origin).href;
+
+	function renderOAuth(local: boolean) {
+		const meta = document.createElement('meta');
+		meta.name = 'misskey:oauth:client-logo';
+		meta.content = icon;
+		if (local) meta.dataset.local = 'true';
+		document.head.append(meta);
+		return render(OAuth, { global });
+	}
+
+	test('uses the native icon on both steps and falls back if the asset is missing', async () => {
+		const view = renderOAuth(true);
+		expect(view.container.querySelector('img')?.src).toBe(icon);
+		await fireEvent.click(view.getByRole('radio', { name: /Current account/ }));
+		await fireEvent.click(view.getByRole('button', { name: i18n.ts.continue }));
+		await view.findByRole('button', { name: i18n.ts.accept });
+		const image = view.container.querySelector('img')!;
+		expect(image.src).toBe(icon);
+		await fireEvent.error(image);
+		expect(view.container.querySelector('.ti-apps')).toBeTruthy();
+		await fireEvent.click(view.getByRole('button', { name: i18n.ts.switchAccount }));
+		await view.findByRole('radio', { name: /Current account/ });
+		expect(view.container.querySelector('.ti-user')).toBeTruthy();
+		expect(view.emitted('accept')).toBeUndefined();
+	});
+
+	test('keeps third-party icons behind the proxy even when the URL matches', async () => {
+		const view = renderOAuth(false);
+		expect(view.container.querySelector('img')).toBeNull();
+		await fireEvent.click(view.getByRole('radio', { name: /Current account/ }));
+		await fireEvent.click(view.getByRole('button', { name: i18n.ts.continue }));
+		await view.findByRole('button', { name: i18n.ts.accept });
+		expect(view.container.querySelector('img')?.getAttribute('src')).toBe('/proxy?url=' + encodeURIComponent(icon));
+	});
+});
 
 describe('authorization account selection', () => {
 	test('loads only saved accounts on this host with a token and skips an unavailable account independently', async () => {

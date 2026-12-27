@@ -8,6 +8,7 @@ import { host } from '@@/js/config.js';
 import type { MenuItem } from '@/types/menu.js';
 import * as os from '@/os.js';
 import { instance } from '@/instance.js';
+import { campPolicyLinks } from '@/utility/camp-policy-links.js';
 import { i18n } from '@/i18n.js';
 import { $i } from '@/i.js';
 import { checkDesktopUpdates, desktopWindowMode, openDesktopAbout, openDesktopTool } from '@/utility/desktop-window.js';
@@ -136,29 +137,16 @@ export function openInstanceMenu(ev: PointerEvent) {
 		});
 	}
 
-	if (instance.tosUrl) {
+	for (const policy of campPolicyLinks.value) {
 		menuItems.push({
 			type: 'a',
-			text: i18n.ts.termsOfService,
-			icon: 'ti ti-notebook',
-			href: instance.tosUrl,
+			text: policy.label,
+			icon: policy.icon,
+			href: policy.href,
 			target: '_blank',
 		});
 	}
-
-	if (instance.privacyPolicyUrl) {
-		menuItems.push({
-			type: 'a',
-			text: i18n.ts.privacyPolicy,
-			icon: 'ti ti-shield-lock',
-			href: instance.privacyPolicyUrl,
-			target: '_blank',
-		});
-	}
-
-	if (instance.impressumUrl != null || instance.tosUrl != null || instance.privacyPolicyUrl != null) {
-		menuItems.push({ type: 'divider' });
-	}
+	menuItems.push({ type: 'divider' });
 
 	menuItems.push({
 		type: 'a',

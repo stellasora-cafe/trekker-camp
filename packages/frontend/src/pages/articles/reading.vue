@@ -36,6 +36,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<div :class="$style.tools">
 						<MkA v-if="article?.article?.discussionId" :to="`/notes/${article.article.discussionId}`" :class="$style.discussion"><i class="ti ti-message-circle"></i> {{ t.openDiscussion }}</MkA>
 						<button v-tooltip="i18n.ts.copyLink" type="button" class="_button" :class="$style.tool" :aria-label="i18n.ts.copyLink" @click="copyToClipboard(articleUrl(article!.id))"><i class="ti ti-link"></i></button>
+						<button v-tooltip="i18n.ts.share" type="button" class="_button" :class="$style.tool" :aria-label="i18n.ts.share" @click="openShare({ kind: 'article', articleId: article!.id })"><i class="ti ti-share"></i></button>
 						<MkButton rounded primary small @click="shareArticle(article!)"><i class="ti ti-feather"></i> {{ t.sharePost }}</MkButton>
 					</div>
 				</template>
@@ -54,6 +55,7 @@ import { useGlobalEvent } from '@/events.js';
 import { definePage } from '@/page.js';
 import { articlePath, articleUrl, notePreview } from '@/utility/article-link.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
+import { openShare } from '@/utility/share.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { useDesktopControlsInset } from '@/composables/use-desktop-controls-inset.js';
 import { useScrollPositionKeeper } from '@/composables/use-scroll-position-keeper.js';

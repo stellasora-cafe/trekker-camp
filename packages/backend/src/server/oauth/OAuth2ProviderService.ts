@@ -4,6 +4,7 @@
  */
 
 import dns from 'node:dns/promises';
+import { noyaBoxMetadata } from './noyabox.js';
 import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
 import type * as htmlParser from 'node-html-parser';
 import httpLinkHeader from 'http-link-header';
@@ -121,6 +122,7 @@ interface AuthorizationRequest {
 
 interface AuthorizationRequestSeed {
 	clientInfo: ClientInformation;
+	localLogo: boolean;
 	clientId: string;
 	redirectUri: string;
 	state?: string;
@@ -450,20 +452,24 @@ export class OAuth2ProviderService implements OnApplicationShutdown {
 		}
 
 		const clientUrl = validateClientId(clientId);
+		const native = noyaBoxMetadata(this.config.url);
+		const isNoyaBox = clientId === native.client_id;
 
 		// https://indieauth.spec.indieweb.org/#client-information-discovery
 		// "the server may want to resolve the domain name first and avoid fetching the document
 		// if the IP address is within the loopback range defined by [RFC5735]
 		// or any other implementation-specific internal IP address."
-		if (process.env.NODE_ENV !== 'test' || process.env.MISSKEY_TEST_CHECK_IP_RANGE === '1') {
+		if (!isNoyaBox && (process.env.NODE_ENV !== 'test' || process.env.MISSKEY_TEST_CHECK_IP_RANGE === '1')) {
 			const lookup = await dns.lookup(clientUrl.hostname);
 			if (ipaddr.parse(lookup.address).range() !== 'unicast') {
 				throw new InvalidRequestError('client_id resolves to disallowed IP range.');
 			}
 		}
 
-		// Find client information from the remote.
-		const clientInfo = await discoverClientInformation(this.#logger, this.httpRequestService, clientUrl.href);
+		// Use the same pinned metadata we serve, without making a network request to ourselves.
+		const clientInfo = isNoyaBox ? {
+			id: native.client_id, name: native.client_name, redirectUris: native.redirect_uris, logo: native.logo_uri,
+		} : await discoverClientInformation(this.#logger, this.httpRequestService, clientUrl.href);
 
 		// Require the redirect URI to be included in an explicit list, per
 		// https://datatracker.ietf.org/doc/html/draft-ietf-oauth-security-topics#section-4.1.3
@@ -473,6 +479,7 @@ export class OAuth2ProviderService implements OnApplicationShutdown {
 
 		return {
 			clientInfo,
+			localLogo: isNoyaBox,
 			clientId: clientInfo.id,
 			redirectUri: redirectUriValue,
 			state,
@@ -483,6 +490,10 @@ export class OAuth2ProviderService implements OnApplicationShutdown {
 	}
 
 	#finalizeAuthorizationRequest(seed: AuthorizationRequestSeed): AuthorizationRequest {
+		const native = noyaBoxMetadata(this.config.url);
+		if (seed.clientId === native.client_id && seed.requestedScope.some(scope => !native.scope.split(' ').includes(scope))) {
+			throw new InvalidScopeError('NoyaBox only supports game profile permissions', seed.requestedScope.join(' '));
+		}
 		const scopes = [...new Set(seed.requestedScope)].filter(scope => (<readonly string[]>kinds).includes(scope));
 		if (!seed.requestedScope.length || !scopes.length) {
 			throw new InvalidScopeError('`scope` parameter has no known scope', seed.requestedScope.join(' '));
@@ -563,6 +574,8 @@ export class OAuth2ProviderService implements OnApplicationShutdown {
 			done();
 		});
 
+		fastify.get('/noyabox.json', async () => noyaBoxMetadata(this.config.url));
+
 		fastify.get('/authorize', async (request, reply) => {
 			let validatedRedirectUri: string | undefined;
 			let state: string | undefined;
@@ -588,6 +601,7 @@ export class OAuth2ProviderService implements OnApplicationShutdown {
 					transactionId,
 					clientName: clientInfo.name,
 					clientLogo: clientInfo.logo ?? undefined,
+					localLogo: seed.localLogo,
 					scope: authorizationRequest.scopes,
 				}));
 			} catch (error) {

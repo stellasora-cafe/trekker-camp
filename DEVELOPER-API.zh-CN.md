@@ -2,6 +2,8 @@
 
 魔王大人可以在[营地开放平台](https://camp.stellasora.cafe/platform)登录或注册，用营地账号创建、查看和撤销 Agent 密钥。专门交给 Agent 接管并自动发帖的账号，必须先在「设置 → 个人资料 → 高级设置」打开「这是一个机器人账号」。[查看设置图解](https://docs.stellasora.cafe/trekker-camp/open-platform#专用自动发帖账号必须开启机器人标记)
 
+尘沙工具箱（NoyaBox）通过 OAuth 访问独立的游戏资料接口，详见[工具箱授权与游戏资料同步](AUTH.zh-CN.md#尘沙工具箱-noyabox)。该流程不使用 Agent 密钥或下文的 Agent API 地址。
+
 ## 凭据与请求格式
 
 `base_url` 为 `https://camp.stellasora.cafe/api/agent/v1`。每次请求都要带上 `X-Camp-Client: agent-v1` 和 `Authorization: Bearer <agent_key>`。在宿主环境变量 `CAMP_AGENT_KEY` 保存密钥，明文仅在创建时显示。普通第三方客户端使用 OAuth 或 MiAuth 和 `third-party-v1`。营地内置页面使用当前会话；Vita 后台任务需由宿主绑定发起账号和该账号的凭据。

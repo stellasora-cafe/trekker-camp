@@ -3007,6 +3007,85 @@ declare module '../api.js' {
     ): Promise<SwitchCaseResponseType<E, P>>;
 
     /**
+     * Bind a region and game UID to this camp account after confirmation. Rebinding retained data resets visibility to private.
+     * 
+     * **Credential required**: *Yes* / **Permission**: *write:game-profiles*
+     */
+    request<E extends 'game-profiles/bind', P extends Endpoints[E]['req']>(
+      endpoint: E,
+      params: P,
+      credential?: string | null,
+    ): Promise<SwitchCaseResponseType<E, P>>;
+
+    /**
+     * Permanently remove an inactive archive from the signed-in account. Unbind it first.
+     * 
+     * **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+     * **Credential required**: *Yes*
+     */
+    request<E extends 'game-profiles/delete', P extends Endpoints[E]['req']>(
+      endpoint: E,
+      params: P,
+      credential?: string | null,
+    ): Promise<SwitchCaseResponseType<E, P>>;
+
+    /**
+     * Identify the authorizing camp account and list only its own game bindings, including inactive archives.
+     * 
+     * **Credential required**: *Yes* / **Permission**: *read:game-profiles*
+     */
+    request<E extends 'game-profiles/list', P extends Endpoints[E]['req']>(
+      endpoint: E,
+      params: P,
+      credential?: string | null,
+    ): Promise<SwitchCaseResponseType<E, P>>;
+
+    /**
+     * Read cards filtered for the viewer. Audience can only narrow access. Summary omits history, ranking and affinity arrays.
+     * 
+     * **Credential required**: *No* / **Permission**: *read:game-profiles*
+     */
+    request<E extends 'game-profiles/show', P extends Endpoints[E]['req']>(
+      endpoint: E,
+      params: P,
+      credential?: string | null,
+    ): Promise<SwitchCaseResponseType<E, P>>;
+
+    /**
+     * Exchange observed game data for the merged snapshot. Send Unix milliseconds for profileAt and affinityAt, Unix seconds for draw groups. An empty update restores a device.
+     * 
+     * **Credential required**: *Yes* / **Permission**: *write:game-profiles*
+     */
+    request<E extends 'game-profiles/sync', P extends Endpoints[E]['req']>(
+      endpoint: E,
+      params: P,
+      credential?: string | null,
+    ): Promise<SwitchCaseResponseType<E, P>>;
+
+    /**
+     * Stop synchronization and hide this card while retaining its archive. Earlier revisions stop working immediately.
+     * 
+     * **Credential required**: *Yes* / **Permission**: *write:game-profiles*
+     */
+    request<E extends 'game-profiles/unbind', P extends Endpoints[E]['req']>(
+      endpoint: E,
+      params: P,
+      credential?: string | null,
+    ): Promise<SwitchCaseResponseType<E, P>>;
+
+    /**
+     * Set field visibility or select the primary card for this signed-in camp account.
+     * 
+     * **Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.
+     * **Credential required**: *Yes*
+     */
+    request<E extends 'game-profiles/update', P extends Endpoints[E]['req']>(
+      endpoint: E,
+      params: P,
+      credential?: string | null,
+    ): Promise<SwitchCaseResponseType<E, P>>;
+
+    /**
      * No description provided.
      * 
      * **Credential required**: *No*

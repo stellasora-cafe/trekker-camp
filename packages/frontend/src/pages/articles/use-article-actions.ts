@@ -8,6 +8,7 @@ import { i18n } from '@/i18n.js';
 import * as os from '@/os.js';
 import { articleUrl } from '@/utility/article-link.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
+import { openShare } from '@/utility/share.js';
 import { $i } from '@/i.js';
 import { globalEvents } from '@/events.js';
 import { mainRouter } from '@/router.js';
@@ -28,11 +29,11 @@ export function articleMenu(event: MouseEvent, article: entities.Note) {
 		icon: 'ti ti-link',
 		text: i18n.ts.copyLink,
 		action: () => copyToClipboard(url),
-	}, typeof navigator.share === 'function' ? {
+	}, {
 		icon: 'ti ti-share',
 		text: i18n.ts.share,
-		action: () => navigator.share({ url, title: article.cw ?? article.article?.title }).catch(() => {}),
-	} : null, article.userId === $i?.id ? {
+		action: () => openShare({ kind: 'article', articleId: article.id }),
+	}, article.userId === $i?.id ? {
 		icon: 'ti ti-edit',
 		text: i18n.ts._article.edit,
 		action: async () => {
