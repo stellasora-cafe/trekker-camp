@@ -60,7 +60,6 @@ function hearts(art: Artwork, variant?: Title) {
 export function portrait(card: Card, art: Artwork, maskUid = false) {
 	const p = card.profile ?? {};
 	const t = i18n.ts._gameProfile;
-	const tx = i18n.tsx._gameProfile;
 	const prefix = p.titlePrefix ? art.epithets?.[p.titlePrefix] : '';
 	const suffix = p.titleSuffix ? art.epithets?.[p.titleSuffix] : '';
 	return {
@@ -83,14 +82,14 @@ export function portrait(card: Card, art: Artwork, maskUid = false) {
 			const file = slot === 0 ? variant?.long : variant?.short;
 			return [{
 				slot,
-				label: name || title?.name || tx.titleFallback({ id }),
+				label: name || title?.name || i18n.tsx._gameProfile.titleFallback({ id }),
 				url: asset(file),
 				hearts: hearts(art, variant),
 				grade: variant?.starIcons?.length === 0 && grade !== 99 ? undefined : grade,
 			}];
 		}),
 		members: (p.members ?? []).slice(0, 3).map(m => m.id === 0 ? null : ({
-			name: m.name || art.items?.[m.id]?.name || tx.memberFallback({ id: m.id }),
+			name: m.name || art.items?.[m.id]?.name || i18n.tsx._gameProfile.memberFallback({ id: m.id }),
 			level: m.level,
 			image: asset(art.cards?.[m.skinId || m.id]),
 		})),
