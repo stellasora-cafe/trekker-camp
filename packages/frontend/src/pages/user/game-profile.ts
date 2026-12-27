@@ -9,6 +9,34 @@ import { i18n } from '@/i18n.js';
 export const fields = ['card', 'region', 'uid', 'nickname', 'level', 'avatarId', 'appellation', 'signature', 'titles', 'members', 'stats', 'history', 'ranking', 'affinity', 'updatedAt'] as const;
 export type Card = Endpoints['game-profiles/show']['res']['profiles'][number];
 export type Visibility = NonNullable<Card['visibility']>;
+export type Access = Visibility['card'];
+export const basicFields = ['region', 'nickname', 'level', 'avatarId', 'appellation', 'signature', 'titles', 'members'] as const;
+export const extraFields = ['uid', 'stats', 'history', 'ranking', 'affinity', 'updatedAt'] as const;
+
+// When opening up a previously restricted card, never uncover a dormant UID or history permission.
+export function cappedAccess(access: Access, card: Access): Access {
+	if (card === 'private' || access === 'private') return 'private';
+	return card === 'followers' ? 'followers' : access;
+}
+
+// Older clients could publish a card with every single field still private.
+export function visibleAudience(current: Visibility): Access {
+	const contents = [...basicFields, ...extraFields].map(key => cappedAccess(current[key], current.card));
+	return contents.includes('public') ? 'public' : contents.includes('followers') ? 'followers' : 'private';
+}
+
+export function withBasicVisibility(current: Visibility, access: Access): Visibility {
+	const next = { ...current, card: access };
+	for (const key of basicFields) next[key] = access;
+	for (const key of extraFields) next[key] = cappedAccess(cappedAccess(current[key], current.card), access);
+	return next;
+}
+
+export function hasVisibleContent(card: Card): boolean {
+	return !!(card.region || card.uid || card.updatedAt || card.stats || card.available?.length ||
+		(card.profile && Object.keys(card.profile).length));
+}
+
 type Region = NonNullable<Card['region']>;
 type Title = { name?: string; long?: string; short?: string; starIcons?: number[] };
 export type Artwork = {
@@ -98,3 +126,8 @@ export function portrait(card: Card, art: Artwork, maskUid = false) {
 }
 
 export type Portrait = ReturnType<typeof portrait>;
+
+export function hasBasicContent(view: Portrait): boolean {
+	return !!(view.nickname?.trim() || view.appellation?.trim() || view.level != null || view.avatar ||
+		view.signature?.trim() || view.titles.length || view.members.some(Boolean));
+}

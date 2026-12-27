@@ -10,12 +10,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<button type="button" class="_button" @click="copyLink"><i aria-hidden="true" class="ti ti-link"></i> {{ i18n.ts.copyLink }}</button>
 	</div>
 	<div :class="$style.actions">
-		<button type="button" class="_button" :disabled="!image || busy" @click="save"><i aria-hidden="true" class="ti ti-download"></i> {{ i18n.ts._desktop.saveImage }}</button>
-		<button type="button" class="_button" :disabled="!image || !canCopyImage || busy" @click="copyImage"><i aria-hidden="true" class="ti ti-copy"></i> {{ t.copyImage }}</button>
+		<template v-if="image !== undefined">
+			<button type="button" class="_button" :disabled="!image || busy" @click="save"><i aria-hidden="true" class="ti ti-download"></i> {{ i18n.ts._desktop.saveImage }}</button>
+			<button type="button" class="_button" :disabled="!image || !canCopyImage || busy" @click="copyImage"><i aria-hidden="true" class="ti ti-copy"></i> {{ t.copyImage }}</button>
+		</template>
 		<button type="button" class="_button" @click="compose"><i aria-hidden="true" class="ti ti-pencil"></i> {{ t.compose }}</button>
 		<button type="button" class="_button" :disabled="!canShare" @click="systemShare"><i aria-hidden="true" class="ti ti-share"></i> {{ t.systemShare }}</button>
 	</div>
-	<small v-if="!canCopyImage || !canShare">{{ t.fallback }}</small>
+	<small v-if="(image !== undefined && !canCopyImage) || !canShare">{{ t.fallback }}</small>
 </div>
 </template>
 

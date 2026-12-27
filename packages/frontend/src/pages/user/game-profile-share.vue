@@ -8,15 +8,20 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<b>{{ t.sharePreview }}</b>
 	<p v-if="loading" role="status">{{ i18n.ts.loading }}</p>
 	<p v-else-if="failed" role="alert">{{ t.failed }} <button class="_textButton" @click="reload++">{{ i18n.ts.retry }}</button></p>
-	<p v-else-if="!card">{{ owner ? t.sharePrivate : t.unavailable }} <button v-if="owner" class="_textButton" @click="emit('settings')">{{ t.privacy }}</button></p>
 	<template v-else>
-		<p>{{ t.shareHint }}</p>
-		<label v-if="card.uid"><input v-model="mask" type="checkbox"/> {{ t.maskUid }}</label>
-		<div :class="$style.preview">
+		<p v-if="poster">{{ t.shareHint }}</p>
+		<p v-else-if="hasLink" role="status">{{ t.linkOnly }}</p>
+		<p v-else role="status">{{ owner ? t.sharePrivate : t.unavailable }}</p>
+		<label v-if="card?.uid"><input v-model="mask" type="checkbox"/> {{ t.maskUid }}</label>
+		<div v-if="poster" :class="$style.preview">
 			<img v-if="image" :src="image" :alt="t.sharePreview"/>
 			<span v-else role="status">{{ posterError ? t.posterError : i18n.ts.loading }}</span>
 		</div>
-		<MkShareActions :data="{ title: shareTitle, url: link }" :image="image" :verifiedImage="verifiedImage"/>
+		<div v-else-if="owner" :class="$style.options">
+			<button v-if="canPublishBasic" type="button" class="_buttonPrimary" :class="$style.publish" @click="emit('publishBasic')">{{ t.publishBasic }}</button>
+			<button type="button" class="_textButton" @click="emit('settings')">{{ t.privacy }}</button>
+		</div>
+		<MkShareActions v-if="hasLink" :data="{ title: shareTitle, url: link }" :image="poster ? image : undefined" :verifiedImage="verifiedImage"/>
 	</template>
 </section>
 </template>
@@ -24,15 +29,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
 import { url } from '@@/js/config.js';
-import { getArtwork, portrait } from './game-profile.js';
+import { getArtwork, hasBasicContent, portrait } from './game-profile.js';
 import { renderPoster } from './game-profile-poster.js';
 import type { Artwork, Card } from './game-profile.js';
 import { i18n } from '@/i18n.js';
 import MkShareActions from '@/components/MkShareActions.vue';
 import { misskeyApi } from '@/utility/misskey-api.js';
 
-const props = defineProps<{ userId: string; cardId: string; owner: boolean }>();
-const emit = defineEmits<{ (e: 'settings'): void }>();
+const props = defineProps<{ userId: string; cardId: string; owner: boolean; canPublishBasic?: boolean }>();
+const emit = defineEmits<{ settings: []; publishBasic: [] }>();
 const t = i18n.ts._gameProfile;
 const shareTitle = i18n.ts._aboutCamp.name + ' · ' + t.title;
 const card = shallowRef<Card>();
@@ -45,6 +50,13 @@ const image = ref('');
 const previewBlob = shallowRef<Blob>();
 const posterError = ref(false);
 const link = computed(() => url + '/game-profile/' + encodeURIComponent(props.userId) + '/' + encodeURIComponent(props.cardId));
+const poster = computed(() => {
+	if (!card.value) return;
+	const view = portrait(card.value, art.value, mask.value);
+	return hasBasicContent(view) || view.uid || view.total != null ? view : undefined;
+});
+// A masked UID or a records tab can still be viewed on the public page.
+const hasLink = computed(() => !!(poster.value || card.value?.uid || card.value?.available?.length));
 
 async function publicCard(signal?: AbortSignal) {
 	const { profiles } = await misskeyApi('game-profiles/show', {
@@ -64,7 +76,7 @@ watch([() => props.userId, () => props.cardId, reload], async (_, __, onCleanup)
 	try {
 		const visible = await publicCard(controller.signal);
 		if (!visible || controller.signal.aborted) return;
-		const manifest = await getArtwork(visible.region, controller.signal).catch(() => ({}));
+		const manifest = visible.profile ? await getArtwork(visible.region, controller.signal).catch(() => ({})) : {};
 		if (controller.signal.aborted) return;
 		art.value = manifest;
 		card.value = visible;
@@ -75,7 +87,7 @@ watch([() => props.userId, () => props.cardId, reload], async (_, __, onCleanup)
 	}
 }, { immediate: true });
 
-watch([card, mask], async ([view, hideUid], _, onCleanup) => {
+watch(poster, async (view, _, onCleanup) => {
 	image.value = '';
 	previewBlob.value = undefined;
 	posterError.value = false;
@@ -88,7 +100,7 @@ watch([card, mask], async ([view, hideUid], _, onCleanup) => {
 		previewBlob.value = undefined;
 	});
 	try {
-		const blob = await renderPoster(portrait(view, art.value, hideUid));
+		const blob = await renderPoster(view);
 		if (canceled) return;
 		previewBlob.value = blob;
 		image.value = URL.createObjectURL(blob);
@@ -98,11 +110,11 @@ watch([card, mask], async ([view, hideUid], _, onCleanup) => {
 });
 
 async function verifiedImage() {
-	const original = card.value;
+	const original = poster.value;
 	const blob = previewBlob.value;
 	if (!original || !blob) throw new Error('No preview');
 	const current = await publicCard();
-	if (!current || blob !== previewBlob.value || JSON.stringify(portrait(current, art.value, mask.value)) !== JSON.stringify(portrait(original, art.value, mask.value))) {
+	if (!current || blob !== previewBlob.value || JSON.stringify(portrait(current, art.value, mask.value)) !== JSON.stringify(original)) {
 		reload.value++;
 		throw new Error('Preview changed');
 	}
@@ -117,6 +129,20 @@ async function verifiedImage() {
 	font-size: .9em;
 
 	p, label { font-size: .92em; line-height: 1.6; }
+}
+
+.options {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 12px;
+	margin-block: var(--MI-marginHalf) var(--MI-margin);
+}
+
+.publish {
+	padding: 8px 16px;
+	border-radius: 999px;
+	font-weight: 600;
 }
 
 .preview {

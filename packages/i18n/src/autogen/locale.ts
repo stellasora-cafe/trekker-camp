@@ -10672,9 +10672,37 @@ export interface Locale extends ILocale {
          */
         "privacy": string;
         /**
-         * 各项的可见范围不能超过整张资料卡。即使隐藏好感度排行和明细，好感度称号仍会显示星级，可能透露对应旅人的好感等级。如需保密，请将「佩戴称号及等级」也设为「仅自己」。
+         * 基础资料包括区服、昵称、等级、头像、称谓、签名、称号星级和核心成员。
          */
         "privacyHelp": string;
+        /**
+         * 谁可以看
+         */
+        "audience": string;
+        /**
+         * 同时展示
+         */
+        "extras": string;
+        /**
+         * 全选
+         */
+        "selectAll": string;
+        /**
+         * 取消全选
+         */
+        "clearAll": string;
+        /**
+         * 单独调整
+         */
+        "customize": string;
+        /**
+         * 已单独设置部分资料
+         */
+        "customized": string;
+        /**
+         * 展示基础资料
+         */
+        "showBasic": string;
         /**
          * 仅自己
          */
@@ -10728,9 +10756,21 @@ export interface Locale extends ILocale {
          */
         "shareHint": string;
         /**
-         * 这张卡片尚未公开。请先在可见性设置中选择想分享的内容。
+         * 还没有可分享的公开资料。
          */
         "sharePrivate": string;
+        /**
+         * 公开基础资料
+         */
+        "publishBasic": string;
+        /**
+         * 保存并预览
+         */
+        "saveAndShare": string;
+        /**
+         * 当前公开内容可通过链接查看。
+         */
+        "linkOnly": string;
         /**
          * 在图片中隐藏 UID
          */

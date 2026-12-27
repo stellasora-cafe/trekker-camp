@@ -19,7 +19,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</select>
 			</label>
 			<button class="_button" :class="$style.icon" :aria-label="t.refresh" :title="t.refresh" :disabled="busy" @click="refresh"><i class="ti ti-refresh"></i></button>
-			<button v-if="canManage && selected.active" class="_button" :class="$style.icon" :title="t.privacy" :aria-label="t.privacy" :aria-expanded="showSettings" :disabled="busy" @click="toggleSettings"><i class="ti ti-adjustments"></i><span>{{ t.privacy }}</span></button>
+			<button v-if="canManage && selected.active" class="_button" :class="$style.icon" :title="t.privacy" :aria-label="t.privacy" :aria-expanded="showSettings" :disabled="busy" @click="toggleSettings()"><i class="ti ti-adjustments"></i><span>{{ t.privacy }}</span></button>
 			<button v-if="selected.active" class="_button" :class="[$style.icon, $style.send]" :disabled="busy" :aria-label="i18n.ts.share" :title="i18n.ts.share" @click="toggleShare"><i class="ti ti-share"></i><span>{{ i18n.ts.share }}</span></button>
 		</header>
 		<div v-if="audience" :class="[$style.row, $style.hint]">
@@ -36,7 +36,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<span>{{ t.syncSource }}</span><i class="ti ti-external-link"></i>
 				</a>
 				<time v-if="display.updatedAt" :datetime="new Date(display.updatedAt).toISOString()" :title="t.field.updatedAt">{{ new Date(display.updatedAt).toLocaleString() }}</time>
-				<span v-if="display.visibility && display.active"><i class="ti ti-shield-lock"></i> {{ labels[display.visibility.card] }}</span>
+				<span v-if="display.visibility && display.active && !showSettings"><i class="ti ti-shield-lock"></i> {{ labels[visibleAudience(display.visibility)] }}</span>
 			</footer>
 		</template>
 		<div v-else-if="!showShare" role="status">{{ previewLoading ? i18n.ts.loading : previewError ? t.failed : t.unavailable }}</div>
@@ -44,26 +44,20 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<div v-if="!selected.active && owner" :class="$style.hint"><i class="ti ti-archive"></i> {{ t.archiveHint }}</div>
 			<button v-if="canManage && !selected.active" class="_button" :class="[$style.action, $style.danger]" :disabled="busy" @click="change('delete')">{{ t.deleteCloud }}</button>
 			<button v-if="showShare" class="_textButton" :class="$style.close" @click="toggleShare"><i class="ti ti-x"></i> {{ i18n.ts.close }}</button>
-			<GameProfileShare v-if="showShare" :key="selected.id" :userId="userId" :cardId="selected.id" :owner="owner" @settings="toggleSettings"/>
+			<GameProfileShare v-if="showShare" :key="selected.id" :userId="userId" :cardId="selected.id" :owner="owner"
+				:canPublishBasic="canManage && hasBasicContent(portrait(selected, art))"
+				@settings="toggleSettings()" @publishBasic="toggleSettings(true)"/>
 			<section v-if="canManage && showSettings" :class="$style.settings">
 				<div :class="$style.row">
 					<button class="_button" :class="$style.action" :disabled="busy" @click="audience = 'public'"><i class="ti ti-eye"></i> {{ t.previewPublic }}</button>
 					<button class="_button" :class="$style.action" :disabled="busy" @click="audience = 'followers'">{{ t.previewFollowers }}</button>
 					<button v-if="!selected.primary" class="_button" :class="$style.action" :disabled="busy" @click="change('primary')"><i class="ti ti-star"></i> {{ t.makePrimary }}</button>
 				</div>
-				<p :class="$style.hint">{{ t.privacyHelp }}</p>
-				<fieldset v-if="draft" :disabled="busy">
-					<label v-for="key in fields" :key="key">
-						{{ t.field[key] }}
-						<select v-model="draft[key]" :class="$style.select">
-							<option v-for="(label, access) in labels" :key="access" :value="access">{{ label }}</option>
-						</select>
-					</label>
-				</fieldset>
+				<GameProfilePrivacy v-if="draft" v-model="draft" :disabled="busy"/>
 				<div :class="$style.row">
 					<button class="_button" :class="[$style.action, $style.danger]" :disabled="busy" @click="change('unbind')">{{ t.unbind }}</button>
-					<button class="_button" :class="$style.action" :disabled="busy" @click="toggleSettings">{{ i18n.ts.cancel }}</button>
-					<button class="_button" :class="[$style.action, $style.share]" :disabled="busy" @click="change('privacy')">{{ i18n.ts.save }}</button>
+					<button class="_button" :class="$style.action" :disabled="busy" @click="toggleSettings()">{{ i18n.ts.cancel }}</button>
+					<button class="_button" :class="[$style.action, $style.share]" :disabled="busy" @click="change('privacy')">{{ previewAfterSave ? t.saveAndShare : i18n.ts.save }}</button>
 				</div>
 			</section>
 		</template>
@@ -83,7 +77,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onActivated, onDeactivated, onUnmounted, ref, shallowRef, watch } from 'vue';
 import GameProfileCard from './game-profile-card.vue';
-import { cardLabel, fields, getArtwork, noyaBoxIcon, noyaBoxUrl, portrait } from './game-profile.js';
+import GameProfilePrivacy from './game-profile-privacy.vue';
+import { cardLabel, fields, getArtwork, hasBasicContent, hasVisibleContent, noyaBoxIcon, noyaBoxUrl, portrait, visibleAudience, withBasicVisibility } from './game-profile.js';
 import type { Artwork, Card, Visibility } from './game-profile.js';
 import { i18n } from '@/i18n.js';
 import { $i } from '@/i.js';
@@ -100,12 +95,19 @@ const cards = shallowRef<Card[]>([]);
 const choice = ref('');
 const selected = computed(() => cards.value.find(c => c.id === choice.value));
 const canManage = computed(() => owner.value && selected.value?.revision != null);
+const initialVisibility = computed(() => {
+	const visibility = selected.value?.visibility;
+	return visibility && { ...visibility, card: visibleAudience(visibility) };
+});
 const draft = ref<Visibility>();
 const busy = ref(false);
 const error = ref(false);
 const iconFailed = ref(false);
 const showSettings = ref(false);
 const showShare = ref(false);
+const returnToShare = ref(false);
+const previewAfterSave = computed(() => returnToShare.value && draft.value && visibleAudience(draft.value) === 'public');
+let resumeShareId: string | undefined;
 const audience = ref<'public' | 'followers'>();
 const preview = shallowRef<Card>();
 const previewLoading = ref(false);
@@ -119,11 +121,14 @@ function refresh() {
 	if (!busy.value) reload.value++;
 }
 
-function toggleSettings() {
+function toggleSettings(publishBasic = false) {
 	if (busy.value || !canManage.value) return;
+	const visibility = initialVisibility.value;
+	if (!visibility) return;
+	returnToShare.value = showShare.value;
 	showShare.value = false;
 	showSettings.value = !showSettings.value;
-	draft.value = selected.value?.visibility && { ...selected.value.visibility };
+	draft.value = publishBasic ? withBasicVisibility(visibility, 'public') : { ...visibility };
 }
 
 function toggleShare() {
@@ -140,6 +145,8 @@ watch(selected, () => {
 }, { flush: 'sync' });
 
 watch([() => props.userId, () => props.cardId, active, reload], async ([userId, cardId, visible], _, onCleanup) => {
+	const resumeShare = resumeShareId;
+	resumeShareId = undefined;
 	cards.value = [];
 	error.value = false;
 	if (!visible) return;
@@ -149,8 +156,9 @@ watch([() => props.userId, () => props.cardId, active, reload], async ([userId, 
 	try {
 		const { profiles } = await misskeyApi('game-profiles/show', { userId, cardId, summary: true }, undefined, controller.signal);
 		if (controller.signal.aborted) return;
-		cards.value = cardId ? profiles.filter(c => c.id === cardId) : profiles;
+		cards.value = profiles.filter(c => (!cardId || c.id === cardId) && (owner.value || hasVisibleContent(c)));
 		choice.value = selected.value?.id ?? cards.value.find(c => c.active && c.primary)?.id ?? cards.value.find(c => c.active)?.id ?? cards.value[0]?.id ?? '';
+		if (resumeShare && selected.value?.id === resumeShare && selected.value.active) showShare.value = true;
 	} catch {
 		if (!controller.signal.aborted) error.value = true;
 	} finally {
@@ -169,7 +177,7 @@ watch([audience, selected], async ([scope, card], _, onCleanup) => {
 		const { profiles } = await misskeyApi('game-profiles/show', {
 			userId: props.userId, cardId: card.id, audience: scope, summary: true,
 		}, undefined, controller.signal);
-		if (!controller.signal.aborted) preview.value = profiles.find(c => c.id === card.id);
+		if (!controller.signal.aborted) preview.value = profiles.find(c => c.id === card.id && hasVisibleContent(c));
 	} catch {
 		if (!controller.signal.aborted) previewError.value = true;
 	} finally {
@@ -193,10 +201,20 @@ async function change(action: 'privacy' | 'primary' | 'unbind' | 'delete') {
 	try {
 		const target = { id: card.id, revision: card.revision };
 		switch (action) {
-			case 'privacy':
-				if (!draft.value) return;
-				await misskeyApi('game-profiles/update', { ...target, visibility: draft.value });
+			case 'privacy': {
+				const before = initialVisibility.value;
+				if (!draft.value || !before || !card.visibility) return;
+				const visibility: Partial<Visibility> = {};
+				for (const key of fields) {
+					if (key !== 'card' && before[key] !== draft.value[key]) visibility[key] = draft.value[key];
+				}
+				// A legacy card might already have a wider ceiling than its visible fields.
+				const scope = visibleAudience(draft.value);
+				if (scope !== card.visibility.card && (scope !== before.card || Object.keys(visibility).length)) visibility.card = scope;
+				if (Object.keys(visibility).length) await misskeyApi('game-profiles/update', { ...target, visibility });
+				if (selected.value === card && previewAfterSave.value) resumeShareId = card.id;
 				break;
+			}
 			case 'primary':
 				await misskeyApi('game-profiles/update', { ...target, primary: true });
 				break;
@@ -379,7 +397,7 @@ onUnmounted(() => { active.value = false; });
 	.heading .icon { min-width: 30px; }
 }
 
-.action, .select {
+.action {
 	padding: 8px 12px;
 	font-size: .85em;
 	border-radius: 18px;
@@ -390,17 +408,6 @@ onUnmounted(() => { active.value = false; });
 
 	&:hover { background: var(--MI_THEME-buttonHoverBg); }
 	&:disabled { opacity: .6; cursor: wait; }
-}
-
-.select {
-	max-width: min(100%, 300px);
-	text-overflow: ellipsis;
-	border: 1px solid var(--MI_THEME-divider);
-
-	option {
-		background: var(--MI_THEME-panel);
-		color: var(--MI_THEME-fg);
-	}
 }
 
 .action.share {
@@ -426,32 +433,6 @@ onUnmounted(() => { active.value = false; });
 .settings {
 	padding-block-start: var(--MI-margin);
 	border-top: solid 1px var(--MI_THEME-divider);
-
-	fieldset {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(212px, 100%), 1fr));
-		column-gap: 24px;
-		row-gap: 8px;
-		margin: 0 0 var(--MI-margin);
-		padding: 0;
-		border: 0;
-		min-width: 0;
-	}
-
-	label {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		gap: 6px;
-		font-size: .94em;
-	}
-
-	label:first-child {
-		grid-column: 1 / -1;
-		font-weight: bold;
-		border-block-end: solid 1px var(--MI_THEME-divider);
-		padding-bottom: var(--MI-marginHalf);
-	}
 }
 
 .danger {

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/vue';
 import locales from 'i18n';
 import type { Artwork, Card, Visibility } from '@/pages/user/game-profile.js';
-import { asset, fields, portrait } from '@/pages/user/game-profile.js';
+import { asset, basicFields, extraFields, fields, portrait, withBasicVisibility } from '@/pages/user/game-profile.js';
 import GameProfiles from '@/pages/user/game-profiles.vue';
 import GameProfileShare from '@/pages/user/game-profile-share.vue';
 import { i18n } from '@/i18n.js';
@@ -122,14 +122,21 @@ describe('game profile artwork and privacy', () => {
 		mocks.api.mockResolvedValue({ profiles: [owner] });
 		const screen = render(GameProfiles, { props: { userId: 'owner' } });
 		await fireEvent.click(await screen.findByText(t.privacy));
-		await fireEvent.update(screen.getByLabelText(t.field.card), 'public');
-		await fireEvent.update(screen.getByLabelText(t.field.uid), 'followers');
+		expect(screen.queryAllByRole('combobox')).toHaveLength(0);
+		await fireEvent.click(screen.getByRole('button', { name: i18n.ts.public }));
+		expect(screen.queryAllByRole('combobox')).toHaveLength(0);
+		await fireEvent.click(screen.getByText(t.customize));
+		await waitFor(() => expect(screen.getAllByRole('combobox')).toHaveLength(14));
+		await fireEvent.update(screen.getByRole('combobox', { name: t.field.uid }), 'followers');
 		await fireEvent.click(screen.getByText(t.unbind));
 		expect(mocks.confirm).toHaveBeenCalledOnce();
 		expect(mocks.api).toHaveBeenCalledTimes(1);
 		await fireEvent.click(screen.getByText(i18n.ts.save));
 		expect(mocks.api).toHaveBeenCalledWith('game-profiles/update', {
-			id: owner.id, revision: 3, visibility: { ...owner.visibility, card: 'public', uid: 'followers' },
+			id: owner.id, revision: 3, visibility: {
+				card: 'public', uid: 'followers', region: 'public', nickname: 'public', avatarId: 'public',
+				level: 'public', appellation: 'public', signature: 'public', titles: 'public', members: 'public',
+			},
 		});
 		cleanup();
 		mocks.api.mockResolvedValue({ profiles: [{ ...owner, active: false }] });
@@ -137,6 +144,106 @@ describe('game profile artwork and privacy', () => {
 		await fireEvent.click(await archive.findByText(t.deleteCloud));
 		expect(mocks.confirm).toHaveBeenCalledTimes(2);
 		expect(mocks.api.mock.calls.some(([name]) => name === 'game-profiles/delete')).toBe(false);
+	});
+
+	test('uses one scope for basic information and never opens dormant private records', () => {
+		expect(['card', ...basicFields, ...extraFields].sort()).toEqual([...fields].sort());
+		const dormant = { ...owner.visibility!, uid: 'public' as const, history: 'public' as const };
+		const opened = withBasicVisibility(dormant, 'public');
+		for (const key of basicFields) expect(opened[key]).toBe('public');
+		for (const key of extraFields) expect(opened[key]).toBe('private');
+		expect(withBasicVisibility({ ...dormant, card: 'followers' }, 'public').uid).toBe('followers');
+		expect(withBasicVisibility(opened, 'private')).toEqual(owner.visibility);
+		expect(dormant.uid).toBe('public');
+	});
+
+	test('repairs an empty public card via a draft and refreshes the correct anonymous preview after save', async () => {
+		const empty = { id: owner.id, active: true, primary: true, available: [] };
+		const legacy = { ...owner, visibility: { ...owner.visibility!, card: 'public' } };
+		const other = { ...owner, id: 'b'.repeat(32), primary: false, uid: '7654321' };
+		mocks.api.mockResolvedValueOnce({ profiles: [legacy, other] })
+			.mockResolvedValueOnce({ profiles: [empty] })
+			.mockResolvedValueOnce(undefined)
+			.mockResolvedValueOnce({ profiles: [other, legacy] })
+			.mockResolvedValueOnce({ profiles: [profile] });
+		const screen = render(GameProfiles, { props: { userId: 'owner' } });
+		await fireEvent.click(await screen.findByText(i18n.ts.share));
+		await fireEvent.click(await screen.findByText(t.publishBasic));
+		expect(screen.getByRole('button', { name: i18n.ts.public }).getAttribute('aria-pressed')).toBe('true');
+		expect((screen.getByRole('checkbox', { name: t.field.uid }) as HTMLInputElement).checked).toBe(false);
+		expect(mocks.api).toHaveBeenCalledTimes(2);
+		expect(mocks.render).not.toHaveBeenCalled();
+		await fireEvent.click(screen.getByText(t.saveAndShare));
+		await screen.findByAltText(t.sharePreview);
+		expect(mocks.api.mock.calls[2]).toEqual(['game-profiles/update', {
+			id: owner.id, revision: 3, visibility: Object.fromEntries(basicFields.map(k => [k, 'public'])),
+		}]);
+		expect(mocks.api.mock.calls[4][1]).toMatchObject({ audience: 'public', cardId: owner.id });
+		expect(mocks.api.mock.calls[4][2]).toBeNull();
+		expect(mocks.render.mock.calls[0][0].nickname).toBe('Test');
+		expect(mocks.render.mock.calls[0][0].uid).toBeUndefined();
+	});
+
+	test('opens the empty legacy shell like a new card and can publish basics without editing any fields', async () => {
+		mocks.api.mockResolvedValue({ profiles: [{ ...owner, visibility: { ...owner.visibility, card: 'public' } }] });
+		const screen = render(GameProfiles, { props: { userId: 'owner' } });
+		await fireEvent.click(await screen.findByText(t.privacy));
+		expect(screen.getByRole('button', { name: t.private }).getAttribute('aria-pressed')).toBe('true');
+		await fireEvent.click(screen.getByRole('button', { name: i18n.ts.public }));
+		await fireEvent.click(screen.getByText(i18n.ts.save));
+		expect(mocks.api.mock.calls[1][1].visibility).toEqual(Object.fromEntries(basicFields.map(k => [k, 'public'])));
+	});
+
+	test('keeps hidden fields private when narrowing the audience of a custom card', async () => {
+		const original = { ...withBasicVisibility(owner.visibility!, 'public'), signature: 'private', uid: 'followers' };
+		mocks.api.mockResolvedValue({ profiles: [{ ...owner, visibility: original }] });
+		const screen = render(GameProfiles, { props: { userId: 'owner' } });
+		await fireEvent.click(await screen.findByText(t.privacy));
+		await fireEvent.click(screen.getByRole('button', { name: t.followers }));
+		await fireEvent.click(screen.getByText(i18n.ts.save));
+		const saved = { ...original, ...mocks.api.mock.calls[1][1].visibility };
+		expect(saved.signature).toBe('private');
+		expect(saved.uid).toBe('followers');
+		expect(saved.nickname).toBe('followers');
+	});
+
+	test('bulk opt-in follows the card audience, and UID can be excluded before saving', async () => {
+		mocks.api.mockResolvedValue({ profiles: [owner] });
+		const screen = render(GameProfiles, { props: { userId: 'owner' } });
+		await fireEvent.click(await screen.findByText(t.privacy));
+		await fireEvent.click(screen.getByRole('button', { name: t.followers }));
+		await fireEvent.click(screen.getByText(t.selectAll));
+		await fireEvent.click(screen.getByRole('checkbox', { name: t.field.uid }));
+		expect(mocks.api).toHaveBeenCalledTimes(1);
+		await fireEvent.click(screen.getByText(i18n.ts.save));
+		expect(mocks.api.mock.calls[1][1].visibility).toEqual(Object.fromEntries(fields.filter(k => k !== 'uid').map(k => [k, 'followers'])));
+	});
+
+	test('does not overwrite old mixed visibility when editing a different option or canceling', async () => {
+		const mixed = { ...owner, visibility: { ...owner.visibility!, card: 'public', nickname: 'followers', affinity: 'public' } };
+		mocks.api.mockResolvedValue({ profiles: [mixed] });
+		const screen = render(GameProfiles, { props: { userId: 'owner' } });
+		await fireEvent.click(await screen.findByText(t.privacy));
+		expect((screen.getByRole('checkbox', { name: t.bond }) as HTMLInputElement).indeterminate).toBe(true);
+		await fireEvent.click(screen.getByText(t.showBasic));
+		await fireEvent.click(screen.getByText(t.selectAll));
+		await fireEvent.click(screen.getByText(i18n.ts.cancel));
+		await fireEvent.click(screen.getByText(t.privacy));
+		await fireEvent.click(screen.getByRole('checkbox', { name: t.field.stats }));
+		await fireEvent.click(screen.getByText(i18n.ts.save));
+		expect(mocks.api.mock.calls[1][1].visibility).toEqual({ stats: 'public' });
+	});
+
+	test('hides a completely empty card from visitor profiles and previews', async () => {
+		const empty = { id: owner.id, active: true, primary: true, available: [] };
+		mocks.api.mockResolvedValueOnce({ profiles: [owner] }).mockResolvedValue({ profiles: [empty] });
+		const screen = render(GameProfiles, { props: { userId: 'owner' } });
+		await fireEvent.click(await screen.findByText(t.privacy));
+		await fireEvent.click(screen.getByText(t.previewPublic));
+		await screen.findByText(t.unavailable);
+		await screen.rerender({ userId: 'other' });
+		await waitFor(() => expect(mocks.api).toHaveBeenCalledTimes(3));
+		expect(screen.container.querySelector('section')).toBeNull();
 	});
 
 	test('keeps an unlinked account as a private archive until its separate delete action', async () => {
@@ -205,12 +312,75 @@ describe('game profile artwork and privacy', () => {
 		expect(mocks.render).not.toHaveBeenCalled();
 	});
 
+	test('offers privacy actions instead of a logo-only image for an empty public card', async () => {
+		mocks.api.mockResolvedValue({ profiles: [{
+			...profile, updatedAt: 1700000000000,
+			profile: { nickname: ' ', signature: '  ', members: [{ id: 0 }], titles: [{ id: 0 }] },
+		}] });
+		const screen = render(GameProfileShare, { props: { userId: 'owner', cardId: owner.id, owner: true, canPublishBasic: true } });
+		await screen.findByText(t.sharePrivate);
+		expect(screen.queryByAltText(t.sharePreview)).toBeNull();
+		expect(screen.queryByText(i18n.ts.copyLink)).toBeNull();
+		expect(screen.queryByText(t.compose)).toBeNull();
+		expect(mocks.render).not.toHaveBeenCalled();
+		await fireEvent.click(screen.getByText(t.publishBasic));
+		expect(screen.emitted().publishBasic).toEqual([[]]);
+		await fireEvent.click(screen.getByText(t.privacy));
+		expect(screen.emitted().settings).toEqual([[]]);
+		expect(mocks.api).toHaveBeenCalledTimes(1);
+		expect(mocks.api.mock.calls[0]).toEqual(['game-profiles/show', {
+			userId: 'owner', cardId: owner.id, audience: 'public', summary: true,
+		}, null, expect.anything(), 'network-only']);
+		expect(mocks.post).not.toHaveBeenCalled();
+	});
+
+	test('never offers publication, settings or empty shares to a visitor', async () => {
+		mocks.api.mockResolvedValue({ profiles: [{ id: profile.id, active: true, primary: true, available: [] }] });
+		const screen = render(GameProfileShare, { props: { userId: 'other', cardId: profile.id, owner: false, canPublishBasic: true } });
+		await screen.findByText(t.unavailable);
+		expect(screen.queryByRole('button')).toBeNull();
+		expect(screen.queryByRole('textbox')).toBeNull();
+		expect(mocks.render).not.toHaveBeenCalled();
+		expect(mocks.post).not.toHaveBeenCalled();
+	});
+
+	test('keeps records-only links usable without offering an empty image', async () => {
+		mocks.api.mockResolvedValue({ profiles: [{ ...profile, profile: undefined, available: ['history'] }] });
+		const screen = render(GameProfileShare, { props: { userId: 'owner', cardId: owner.id, owner: true } });
+		await screen.findByText(t.linkOnly);
+		expect(screen.queryByText(t.publishBasic)).toBeNull();
+		expect(screen.queryByText(i18n.ts._desktop.saveImage)).toBeNull();
+		expect(screen.queryByText(t.copyImage)).toBeNull();
+		expect(screen.getByText(i18n.ts.copyLink)).toBeTruthy();
+		expect(mocks.render).not.toHaveBeenCalled();
+		await fireEvent.click(screen.getByText(t.compose));
+		expect(mocks.post.mock.calls[0][0].initialText).toContain('/game-profile/owner/' + owner.id);
+	});
+
+	test('only renders a UID-only image when explicitly unmasked and removes it when masked again', async () => {
+		mocks.api.mockResolvedValue({ profiles: [{ ...profile, profile: undefined, uid: owner.uid }] });
+		const screen = render(GameProfileShare, { props: { userId: 'owner', cardId: owner.id, owner: true } });
+		await screen.findByText(t.linkOnly);
+		expect(mocks.render).not.toHaveBeenCalled();
+		await fireEvent.click(screen.getByLabelText(t.maskUid));
+		await screen.findByAltText(t.sharePreview);
+		expect(mocks.render.mock.calls[0][0].uid).toBe(owner.uid);
+		await fireEvent.click(screen.getByLabelText(t.maskUid));
+		await screen.findByText(t.linkOnly);
+		expect(screen.queryByAltText(t.sharePreview)).toBeNull();
+		expect(screen.queryByText(i18n.ts._desktop.saveImage)).toBeNull();
+		expect(mocks.render).toHaveBeenCalledTimes(1);
+		expect(mocks.api).toHaveBeenCalledTimes(1);
+	});
+
 	test('publishes localized controls and consent scopes in all three languages', () => {
 		for (const lang of ['zh-CN', 'zh-TW', 'ja-JP']) {
 			expect(Object.keys(locales[lang]._gameProfile.field).sort()).toEqual([...fields].sort());
 			expect(locales[lang]._permissions['write:game-profiles']).toBeTruthy();
 			expect(locales[lang]._permissions['read:game-profiles']).toBeTruthy();
 			expect(locales[lang]._gameProfile.syncSource).toBeTruthy();
+			expect(locales[lang]._gameProfile.publishBasic).toBeTruthy();
+			expect(locales[lang]._gameProfile.audience).toBeTruthy();
 			expect(locales[lang]._gameProfile.toolbox).toContain('NoyaBox');
 		}
 		expect(locales['zh-TW']._gameProfile.title).toBe('遊戲資料卡');
