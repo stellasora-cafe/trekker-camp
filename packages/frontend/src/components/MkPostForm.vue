@@ -98,6 +98,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 	<MkPollEditor v-if="poll" v-model="poll" @destroyed="poll = null"/>
 	<MkArticleCard v-if="preview.articleId && !showPreview" :articleId="preview.articleId" :class="$style.articlePreview" compact/>
+	<MkGameProfilePreview v-if="preview.gameProfile && !showPreview && !useCw" :link="preview.gameProfile" :class="$style.articlePreview"/>
 	<MkNotePreview v-if="showPreview" :class="$style.preview" :text="text" :files="files" :poll="poll ?? undefined" :useCw="useCw" :cw="cw" :user="postAccount ?? $i"/>
 	<div v-if="showingOptions" style="padding: 8px 16px;">
 	</div>
@@ -146,6 +147,7 @@ import { erase, unique } from '@/utility/array.js';
 import { extractMentions } from '@/utility/extract-mentions.js';
 import { formatTimeString } from '@/utility/format-time-string.js';
 import MkArticleCard from '@/components/MkArticleCard.vue';
+import MkGameProfilePreview from '@/components/MkGameProfilePreview.vue';
 import { notePreview } from '@/utility/article-link.js';
 import { Autocomplete } from '@/utility/autocomplete.js';
 import * as os from '@/os.js';

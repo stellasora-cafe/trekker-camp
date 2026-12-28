@@ -102,6 +102,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						:class="$style.poll"
 					/>
 					<MkArticleCard v-if="articleId && (appearNote.cw == null || showContent)" :articleId="articleId"/>
+					<MkGameProfilePreview v-if="gameProfile && (appearNote.cw == null || showContent)" :link="gameProfile"/>
 					<div v-if="isEnabledUrlPreview">
 						<MkUrlPreview v-for="url in urls" :key="url" :url="url" :compact="true" :detail="false" :class="$style.urlPreview"/>
 					</div>
@@ -231,6 +232,7 @@ import MkNoteSimple from '@/components/MkNoteSimple.vue';
 import { useNoteClick } from '@/composables/use-note-click.js';
 import MkReactionsViewer from '@/components/MkReactionsViewer.vue';
 import MkArticleCard from '@/components/MkArticleCard.vue';
+import MkGameProfilePreview from '@/components/MkGameProfilePreview.vue';
 import MkMediaList from '@/components/MkMediaList.vue';
 import MkCwButton from '@/components/MkCwButton.vue';
 import MkPoll from '@/components/MkPoll.vue';
@@ -290,6 +292,7 @@ const {
 	renoteCollapsed,
 	displayText,
 	articleId,
+	gameProfile,
 	parsed,
 	collapsedParsed,
 	urls,
@@ -402,11 +405,12 @@ const keymap = {
 		allowRepeat: true,
 		callback: () => blur(),
 	},
-	'up|k|shift+tab': {
+	// Keep native tab navigation available for the profile link inside the note.
+	[gameProfile ? 'up|k' : 'up|k|shift+tab']: {
 		allowRepeat: true,
 		callback: () => focusPrev(rootEl.value),
 	},
-	'down|j|tab': {
+	[gameProfile ? 'down|j' : 'down|j|tab']: {
 		allowRepeat: true,
 		callback: () => focusNext(rootEl.value),
 	},

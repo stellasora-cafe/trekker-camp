@@ -12,6 +12,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<MkArticleCard v-if="note.article" :note="note"/>
 		<Mfm v-else-if="displayText" :text="displayText" :files="note.files" :parsedNodes="collapsed ? collapsedParsed : null" :author="note.user" :nyaize="'respect'" :emojiUrls="note.emojis"/>
 		<MkArticleCard v-if="articleId" :articleId="articleId"/>
+		<MkGameProfilePreview v-if="gameProfile" :link="gameProfile"/>
 		<MkA v-if="note.renoteId" :class="$style.rp" :to="`/notes/${note.renoteId}`">RN: ...</MkA>
 	</div>
 	<details v-if="galleryFiles.length > 0">
@@ -58,6 +59,7 @@ import { prefer } from '@/preferences.js';
 import { useFloatingCollapse } from '@/composables/use-floating-collapse.js';
 import { truncateMfmNodes, COLLAPSED_RENDER_CHARS } from '@@/js/mfm-truncate.js';
 import MkArticleCard from '@/components/MkArticleCard.vue';
+import MkGameProfilePreview from '@/components/MkGameProfilePreview.vue';
 import MkMediaList from '@/components/MkMediaList.vue';
 import MkPoll from '@/components/MkPoll.vue';
 import { i18n } from '@/i18n.js';
@@ -70,7 +72,7 @@ const props = defineProps<{
 
 const mock = inject(DI.mock, false);
 const $note = props.note.poll ? useNoteCapture({ note: props.note, parentNote: null, mock }).$note : null;
-const { displayText, articleId } = notePreview(props.note.article ? null : props.note.text, false);
+const { displayText, articleId, gameProfile } = notePreview(props.note.article ? null : props.note.text, false);
 const isLong = !props.note.article && shouldCollapsed(props.note, []);
 
 const collapsed = ref(isLong);

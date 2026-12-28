@@ -28,8 +28,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
-import { url } from '@@/js/config.js';
-import { getArtwork, hasBasicContent, portrait } from './game-profile.js';
+import { gameProfilePrefix, gameProfileShareTitle } from '@/utility/game-profile-link.js';
+import { getArtwork, hasBasicContent, portrait, publicCardForLink } from './game-profile.js';
 import { renderPoster } from './game-profile-poster.js';
 import type { Artwork, Card } from './game-profile.js';
 import { i18n } from '@/i18n.js';
@@ -39,7 +39,7 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 const props = defineProps<{ userId: string; cardId: string; owner: boolean; canPublishBasic?: boolean }>();
 const emit = defineEmits<{ settings: []; publishBasic: [] }>();
 const t = i18n.ts._gameProfile;
-const shareTitle = i18n.ts._aboutCamp.name + ' · ' + t.title;
+const shareTitle = gameProfileShareTitle();
 const card = shallowRef<Card>();
 const art = shallowRef<Artwork>({});
 const loading = ref(false);
@@ -49,7 +49,7 @@ const mask = ref(true);
 const image = ref('');
 const previewBlob = shallowRef<Blob>();
 const posterError = ref(false);
-const link = computed(() => url + '/game-profile/' + encodeURIComponent(props.userId) + '/' + encodeURIComponent(props.cardId));
+const link = computed(() => gameProfilePrefix + encodeURIComponent(props.userId) + '/' + encodeURIComponent(props.cardId));
 const poster = computed(() => {
 	if (!card.value) return;
 	const view = portrait(card.value, art.value, mask.value);
@@ -62,8 +62,7 @@ async function publicCard(signal?: AbortSignal) {
 	const { profiles } = await misskeyApi('game-profiles/show', {
 		userId: props.userId, cardId: props.cardId, audience: 'public', summary: true,
 	}, null, signal, 'network-only');
-	// Fail closed if a server ever returns a management view for an anonymous request.
-	return profiles.find(c => c.active && c.id === props.cardId && c.visibility == null && c.revision == null);
+	return publicCardForLink(profiles, props.cardId);
 }
 
 watch([() => props.userId, () => props.cardId, reload], async (_, __, onCleanup) => {

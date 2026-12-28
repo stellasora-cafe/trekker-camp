@@ -5,6 +5,8 @@
 
 import * as mfm from 'mfm-js';
 import { extractUrlFromMfm } from '@/utility/extract-url-from-mfm.js';
+import { gameProfilePrefix, gameProfileShareTitle, linkedGameProfile } from '@/utility/game-profile-link.js';
+import type { GameProfileLink } from '@/utility/game-profile-link.js';
 import { url } from '@@/js/config.js';
 
 export function articlePath(id: string) {
@@ -22,16 +24,35 @@ export function linkedArticleId(link: string): string | null {
 }
 
 export function notePreview(text: string | null, parseAll = true) {
-	const nodes = text && (parseAll || text.includes(url + '/articles/read/')) ? mfm.parse(text) : null;
-	const urls = nodes ? extractUrlFromMfm(nodes) : [];
-	const link = urls.find(href => linkedArticleId(href) != null);
-	// Only replace a standalone final URL. Keep inline links, aliases and code samples intact.
-	const trailing = Boolean(link && (text === link || text?.endsWith('\n' + link)));
-	const displayText = trailing ? text!.slice(0, -link!.length).trimEnd() : text;
+	const nodes = text && (parseAll || text.includes(url + '/articles/read/') || text.includes(gameProfilePrefix)) ? mfm.parse(text) : null;
+	const urls: string[] = [];
+	let articleId: string | null = null;
+	let gameProfile: GameProfileLink | null = null;
+	let displayText = text;
+	for (const href of nodes ? extractUrlFromMfm(nodes) : []) {
+		const article = linkedArticleId(href);
+		const profile = linkedGameProfile(href);
+		if (!article && !profile) {
+			urls.push(href);
+			continue;
+		}
+
+		// Keep the first article and at most one profile, preferring the share dialog's final link.
+		if (article && articleId) continue;
+		articleId ??= article;
+		const trailing = text === href || text?.endsWith('\n' + href);
+		if (profile && (!gameProfile || trailing)) gameProfile = profile;
+		// Keep inline links, aliases and any user-written caption intact.
+		if (trailing) {
+			displayText = text!.slice(0, -href.length).trimEnd();
+			if (profile && displayText === gameProfileShareTitle()) displayText = '';
+		}
+	}
 	return {
 		displayText,
-		parsed: trailing ? (displayText ? mfm.parse(displayText) : null) : nodes,
-		articleId: link ? linkedArticleId(link) : null,
-		urls: urls.filter(href => linkedArticleId(href) == null),
+		parsed: displayText === text ? nodes : displayText ? mfm.parse(displayText) : null,
+		articleId,
+		gameProfile,
+		urls,
 	};
 }

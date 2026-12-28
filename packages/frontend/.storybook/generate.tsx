@@ -455,6 +455,7 @@ function toStories(component: string): Promise<string> {
 		globSync('src/components/Mk[B-E]*.vue'),
 		globSync('src/components/MkFlashPreview.vue'),
 		globSync('src/components/MkGalleryPostPreview.vue'),
+		globSync('src/components/MkGameProfilePreview.vue'),
 		globSync('src/components/MkSignupServerRules.vue'),
 		globSync('src/components/MkUserSetupDialog.vue'),
 		globSync('src/components/MkUserSetupDialog.*.vue'),
@@ -467,9 +468,9 @@ function toStories(component: string): Promise<string> {
 		globSync('src/pages/admin/overview.ap-requests.vue'),
 		globSync('src/pages/user/home.vue'),
 		globSync('src/pages/search.vue'),
-	].flat();
+	].flat().map(file => file.replaceAll('\\', '/'));
 	await Promise.all(components.map(async (component) => {
 		const stories = component.replace(/\.vue$/, '.stories.ts');
 		await writeFile(stories, await toStories(component));
-	}))
+	}));
 })();

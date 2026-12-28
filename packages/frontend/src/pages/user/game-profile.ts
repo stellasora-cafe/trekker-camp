@@ -37,6 +37,11 @@ export function hasVisibleContent(card: Card): boolean {
 		(card.profile && Object.keys(card.profile).length));
 }
 
+// Never preview a different account or a management response, even for the card owner.
+export function publicCardForLink(profiles: Card[], cardId: string): Card | undefined {
+	return profiles.find(c => c.active && c.id === cardId && c.visibility == null && c.revision == null);
+}
+
 type Region = NonNullable<Card['region']>;
 type Title = { name?: string; long?: string; short?: string; starIcons?: number[] };
 export type Artwork = {

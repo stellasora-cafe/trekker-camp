@@ -124,6 +124,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						:class="$style.poll"
 					/>
 					<MkArticleCard v-if="articleId && (appearNote.cw == null || showContent)" :articleId="articleId"/>
+					<MkGameProfilePreview v-if="gameProfile && (appearNote.cw == null || showContent)" :link="gameProfile"/>
 					<div v-if="isEnabledUrlPreview">
 						<MkUrlPreview v-for="url in urls" :key="url" :url="url" :compact="true" :detail="true" style="margin-top: 6px;"/>
 					</div>
@@ -264,6 +265,7 @@ import MkNoteSimple from '@/components/MkNoteSimple.vue';
 import MkReactionsViewer from '@/components/MkReactionsViewer.vue';
 import { lastEdited } from '@/utility/note-edit.js';
 import MkArticleCard from '@/components/MkArticleCard.vue';
+import MkGameProfilePreview from '@/components/MkGameProfilePreview.vue';
 import MkMediaList from '@/components/MkMediaList.vue';
 import MkCwButton from '@/components/MkCwButton.vue';
 import MkPoll from '@/components/MkPoll.vue';
@@ -318,6 +320,7 @@ const {
 	isMyRenote,
 	displayText,
 	articleId,
+	gameProfile,
 	parsed,
 	urls,
 	showTicker,

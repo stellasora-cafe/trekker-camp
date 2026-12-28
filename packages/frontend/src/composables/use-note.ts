@@ -157,7 +157,7 @@ export function useNote(
 	// 導出値
 	// rawNote / appearNote / $i.id / prefer.s は変化しないので一度だけ計算する
 	const isMyRenote = $i != null && ($i.id === rawNote.userId);
-	const { parsed, displayText, articleId, urls: links } = notePreview(appearNote.article ? null : appearNote.text);
+	const { parsed, displayText, articleId, gameProfile, urls: links } = notePreview(appearNote.article ? null : appearNote.text);
 	const urls = links.filter(link => appearNote.renote?.url !== link && appearNote.renote?.uri !== link);
 	const isLong = !appearNote.article && shouldCollapsed(appearNote, urls ?? []);
 	const collapsed = ref(isLong);
@@ -452,6 +452,7 @@ export function useNote(
 		isMyRenote,
 		displayText,
 		articleId,
+		gameProfile,
 		parsed,
 		collapsedParsed,
 		urls,

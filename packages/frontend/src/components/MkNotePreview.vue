@@ -18,6 +18,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<div v-show="!useCw || showContent">
 				<Mfm v-if="preview.displayText" :text="preview.displayText" :files="files" :author="user" :nyaize="'respect'" :i="user"/>
 				<MkArticleCard v-if="preview.articleId && (!useCw || showContent)" :articleId="preview.articleId"/>
+				<MkGameProfilePreview v-if="preview.gameProfile && (!useCw || showContent)" :link="preview.gameProfile"/>
 			</div>
 		</div>
 	</div>
@@ -27,6 +28,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { computed, ref } from 'vue';
 import MkArticleCard from '@/components/MkArticleCard.vue';
+import MkGameProfilePreview from '@/components/MkGameProfilePreview.vue';
 import { notePreview } from '@/utility/article-link.js';
 import * as Misskey from 'misskey-js';
 import type { PollEditorModelValue } from '@/components/MkPollEditor.vue';
