@@ -24,35 +24,18 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<span v-if="view.level != null">Lv.{{ view.level }}</span>
 			</div>
 			<div v-if="view.appellation" :class="$style.appellation" dir="auto">{{ view.appellation }}</div>
-			<div v-if="description" :class="$style.description" dir="auto">{{ description }}</div>
+			<div v-if="view.description" :class="$style.description" dir="auto">{{ view.description }}</div>
 		</div>
 	</div>
 	<div v-else :class="$style.status">{{ loading ? i18n.ts.loading : failed ? t.failed : t.unavailable }}</div>
 </MkA>
 </template>
 
-<script lang="ts">
-// Share only the static asset index across notes. Card visibility must be checked on each visit.
-const indexes = new Map<string, Promise<Artwork>>();
-
-function previewArtwork(region: Card['region'] = 'cn'): Promise<Artwork> {
-	let index = indexes.get(region);
-	if (!index) {
-		index = getArtwork(region).catch(() => {
-			indexes.delete(region);
-			return {};
-		});
-		indexes.set(region, index);
-	}
-	return index;
-}
-</script>
-
 <script lang="ts" setup>
 import { computed, onActivated, onDeactivated, reactive, ref, shallowRef, watch } from 'vue';
 import { i18n } from '@/i18n.js';
-import { getArtwork, hasVisibleContent, portrait, publicCardForLink } from '@/pages/user/game-profile.js';
-import type { Artwork, Card, Portrait } from '@/pages/user/game-profile.js';
+import { hasVisibleContent, previewArtwork, profilePreview, publicCardForLink } from '@/pages/user/game-profile.js';
+import type { ProfilePreview } from '@/pages/user/game-profile.js';
 import { prefer } from '@/preferences.js';
 import type { GameProfileLink } from '@/utility/game-profile-link.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
@@ -60,21 +43,12 @@ import { isEnabledUrlPreview } from '@/utility/url-preview.js';
 
 const props = defineProps<{ link: GameProfileLink }>();
 const t = i18n.ts._gameProfile;
-const view = shallowRef<Portrait>();
-const records = ref('');
+const view = shallowRef<ProfilePreview>();
 const missing = reactive(new Set<string>());
 const loading = ref(false);
 const failed = ref(false);
 const active = ref(true);
 const thumbnails = computed(() => !prefer.r.dataSaver.value.urlPreviewThumbnail);
-
-const description = computed(() => {
-	const p = view.value;
-	if (!p) return;
-	return p.signature?.trim() || p.titles.map(b => b.label).join(' · ') ||
-		p.members.map(m => m?.name).filter(Boolean).join(' · ') ||
-		(p.total != null ? i18n.tsx._gameProfile.pullCount({ count: p.total }) : records.value);
-});
 
 onDeactivated(() => { active.value = false; });
 onActivated(() => { active.value = true; });
@@ -94,12 +68,11 @@ watch([() => props.link.userId, () => props.link.cardId, active, isEnabledUrlPre
 		}, undefined, controller.signal, 'network-only');
 		const card = publicCardForLink(profiles, cardId);
 		if (controller.signal.aborted || !card || !hasVisibleContent(card)) return;
-		records.value = card.available?.map(key => t.field[key]).join(' · ') ?? '';
-		view.value = portrait(card, {}, true);
-		const p = card.profile;
-		if (images && (p?.avatarId || p?.showSkinId || p?.titlePrefix || p?.titleSuffix || p?.titles?.length || p?.members?.length)) {
-			const art = await previewArtwork(card.region);
-			if (!controller.signal.aborted) view.value = portrait(card, art, true);
+		view.value = profilePreview(card);
+		const index = images && previewArtwork(card);
+		if (index) {
+			const art = await index;
+			if (!controller.signal.aborted) view.value = profilePreview(card, art);
 		}
 	} catch {
 		if (!controller.signal.aborted) failed.value = true;

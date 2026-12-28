@@ -132,6 +132,39 @@ export function portrait(card: Card, art: Artwork, maskUid = false) {
 
 export type Portrait = ReturnType<typeof portrait>;
 
+// Only cache the regional art index. A share must check the current public fields again at export.
+const previewIndexes = new Map<string, Promise<Artwork>>();
+
+export function previewArtwork(card: Card): Promise<Artwork> | undefined {
+	const p = card.profile;
+	if (!p || !(p.avatarId || p.showSkinId || p.titlePrefix || p.titleSuffix || p.titles?.length || p.members?.length)) return;
+	const region = card.region ?? 'cn';
+	let index = previewIndexes.get(region);
+	if (!index) {
+		index = getArtwork(region, AbortSignal.timeout(6000)).catch(() => {
+			previewIndexes.delete(region);
+			return {};
+		});
+		previewIndexes.set(region, index);
+	}
+	return index;
+}
+
+// The timeline and exported image display exactly this subset. Never retain the UID or record details.
+export function profilePreview(card: Card, art: Artwork = {}) {
+	const p = portrait(card, art, true);
+	const labels = i18n.ts._gameProfile.field;
+	const description = p.signature?.trim() || p.titles.map(b => b.label).join(' · ') ||
+		p.members.map(m => m?.name).filter(Boolean).join(' · ') ||
+		(p.total != null ? i18n.tsx._gameProfile.pullCount({ count: p.total }) : card.available?.map(key => labels[key]).join(' · '));
+	return {
+		region: p.region, nickname: p.nickname, level: p.level, appellation: p.appellation, description,
+		avatar: p.avatar, frame: p.frame, showCard: p.showCard,
+	};
+}
+
+export type ProfilePreview = ReturnType<typeof profilePreview>;
+
 export function hasBasicContent(view: Portrait): boolean {
 	return !!(view.nickname?.trim() || view.appellation?.trim() || view.level != null || view.avatar ||
 		view.signature?.trim() || view.titles.length || view.members.some(Boolean));

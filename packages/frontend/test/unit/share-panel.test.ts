@@ -9,6 +9,7 @@ import { url } from '@@/js/config.js';
 import MkSharePanel from '@/components/MkSharePanel.vue';
 import { i18n } from '@/i18n.js';
 import { publicPreview } from '@/utility/share-preview.js';
+import { gameProfileShareTitle } from '@/utility/game-profile-link.js';
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), post: vi.fn(), toast: vi.fn(), draw: vi.fn() }));
 vi.mock('@/utility/misskey-api.js', () => ({ misskeyApi: mocks.api }));
@@ -21,6 +22,10 @@ vi.mock('@/utility/share-poster.js', async importOriginal => ({
 const target = { kind: 'note', noteId: 'abc' } as const;
 const note = { id: 'abc', visibility: 'public', user: { username: 'Nova', host: null }, text: 'Visible' };
 const t = i18n.ts._gameProfile;
+const cardId = 'a'.repeat(32);
+const profile = url + '/game-profile/guest/' + cardId;
+const linked = { ...note, text: gameProfileShareTitle() + '\n' + profile };
+const card = { id: cardId, active: true, region: 'cn', uid: 'hidden-id', profile: { nickname: 'Traveller', level: 52, signature: 'A sign' } };
 
 beforeEach(() => {
 	mocks.api.mockReset();
@@ -36,6 +41,60 @@ afterEach(() => {
 });
 
 describe('shared panel', () => {
+	test('uses a guest-only summary and refuses to save the old image after a linked profile becomes private', async () => {
+		const download = vi.spyOn(HTMLAnchorElement.prototype, 'click');
+		mocks.api.mockResolvedValueOnce(linked).mockResolvedValueOnce({ profiles: [card] })
+			.mockResolvedValueOnce(linked).mockResolvedValueOnce({ profiles: [] })
+			.mockResolvedValueOnce(linked).mockResolvedValueOnce({ profiles: [] });
+		const view = render(MkSharePanel, { props: { target } });
+		await view.findByRole('img', { name: /Traveller/ });
+		expect(mocks.api).toHaveBeenCalledWith('game-profiles/show', {
+			userId: 'guest', cardId, audience: 'public', summary: true,
+		}, null, expect.anything(), 'network-only');
+		const model = mocks.draw.mock.calls[0][0];
+		expect(model.text).toBeUndefined();
+		expect(model.gameProfile.view).toMatchObject({ region: t.region.cn, nickname: 'Traveller', level: 52, description: 'A sign' });
+		expect(JSON.stringify(model)).not.toContain(card.uid);
+		await fireEvent.click(view.getByText(i18n.ts._desktop.saveImage));
+		await waitFor(() => expect(mocks.draw).toHaveBeenCalledTimes(2));
+		expect(download).not.toHaveBeenCalled();
+		expect(mocks.draw.mock.calls[1][0].gameProfile.view).toBeUndefined();
+		expect(view.getByRole('img').getAttribute('alt')).toContain(t.unavailable);
+	});
+
+	test('preserves captions while rejecting mismatched, archived and management profiles', async () => {
+		for (const other of [{ ...card, id: 'other' }, { ...card, active: false }, { ...card, revision: 1 }, { ...card, visibility: {} }]) {
+			mocks.api.mockResolvedValueOnce({ ...note, text: '**Caption**\n' + profile }).mockResolvedValueOnce({ profiles: [other] });
+			const model = await publicPreview(target, new AbortController().signal);
+			expect(model?.runs).toEqual([{ bold: true, text: 'Caption' }]);
+			expect(model?.gameProfile?.link.cardId).toBe(cardId);
+			expect(model?.gameProfile?.view).toBeUndefined();
+			expect(JSON.stringify(model)).not.toContain(card.profile.nickname);
+		}
+	});
+
+	test('never looks up hidden, silent, quoted, code or external profile links', async () => {
+		for (const fields of [
+			{ ...linked, cw: 'Warning' }, { ...linked, cw: profile }, { ...linked, visibility: 'followers' },
+			{ ...note, renote: linked }, { ...note, text: '`' + profile + '`' }, { ...note, text: '?[silent](' + profile + ')' },
+			{ ...note, text: '$[blur ' + profile + ']' }, { ...note, text: profile.replace(url, 'https://example.org') },
+		]) {
+			mocks.api.mockResolvedValueOnce(fields);
+			const model = await publicPreview(target, new AbortController().signal);
+			expect(model?.gameProfile).toBeUndefined();
+		}
+		expect(mocks.api.mock.calls.every(([name]) => name === 'notes/show')).toBe(true);
+	});
+
+	test('a failed card lookup preserves the post without suggesting that the owner removed the card', async () => {
+		mocks.api.mockResolvedValueOnce(linked).mockRejectedValueOnce(new Error('offline'));
+		const view = render(MkSharePanel, { props: { target } });
+		const img = await view.findByRole('img');
+		expect(img.getAttribute('alt')).toContain(t.failed);
+		expect(img.getAttribute('alt')).not.toContain(t.unavailable);
+		expect(mocks.draw.mock.calls[0][0].gameProfile.view).toBeUndefined();
+	});
+
 	test('shares a standalone article via the public excerpt and the reader link', async () => {
 		const article = { ...note, article: { title: 'A trip', intro: 'Excerpt' } };
 		mocks.api.mockResolvedValue(article);

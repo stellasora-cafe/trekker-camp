@@ -48,7 +48,14 @@ const data = computed(() => {
 	// Native share and the composer can outlive the preview. Share a URL, never a snapshot of the post body.
 	return { title: i18n.ts._aboutCamp.name, url };
 });
-const alt = computed(() => [t.sharePreview, preview.value?.model.title, preview.value?.model.author, preview.value?.model.text].filter(Boolean).join(' · '));
+const alt = computed(() => {
+	const model = preview.value?.model;
+	const card = model?.gameProfile;
+	const view = card?.view;
+	return [t.sharePreview, model?.title, model?.author, model?.text, card && t.title,
+		card && !view && (card.failed ? t.failed : t.unavailable), view?.region, view?.nickname, view?.level != null && 'Lv.' + view.level,
+		view?.appellation, view?.description].filter(Boolean).join(' · ');
+});
 
 watch([() => props.target, reload], async ([target], _, onCleanup) => {
 	const controller = new AbortController();

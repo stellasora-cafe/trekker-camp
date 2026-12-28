@@ -4,6 +4,7 @@
  */
 
 import { url } from '@@/js/config.js';
+import { hasVisibleContent, previewArtwork, profilePreview, publicCardForLink } from '@/pages/user/game-profile.js';
 import type { ShareTarget } from '@/utility/share.js';
 import type { SharePoster } from '@/utility/share-poster.js';
 import { articleUrl } from '@/utility/article-link.js';
@@ -26,7 +27,21 @@ export async function publicPreview(target: ShareTarget, signal: AbortSignal): P
 	switch (target.kind) {
 		case 'note': {
 			const note = await misskeyApi('notes/show', { noteId: target.noteId }, null, signal, 'network-only');
-			return note.id === target.noteId ? notePoster(note, link) : null;
+			const model = note.id === target.noteId ? notePoster(note, link) : null;
+			if (model?.gameProfile) {
+				// Re-run this anonymous lookup on save/copy too. A card can be withdrawn without editing the post.
+				const { userId, cardId } = model.gameProfile.link;
+				const result = await misskeyApi('game-profiles/show', {
+					userId, cardId, audience: 'public', summary: true,
+				}, null, signal, 'network-only').catch(() => null);
+				if (signal.aborted) return null;
+				if (!result) model.gameProfile.failed = true;
+				const card = result && publicCardForLink(result.profiles, cardId);
+				if (card && hasVisibleContent(card)) {
+					model.gameProfile.view = profilePreview(card, await previewArtwork(card));
+				}
+			}
+			return model;
 		}
 		case 'article': {
 			// The public excerpt and cover are sufficient, even for long articles.
