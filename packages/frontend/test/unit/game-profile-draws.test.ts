@@ -5,7 +5,7 @@
 
 import { describe, expect, test } from 'vitest';
 import { drawPools, drawView } from '@/pages/user/game-profile-draws.js';
-import { pageCount } from '@/pages/user/game-profile-draw-poster.js';
+import { pageCount, posterPage, posterView } from '@/pages/user/game-profile-draw-poster.js';
 import type { Card } from '@/pages/user/game-profile.js';
 
 const card: Card = { id: 'a'.repeat(32), active: true, primary: true, available: ['history'], region: 'cn' };
@@ -71,7 +71,7 @@ describe('observed recruitment records', () => {
 		expect(view.rows[0].interval).toBe(1);
 		expect(pool.total).toBe(120000);
 		expect(pool.pity).toBe(98);
-		expect(pageCount(view, true, true)).toBe(150);
+		expect(pageCount(view, true, true)).toBe(80);
 		expect(pageCount(view, true, false)).toBe(1);
 	});
 });
@@ -95,4 +95,48 @@ test('an unrecognized banner interrupts a known limited chain without double-cou
 	expect(unknown.total).toBe(1);
 	expect(limited.hits[5][0].interval).toBeUndefined();
 	expect(limited.pity).toBeUndefined();
+});
+
+describe('recruitment share card', () => {
+	test('matches the 195-pull NoyaBox fixture without joining counters or changing the active pool', () => {
+		const draws = (gid: number, category: number, length: number, offset: number, items: Record<number, number>) => {
+			const ids = Array.from({ length }, (_, i) => items[i + 1] ?? ((i + 1) % 17 === 0 ? 103 : hidden));
+			return Array.from({ length: Math.ceil(length / 10) }, (_, i) => ({
+				gid, category, time: 1798052340 + offset + i, ids: ids.slice(i * 10, i * 10 + 10),
+			}));
+		};
+		const pools = drawPools({ ...card, history: [
+			...draws(10166, 1, 102, 20, { 16: 125, 40: 166, 47: 110, 81: 158, 93: 166 }),
+			...draws(20166, 3, 93, 0, { 16: 214072, 40: 214048, 47: 214003, 81: 214072 }),
+		] }, {});
+		const selected = drawView(pools[0], 5);
+		const report = posterView(selected, pools);
+		expect(report.pool).toMatchObject({ total: 195, average: '21.7', results: { featured: 4, secondary: 2, off: 3, unknown: 0 } });
+		expect(report.pool.hits[4]).toHaveLength(11);
+		expect(report.progress.map(p => p.pity)).toEqual([9, 12]);
+		expect(report.tiles.map(t => t.count)).toEqual([2, 1, 1, 1, 2, 1, 1]);
+		expect(report.rows.map(r => r.interval)).toEqual([12, 34, 7, 24, 16, 34, 7, 24, 16]);
+		expect(report.scale).toBe(34);
+		expect(posterPage(report, false, false, 0)).toMatchObject({ height: 270, tiles: [], rows: [] });
+		expect(posterPage(report, true, true, 0)).toMatchObject({ height: 1086, albumHeight: 196, listHeight: 598 });
+		expect(posterView(selected).pool.total).toBe(102);
+		expect(selected.scale).toBe(40);
+		expect(selected.rows).toHaveLength(5);
+	});
+
+	test('the two selections are independent and four-star detail never crosses into five-star rows', () => {
+		const pools = drawPools({ ...card, history: [group([110, 103, 112, 800001, 112])] }, {});
+		const report = posterView(drawView(pools[0], 4));
+		expect(report.pool.average).toBeUndefined();
+		expect(report.progress).toEqual([]);
+		expect(posterPage(report, true, false, 0).rows).toEqual([]);
+		expect(posterPage(report, false, true, 0).tiles).toEqual([]);
+		expect(report.rows.map(r => r.id)).toEqual([112, 112, 103]);
+		expect(report.rows[0].interval).toBeUndefined();
+	});
+
+	test('unknown order across pools never supplies a latest portrait', () => {
+		const pools = drawPools({ ...card, history: [group([110]), group([214004], 1, 20110, 3)] }, {});
+		expect(posterView(drawView(pools[0], 5), pools).pool.latest).toBeUndefined();
+	});
 });

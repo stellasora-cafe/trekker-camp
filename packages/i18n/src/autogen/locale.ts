@@ -10773,9 +10773,69 @@ export interface Locale extends ILocale {
              */
             "next": string;
             /**
-             * 招募总览
+             * 分享卡预览
              */
-            "summary": string;
+            "preview": string;
+            /**
+             * 全部卡池
+             */
+            "allPools": string;
+            /**
+             * {name}招募
+             */
+            "poolTitle": ParameterizedString<"name">;
+            /**
+             * 三星
+             */
+            "three": string;
+            /**
+             * 四星
+             */
+            "four": string;
+            /**
+             * 五星
+             */
+            "five": string;
+            /**
+             * 最近{star}
+             */
+            "latestStar": ParameterizedString<"star">;
+            /**
+             * 最近{star}和图鉴
+             */
+            "includeAlbum": ParameterizedString<"star">;
+            /**
+             * 最近 {count} 次{star}
+             */
+            "includeRows": ParameterizedString<"count" | "star">;
+            /**
+             * {star}图鉴   ·   {count} / {total} 种
+             */
+            "gallery": ParameterizedString<"star" | "count" | "total">;
+            /**
+             * {star}间隔   ·   最近 {count} 次
+             */
+            "recent": ParameterizedString<"star" | "count">;
+            /**
+             * {star}间隔   ·   {start} – {end}
+             */
+            "intervalPage": ParameterizedString<"star" | "start" | "end">;
+            /**
+             * 已垫
+             */
+            "carried": string;
+            /**
+             * 首段
+             */
+            "first": string;
+            /**
+             * 限时池
+             */
+            "limited": string;
+            /**
+             * 副UP
+             */
+            "secondaryBadge": string;
             /**
              * 满格
              */

@@ -36,58 +36,56 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</button>
 		<small><i :class="$style.three" aria-hidden="true"></i>3★</small>
 		<small v-if="pool.unknown">{{ d.unknownRarity }} <b>{{ pool.unknown }}</b></small>
-		<button v-if="canSave" class="_button" :class="$style.share" :aria-expanded="sharing" @click="sharing = !sharing">
-			<i class="ti ti-photo-down" aria-hidden="true"></i>{{ sharing ? i18n.ts.close : d.makeImage }}
+		<button v-if="canSave" class="_button" :class="$style.share" :aria-expanded="sharing" aria-haspopup="dialog" @click="sharing = true">
+			<i class="ti ti-photo-down" aria-hidden="true"></i>{{ d.makeImage }}
 		</button>
 	</div>
-	<DrawShare v-if="canSave && sharing" :key="pool.key + '/' + stars" :view="view" :verify="verify" @reload="emit('reload')"/>
-	<template v-else>
-		<details v-if="view.tiles.length" :class="$style.album" open>
-			<summary>{{ d.album }} · {{ view.tiles.length }}</summary>
-			<ul>
-				<li v-for="item in view.tiles.slice(0, tileLimit)" :key="item.id" :title="item.name">
-					<span :class="[$style.face, { [$style.gold]: stars === 4 }]">
-						<img v-if="available(item)" :src="item.image" alt="" loading="lazy" @error="missing.add(item.image!)"/>
-						<b v-else>{{ monogram(item.name) }}</b>
-						<small>×{{ item.count }}</small>
-					</span>
-					<span>{{ item.name }}</span>
-				</li>
-			</ul>
-			<button v-if="view.tiles.length > tileLimit" class="_textButton" @click="tileLimit += 24">{{ i18n.ts.showMore }}</button>
-		</details>
-		<div :class="$style.title">
-			<b>{{ d.intervals }} · {{ stars }}★</b>
-			<small>{{ d.scale }} {{ pulls(view.scale) }}</small>
-		</div>
-		<div v-if="stars === 5 && (pool.limited || pool.key === 2 || pool.key === 4)" :class="[$style.row, $style.pending]">
-			<i class="ti ti-hourglass" aria-hidden="true"></i>
-			<div>
-				<span>{{ d.pity }} · {{ pool.limited ? d.sinceUp : d.sinceFive }}</span>
-				<div :class="$style.track" aria-hidden="true"><div v-if="pool.pity != null" :style="{ width: pool.pity / view.scale * 100 + '%' }"></div></div>
-			</div>
-			<b>{{ pool.pity != null ? pulls(pool.pity) : d.unknown }}</b>
-		</div>
-		<ol v-if="view.rows.length" :class="$style.rows">
-			<li v-for="hit in view.rows.slice(0, limit)" :key="hit.position" :class="$style.row">
+	<DrawShare v-if="canSave && sharing" :key="pool.key + '/' + stars" :view="view" :pools="pools" :verify="verify" @closed="sharing = false" @reload="emit('reload')"/>
+	<details v-if="view.tiles.length" :class="$style.album" open>
+		<summary>{{ d.album }} · {{ view.tiles.length }}</summary>
+		<ul>
+			<li v-for="item in view.tiles.slice(0, tileLimit)" :key="item.id" :title="item.name">
 				<span :class="[$style.face, { [$style.gold]: stars === 4 }]">
-					<img v-if="available(hit)" :src="hit.image" alt="" loading="lazy" @error="missing.add(hit.image!)"/>
-					<b v-else>{{ monogram(hit.name) }}</b>
+					<img v-if="available(item)" :src="item.image" alt="" loading="lazy" @error="missing.add(item.image!)"/>
+					<b v-else>{{ monogram(item.name) }}</b>
+					<small>×{{ item.count }}</small>
 				</span>
-				<div>
-					<div :class="$style.name">
-						<b>{{ hit.name }}</b>
-						<small v-if="hit.result" :class="{ [$style.off]: hit.result === 'off' }">{{ d[hit.result] }}</small>
-					</div>
-					<div :class="$style.track" aria-hidden="true"><div v-if="hit.interval" :class="stars === 5 ? $style.five : $style.four" :style="{ width: hit.interval / view.scale * 100 + '%' }"></div></div>
-					<small>{{ hit.banner }} · {{ date(hit.time) }}<template v-if="hit.ambiguous"> · {{ d.ambiguous }}</template></small>
-				</div>
-				<b>{{ hit.interval ? pulls(hit.interval) : d.unknown }}<small v-if="hit.first">{{ d.fromStart }}</small></b>
+				<span>{{ item.name }}</span>
 			</li>
-		</ol>
-		<p v-else role="status">{{ d.noHits }}</p>
-		<button v-if="view.rows.length > limit" class="_textButton" @click="limit += 20">{{ i18n.ts.showMore }}</button>
-	</template>
+		</ul>
+		<button v-if="view.tiles.length > tileLimit" class="_textButton" @click="tileLimit += 24">{{ i18n.ts.showMore }}</button>
+	</details>
+	<div :class="$style.title">
+		<b>{{ d.intervals }} · {{ stars }}★</b>
+		<small>{{ d.scale }} {{ pulls(view.scale) }}</small>
+	</div>
+	<div v-if="stars === 5 && (pool.limited || pool.key === 2 || pool.key === 4)" :class="[$style.row, $style.pending]">
+		<i class="ti ti-hourglass" aria-hidden="true"></i>
+		<div>
+			<span>{{ d.pity }} · {{ pool.limited ? d.sinceUp : d.sinceFive }}</span>
+			<div :class="$style.track" aria-hidden="true"><div v-if="pool.pity != null" :style="{ width: pool.pity / view.scale * 100 + '%' }"></div></div>
+		</div>
+		<b>{{ pool.pity != null ? pulls(pool.pity) : d.unknown }}</b>
+	</div>
+	<ol v-if="view.rows.length" :class="$style.rows">
+		<li v-for="hit in view.rows.slice(0, limit)" :key="hit.position" :class="$style.row">
+			<span :class="[$style.face, { [$style.gold]: stars === 4 }]">
+				<img v-if="available(hit)" :src="hit.image" alt="" loading="lazy" @error="missing.add(hit.image!)"/>
+				<b v-else>{{ monogram(hit.name) }}</b>
+			</span>
+			<div>
+				<div :class="$style.name">
+					<b>{{ hit.name }}</b>
+					<small v-if="hit.result" :class="{ [$style.off]: hit.result === 'off' }">{{ d[hit.result] }}</small>
+				</div>
+				<div :class="$style.track" aria-hidden="true"><div v-if="hit.interval" :class="stars === 5 ? $style.five : $style.four" :style="{ width: hit.interval / view.scale * 100 + '%' }"></div></div>
+				<small>{{ hit.banner }} · {{ date(hit.time) }}<template v-if="hit.ambiguous"> · {{ d.ambiguous }}</template></small>
+			</div>
+			<b>{{ hit.interval ? pulls(hit.interval) : d.unknown }}<small v-if="hit.first">{{ d.fromStart }}</small></b>
+		</li>
+	</ol>
+	<p v-else role="status">{{ d.noHits }}</p>
+	<button v-if="view.rows.length > limit" class="_textButton" @click="limit += 20">{{ i18n.ts.showMore }}</button>
 </section>
 </template>
 
