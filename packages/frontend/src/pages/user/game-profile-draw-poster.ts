@@ -270,7 +270,9 @@ export async function renderDrawCard(view: PosterView, album: boolean, details: 
 			}
 		}
 	}
-	text(i18n.ts._aboutCamp.name, 26, height - 29, 460, 12, 550, sub);
+	text('旅人营地 × NoyaBox', 26, height - 29, 218, 12, 550, sub);
+	ctx.textAlign = 'right';
+	text('StellaSora Café', width - 26, height - 29, 218, 12, 550, sub);
 	return new Promise<Blob>((resolve, reject) => {
 		canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG unavailable')), 'image/png');
 	});
