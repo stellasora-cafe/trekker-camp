@@ -10655,6 +10655,156 @@ export interface Locale extends ILocale {
          * 分类 {id}
          */
         "pool": ParameterizedString<"id">;
+        "draws": {
+            /**
+             * 旅人限时
+             */
+            "limitedTravelers": string;
+            /**
+             * 秘纹限时
+             */
+            "limitedDiscs": string;
+            /**
+             * 旅人常驻
+             */
+            "travelers": string;
+            /**
+             * 秘纹常驻
+             */
+            "discs": string;
+            /**
+             * 周年自选
+             */
+            "special": string;
+            /**
+             * 启程招募
+             */
+            "journey": string;
+            /**
+             * 总抽数
+             */
+            "allPulls": string;
+            /**
+             * 平均每五星
+             */
+            "average": string;
+            /**
+             * 最近获得
+             */
+            "latest": string;
+            /**
+             * 获得图鉴
+             */
+            "album": string;
+            /**
+             * 出货间隔
+             */
+            "intervals": string;
+            /**
+             * 未知
+             */
+            "unknown": string;
+            /**
+             * 部分记录的星级未知，仅计入总抽数。
+             */
+            "unknownNote": string;
+            /**
+             * 区服不可见，无法确认当期 UP。
+             */
+            "missingRegion": string;
+            /**
+             * 已垫抽
+             */
+            "pity": string;
+            /**
+             * 距上次主 UP
+             */
+            "sinceUp": string;
+            /**
+             * 距上次五星
+             */
+            "sinceFive": string;
+            /**
+             * 歪
+             */
+            "off": string;
+            /**
+             * 副 UP
+             */
+            "secondary": string;
+            /**
+             * 主 UP
+             */
+            "featured": string;
+            /**
+             * 仅统计已同步记录。条长表示同星级间隔，首条从记录起点数起，已垫抽不含活动赠送。
+             */
+            "note": string;
+            /**
+             * 从记录起
+             */
+            "fromStart": string;
+            /**
+             * 同秒多批，顺序未知
+             */
+            "ambiguous": string;
+            /**
+             * 还没有该星级的记录
+             */
+            "noHits": string;
+            /**
+             * 三星仅计数
+             */
+            "onlyCount": string;
+            /**
+             * 切换卡池
+             */
+            "poolSelect": string;
+            /**
+             * 选择星级
+             */
+            "rarity": string;
+            /**
+             * 制作分享卡
+             */
+            "makeImage": string;
+            /**
+             * 仅在本机生成，不含 UID、昵称和时间。保存前请确认所选内容。
+             */
+            "localOnly": string;
+            /**
+             * 保存 PNG
+             */
+            "saveImage": string;
+            /**
+             * 图片生成失败，请重试。
+             */
+            "failed": string;
+            /**
+             * 上一张
+             */
+            "previous": string;
+            /**
+             * 下一张
+             */
+            "next": string;
+            /**
+             * 长记录已分页，每次保存当前页。
+             */
+            "pageHint": string;
+            /**
+             * 招募总览
+             */
+            "summary": string;
+            /**
+             * 满格
+             */
+            "scale": string;
+            /**
+             * UID 已隐藏
+             */
+            "hidden": string;
+        };
         /**
          * 旅人好感度
          */

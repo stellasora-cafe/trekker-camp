@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { createHash } from 'node:crypto';
 import { fields } from './schema.js';
 import type { Field, History, Profile, SyncRequest, Visibility } from './schema.js';
 import type { MiGameProfile } from '@/models/GameProfile.js';
@@ -21,7 +22,7 @@ export function summary(row: MiGameProfile) {
 export function snapshot(row: MiGameProfile) {
 	return {
 		...summary(row),
-		history: row.history,
+		history: row.history.map(visibleGroup),
 		...(Object.keys(row.fieldTimes).length ? {
 			profile: row.profile, profileAt: Math.max(...Object.values(row.fieldTimes)),
 		} : {}),
@@ -29,23 +30,71 @@ export function snapshot(row: MiGameProfile) {
 	};
 }
 
-// Compare the contents of a group without changing the order of its actual draws.
-// Preserve repeated identical groups from one source at their maximum observed multiplicity.
+// NoyaBox tracker/data/{cn,intl,jp,tw}/catalog.json @ 2fb3210. All four
+// catalogs agree (bili uses cn, kr uses intl). 212004 is NOT in the list.
+// Keep one positive integer per slot for pre-existing sync/archive readers.
+const hiddenThree = 999;
+
+function maskItem(id: number) {
+	return (id >= 211001 && id <= 211008) || (id >= 212001 && id <= 212010 && id !== 212004) ? hiddenThree : id;
+}
+
+// Always project explicitly: legacy rows stay intact and internal deduplication
+// metadata must never leave the server, including when restoring a device.
+function visibleGroup({ category, gid, time, ids }: History[number]) {
+	return { category, gid, time, ids: ids.map(maskItem) };
+}
+
+type StoredGroup = History[number] & { digest?: string };
+
 function groupKey({ category, gid, time, ids }: History[number]) {
 	return [category, gid, time, ...[...ids].sort((a, b) => a - b)].join('/');
 }
 
+// Old clients may send distinct groups in separate requests at the same
+// second, differing only in their three-stars. Keep one group fingerprint
+// for that case, never individual IDs or fingerprints for those slots.
+function fingerprint(group: StoredGroup) {
+	if (group.ids.includes(hiddenThree)) return group.digest;
+	if (!group.ids.some(id => maskItem(id) !== id)) return;
+	return createHash('sha256').update(groupKey(group)).digest('base64url');
+}
+
 export function mergeHistory(stored: History, incoming: History) {
-	const remaining = new Map<string, number>();
+	const remaining = new Map<string, { total: number; anonymous: number; matches: Map<string, number> }>();
 	for (const group of stored) {
-		const key = groupKey(group);
-		remaining.set(key, (remaining.get(key) ?? 0) + 1);
+		const key = groupKey(visibleGroup(group));
+		const bucket = remaining.get(key) ?? { total: 0, anonymous: 0, matches: new Map<string, number>() };
+		const digest = fingerprint(group);
+		if (digest) bucket.matches.set(digest, (bucket.matches.get(digest) ?? 0) + 1);
+		else bucket.anonymous++;
+		bucket.total++;
+		remaining.set(key, bucket);
 	}
+
+	// Match exact groups first, then anonymous restores by maximum observed
+	// multiplicity. Append in original order, not matching order.
+	const additions = incoming.map((group): StoredGroup => {
+		const visible = visibleGroup(group);
+		const digest = fingerprint(group);
+		return digest ? { ...visible, digest } : visible;
+	});
 	const merged = [...stored];
-	for (const group of incoming) {
-		const key = groupKey(group);
-		const count = remaining.get(key) ?? 0;
-		if (count > 0) remaining.set(key, count - 1);
+	const matched = new Set<StoredGroup>();
+	for (const group of additions) {
+		const bucket = remaining.get(groupKey(group));
+		if (!bucket || !group.digest) continue;
+		const count = bucket.matches.get(group.digest) ?? 0;
+		if (count > 0) bucket.matches.set(group.digest, count - 1);
+		else if (bucket.anonymous > 0) bucket.anonymous--;
+		else continue;
+		bucket.total--;
+		matched.add(group);
+	}
+	for (const group of additions) {
+		if (matched.has(group)) continue;
+		const bucket = remaining.get(groupKey(group));
+		if (!group.digest && bucket && bucket.total > 0) bucket.total--;
 		else merged.push(group);
 	}
 	return merged.sort((a, b) => a.time - b.time || a.gid - b.gid);
@@ -123,7 +172,7 @@ export function packCard(row: MiGameProfile, audience: Audience, brief = false) 
 		...(allowed('updatedAt') && row.updatedAt ? { updatedAt: row.updatedAt.getTime() } : {}),
 		...(Object.keys(profile).length ? { profile } : {}),
 		...(allowed('stats') ? { stats: row.stats } : {}),
-		...(!brief && allowed('history') ? { history: row.history } : {}),
+		...(!brief && allowed('history') ? { history: row.history.map(visibleGroup) } : {}),
 		...(!brief && allowed('affinity') ? { affinity: row.affinity } : {}),
 		...(!brief && allowed('ranking') ? {
 			ranking: row.affinity.map(({ id, name, level }) => ({ id, name, level }))

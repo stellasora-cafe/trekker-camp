@@ -13,24 +13,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<p v-if="error" role="alert">{{ t.failed }} <button class="_textButton" @click="reload++">{{ i18n.ts.retry }}</button></p>
 		<p v-else-if="!detail" role="status">{{ i18n.ts.loading }}</p>
 		<template v-else>
-			<div v-if="active === 'stats' && detail.stats" :class="$style.list">
+			<div v-if="active === 'stats' && detail.stats" :class="$style.stats">
 				<div v-for="pool in detail.stats.pools" :key="pool.category">
-					<span>{{ i18n.tsx._gameProfile.pool({ id: pool.category }) }}</span>
+					<span>{{ categoryName(pool.category) }}</span>
 					<b>{{ i18n.tsx._gameProfile.pullCount({ count: pool.count }) }}</b>
+					<div aria-hidden="true"><span :style="{ width: pool.count / Math.max(1, detail.stats.total) * 100 + '%' }"></span></div>
 				</div>
 			</div>
-			<div v-else-if="active === 'history' && history.length" :class="$style.list">
-				<div v-for="(entry, i) in history.slice(0, limit)" :key="i" :class="$style.pull">
-					<div>
-						<b>{{ art.banners?.[entry.gid] || i18n.tsx._gameProfile.poolFallback({ id: entry.gid }) }}</b>
-						<small>{{ new Date(entry.time * 1000).toLocaleString() }}</small>
-					</div>
-					<ol>
-						<li v-for="(id, index) in entry.ids" :key="index" :class="{ [$style.rare]: art.items?.[id]?.rarity === 5 }">{{ art.items?.[id]?.name || '#' + id }}</li>
-					</ol>
-				</div>
-				<button v-if="history.length > limit" class="_textButton" @click="limit += 20">{{ i18n.ts.showMore }}</button>
-			</div>
+			<GameProfileDraws v-else-if="active === 'history' && detail.history?.length" :card="detail" :art="art" :userId="userId" @reload="reload++"/>
 			<div v-else-if="active === 'ranking' && detail.ranking?.length" :class="$style.list">
 				<div v-for="(entry, i) in detail.ranking" :key="entry.id">
 					<small>{{ i + 1 }}</small><span>{{ entry.name }}</span><b>Lv.{{ entry.level }}</b>
@@ -51,6 +41,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
+import GameProfileDraws from './game-profile-draws.vue';
+import { categoryName } from './game-profile-draws.js';
 import type { Artwork, Card } from './game-profile.js';
 import { i18n } from '@/i18n.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
@@ -61,13 +53,10 @@ type Tab = 'stats' | 'history' | 'ranking' | 'affinity';
 const tabs = computed<Tab[]>(() => [...(props.card.stats?.pools.length ? ['stats' as const] : []), ...props.card.available ?? []]);
 const active = ref<Tab>();
 const error = ref(false);
-const limit = ref(20);
 const detail = shallowRef<Card>();
 const reload = ref(0);
-const history = computed(() => (detail.value?.history ?? []).slice().sort((a, b) => b.time - a.time));
 
 watch([active, reload, () => props.card, () => props.audience], async ([key], _, onCleanup) => {
-	limit.value = 20;
 	error.value = false;
 	detail.value = undefined;
 	if (!key) return;
@@ -151,33 +140,25 @@ watch([active, reload, () => props.card, () => props.audience], async ([key], _,
 	small { opacity: .85; }
 }
 
-.pull {
+.stats {
+	display: grid;
+	gap: 14px;
+	margin-block: var(--MI-margin);
+
 	> div {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 4px;
-		flex-basis: 100%;
-		justify-content: space-between;
-	}
-
-	ol {
-		display: flex;
-		flex-wrap: wrap;
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		gap: 4px;
-	}
-
-	li {
-		background: var(--MI_THEME-buttonBg);
-		border-radius: 5px;
-		padding: 4px 8px;
-		font-size: .94em;
-
-		&.rare {
-			background: var(--MI_THEME-infoWarnBg);
-			color: var(--MI_THEME-infoWarnFg);
+		display: grid;
+		grid-template-columns: 1fr auto;
+		gap: 6px;
+		> div {
+			grid-column: 1 / -1;
+			border-radius: 8px;
+			background: var(--MI_THEME-buttonBg);
+			span {
+				display: block;
+				height: 8px;
+				border-radius: inherit;
+				background: var(--MI_THEME-accent);
+			}
 		}
 	}
 }
