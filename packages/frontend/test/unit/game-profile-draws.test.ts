@@ -88,3 +88,11 @@ test('regional records outside the snapshot, wrong kinds and implausible streaks
 	const [gap] = drawPools({ ...card, history: [group([110, ...Array(80).fill(hidden)]), group(Array(80).fill(hidden), 2)] }, {});
 	expect(gap.pity).toBeUndefined();
 });
+
+test('an unrecognized banner interrupts a known limited chain without double-counting', () => {
+	const [limited, unknown] = drawPools({ ...card, history: [group([110]), group([110], 2, 17000), group([115], 3)] }, {});
+	expect(limited.total).toBe(2);
+	expect(unknown.total).toBe(1);
+	expect(limited.hits[5][0].interval).toBeUndefined();
+	expect(limited.pity).toBeUndefined();
+});

@@ -24,7 +24,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<img :src="image" :alt="t.sharePreview + ' · ' + view.pool.name + ' · ' + view.stars + '★'"/>
 	</div>
 	<span v-else role="status">{{ i18n.ts.loading }}</span>
-	<button class="_buttonPrimary" :class="$style.save" :disabled="!image || saving || !!error" @click="save">
+	<button class="_button" :class="$style.save" :disabled="!image || saving || !!error" @click="save">
 		<i class="ti ti-download" aria-hidden="true"></i> {{ d.saveImage }}
 	</button>
 </section>
@@ -134,6 +134,8 @@ async function save() {
 }
 
 .save {
+	background: var(--MI_THEME-fg);
+	color: var(--MI_THEME-panel);
 	border-radius: var(--MI-radius);
 	padding: 12px;
 	font-weight: bold;

@@ -127,6 +127,10 @@ function analyze(groups: Group[], key: number, region: Card['region'], art: Artw
 	let unknown = 0;
 	groups.sort((a, b) => a.time - b.time);
 	for (const [i, group] of groups.entries()) {
+		if (poolKey(group) !== key) {
+			last[4] = last[5] = reset = undefined;
+			continue;
+		}
 		const { time, gid } = group;
 		const ambiguous = groups[i - 1]?.time === time || groups[i + 1]?.time === time;
 		for (const id of group.ids) {
@@ -181,6 +185,14 @@ export function drawPools(card: Card, artwork: Artwork) {
 		const key = poolKey(group);
 		if (!byPool.has(key)) byPool.set(key, []);
 		byPool.get(key)!.push(group);
+	}
+	// An unfamiliar GID of the same category may interrupt a shared run.
+	// Mark the gap in time order without counting those pulls a second time.
+	for (const group of card.history ?? []) {
+		const key = poolKey(group);
+		if (key < 0 && group.gid !== 5 && (group.category === 1 || group.category === 3)) {
+			byPool.get(group.category)?.push(group);
+		}
 	}
 	// Profile artwork defaults to CN for older cards. Never use that default
 	// to identify a hidden region's banner, items or featured target.
