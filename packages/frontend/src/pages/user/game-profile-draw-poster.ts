@@ -57,7 +57,8 @@ export async function renderDrawCard(view: DrawView, album: boolean, details: bo
 	const width = 640;
 	const albumHeight = tiles.length ? 64 + Math.ceil(tiles.length / 6) * 118 : 0;
 	const listHeight = rows.length || pending ? 62 + (rows.length + Number(pending)) * 88 : 0;
-	const height = 296 + albumHeight + listHeight + 112;
+	const footer = 296 + albumHeight + listHeight;
+	const height = footer + 80;
 	const canvas = window.document.createElement('canvas');
 	canvas.width = width * 2;
 	canvas.height = height * 2;
@@ -126,7 +127,8 @@ export async function renderDrawCard(view: DrawView, album: boolean, details: bo
 	ctx.restore();
 
 	text('✦  ' + t.game + '  /  ' + d.summary, 32, 43, 385, 20, teal);
-	text(d.hidden, 608, 43, 175, 17, muted, 'right');
+	const pages = pageCount(view, album, details);
+	if (pages > 1) text((page + 1) + ' / ' + pages, 608, 43, 175, 17, teal, 'right');
 	text(pool.name, 32, 94, 426, 37);
 	if (latest) {
 		icon(latest, 486, 77, 98, 49);
@@ -186,14 +188,10 @@ export async function renderDrawCard(view: DrawView, album: boolean, details: bo
 			y += 88;
 		}
 	}
-	const footer = height - 112;
-	const note = pool.unknown ? d.unknownNote : d.note;
-	text(note, 32, footer + 16, 576, 14, muted, 'left', 500);
 	const logo = images.get(campLogo);
-	if (logo) ctx.drawImage(logo, 32, footer + 36, 174, 58);
-	else text(i18n.ts._aboutCamp.name, 32, footer + 65, 220, 23);
-	text(t.toolbox, 608, footer + 60, 300, 18, muted, 'right');
-	text((page + 1) + ' / ' + pageCount(view, album, details), 608, footer + 86, 135, 16, teal, 'right');
+	if (logo) ctx.drawImage(logo, 32, footer + 8, 174, 58);
+	else text(i18n.ts._aboutCamp.name, 32, footer + 37, 220, 23);
+	text(t.toolbox, 608, footer + 37, 300, 18, muted, 'right');
 	return new Promise<Blob>((resolve, reject) => {
 		canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG unavailable')), 'image/png');
 	});

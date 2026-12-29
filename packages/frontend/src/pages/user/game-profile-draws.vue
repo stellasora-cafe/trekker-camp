@@ -30,13 +30,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<span v-if="pool.results.unknown">{{ d.unknown }} <b>{{ pool.results.unknown }}</b></span>
 		</div>
 	</div>
-	<p v-if="pool.unknown">{{ d.unknownNote }}</p>
-	<p v-if="!card.region && pool.limited">{{ d.missingRegion }}</p>
 	<div :class="$style.controls" role="group" :aria-label="d.rarity">
 		<button v-for="star in starOptions" :key="star" class="_button" :aria-pressed="stars === star" @click="stars = star">
 			<i :class="star === 5 ? $style.five : $style.four" aria-hidden="true"></i>{{ star }}★ <b>{{ pool.hits[star].length }}</b>
 		</button>
-		<small><i :class="$style.three" aria-hidden="true"></i>{{ d.onlyCount }}</small>
+		<small><i :class="$style.three" aria-hidden="true"></i>3★</small>
+		<small v-if="pool.unknown">{{ d.unknownRarity }} <b>{{ pool.unknown }}</b></small>
 		<button v-if="canSave" class="_button" :class="$style.share" :aria-expanded="sharing" @click="sharing = !sharing">
 			<i class="ti ti-photo-down" aria-hidden="true"></i>{{ sharing ? i18n.ts.close : d.makeImage }}
 		</button>
@@ -88,7 +87,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</ol>
 		<p v-else role="status">{{ d.noHits }}</p>
 		<button v-if="view.rows.length > limit" class="_textButton" @click="limit += 20">{{ i18n.ts.showMore }}</button>
-		<p>{{ d.note }}</p>
 	</template>
 </section>
 </template>

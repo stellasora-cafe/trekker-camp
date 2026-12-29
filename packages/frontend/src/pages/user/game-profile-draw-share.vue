@@ -10,15 +10,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<label><input v-model="album" type="checkbox" :disabled="!view.tiles.length"/> {{ d.album }}</label>
 		<label><input v-model="details" type="checkbox"/> {{ d.intervals }}</label>
 	</div>
-	<span>{{ d.localOnly }}</span>
-	<template v-if="pages > 1">
-		<small>{{ d.pageHint }}</small>
-		<div :class="$style.choices">
-			<button class="_button" :disabled="!page" @click="page--">{{ d.previous }}</button>
-			<span aria-live="polite">{{ page + 1 }} / {{ pages }}</span>
-			<button class="_button" :disabled="page + 1 >= pages" @click="page++">{{ d.next }}</button>
-		</div>
-	</template>
+	<div v-if="pages > 1" :class="$style.choices">
+		<button class="_button" :disabled="!page" @click="page--">{{ d.previous }}</button>
+		<span aria-live="polite">{{ page + 1 }} / {{ pages }}</span>
+		<button class="_button" :disabled="page + 1 >= pages" @click="page++">{{ d.next }}</button>
+	</div>
 	<p v-if="error" role="alert">{{ error }} <button class="_textButton" @click="changed ? emit('reload') : retry++">{{ i18n.ts.retry }}</button></p>
 	<div v-else-if="image" :class="$style.preview" tabindex="0" role="region" :aria-label="t.sharePreview + ' · ' + view.pool.name">
 		<img :src="image" :alt="t.sharePreview + ' · ' + view.pool.name + ' · ' + view.stars + '★'"/>

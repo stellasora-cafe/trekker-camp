@@ -99,6 +99,8 @@ describe('game profile artwork and privacy', () => {
 		expect(mocks.api).toHaveBeenCalledTimes(1);
 		await fireEvent.click(entry);
 		await screen.findByText(t.draws.makeImage);
+		expect(screen.getByText(t.draws.unknownRarity).textContent).toContain('1');
+		expect(screen.getByRole('region', { name: t.pulls }).querySelector('p')).toBeNull();
 		expect(screen.container.textContent).toContain('#110');
 		expect(screen.container.textContent).not.toMatch(/211001|#999|800001|#103/);
 		await fireEvent.click(screen.getByRole('button', { name: /^4★/ }));
@@ -119,7 +121,7 @@ describe('game profile artwork and privacy', () => {
 		mocks.api.mockResolvedValue({ profiles: [visible] });
 		await screen.rerender({ userId: 'other', cardId: profile.id });
 		await fireEvent.click(await screen.findByRole('button', { name: t.field.history }));
-		await screen.findByText(t.draws.onlyCount);
+		await screen.findByText('3★');
 		expect(screen.queryByText(t.draws.makeImage)).toBeNull();
 		expect(screen.queryByText(t.draws.allPulls)).toBeNull();
 	});
