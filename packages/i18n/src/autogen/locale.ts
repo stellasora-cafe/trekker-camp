@@ -10655,6 +10655,192 @@ export interface Locale extends ILocale {
          * 分类 {id}
          */
         "pool": ParameterizedString<"id">;
+        "draws": {
+            /**
+             * 旅人限时
+             */
+            "limitedTravelers": string;
+            /**
+             * 秘纹限时
+             */
+            "limitedDiscs": string;
+            /**
+             * 旅人常驻
+             */
+            "travelers": string;
+            /**
+             * 秘纹常驻
+             */
+            "discs": string;
+            /**
+             * 周年自选
+             */
+            "special": string;
+            /**
+             * 启程招募
+             */
+            "journey": string;
+            /**
+             * 总抽数
+             */
+            "allPulls": string;
+            /**
+             * 平均每五星
+             */
+            "average": string;
+            /**
+             * 最近获得
+             */
+            "latest": string;
+            /**
+             * 获得图鉴
+             */
+            "album": string;
+            /**
+             * 出货间隔
+             */
+            "intervals": string;
+            /**
+             * 未知
+             */
+            "unknown": string;
+            /**
+             * 星级未知
+             */
+            "unknownRarity": string;
+            /**
+             * 已垫抽
+             */
+            "pity": string;
+            /**
+             * 距上次主 UP
+             */
+            "sinceUp": string;
+            /**
+             * 距上次五星
+             */
+            "sinceFive": string;
+            /**
+             * 歪
+             */
+            "off": string;
+            /**
+             * 副 UP
+             */
+            "secondary": string;
+            /**
+             * 主 UP
+             */
+            "featured": string;
+            /**
+             * 从记录起
+             */
+            "fromStart": string;
+            /**
+             * 顺序未知
+             */
+            "ambiguous": string;
+            /**
+             * 暂无记录
+             */
+            "noHits": string;
+            /**
+             * 切换卡池
+             */
+            "poolSelect": string;
+            /**
+             * 选择星级
+             */
+            "rarity": string;
+            /**
+             * 制作分享卡
+             */
+            "makeImage": string;
+            /**
+             * 保存 PNG
+             */
+            "saveImage": string;
+            /**
+             * 图片生成失败
+             */
+            "failed": string;
+            /**
+             * 上一张
+             */
+            "previous": string;
+            /**
+             * 下一张
+             */
+            "next": string;
+            /**
+             * 分享卡预览
+             */
+            "preview": string;
+            /**
+             * 全部卡池
+             */
+            "allPools": string;
+            /**
+             * {name}招募
+             */
+            "poolTitle": ParameterizedString<"name">;
+            /**
+             * 三星
+             */
+            "three": string;
+            /**
+             * 四星
+             */
+            "four": string;
+            /**
+             * 五星
+             */
+            "five": string;
+            /**
+             * 最近{star}
+             */
+            "latestStar": ParameterizedString<"star">;
+            /**
+             * 最近{star}和图鉴
+             */
+            "includeAlbum": ParameterizedString<"star">;
+            /**
+             * 最近 {count} 次{star}
+             */
+            "includeRows": ParameterizedString<"count" | "star">;
+            /**
+             * {star}图鉴   ·   {count} / {total} 种
+             */
+            "gallery": ParameterizedString<"star" | "count" | "total">;
+            /**
+             * {star}间隔   ·   最近 {count} 次
+             */
+            "recent": ParameterizedString<"star" | "count">;
+            /**
+             * {star}间隔   ·   {start} – {end}
+             */
+            "intervalPage": ParameterizedString<"star" | "start" | "end">;
+            /**
+             * 已垫
+             */
+            "carried": string;
+            /**
+             * 首段
+             */
+            "first": string;
+            /**
+             * 限时池
+             */
+            "limited": string;
+            /**
+             * 副UP
+             */
+            "secondaryBadge": string;
+            /**
+             * 满格
+             */
+            "scale": string;
+        };
         /**
          * 旅人好感度
          */

@@ -51,7 +51,7 @@ export type Artwork = {
 	cards?: Record<number, string>;
 	titles?: Record<string, Title & { levels?: (Title & { level: number })[] }>;
 	epithets?: Record<number, string>;
-	items?: Record<number, { name: string; rarity: number; kind: string }>;
+	items?: Record<number, { name: string; rarity: number; kind: string; icon?: string }>;
 	banners?: Record<number, string>;
 };
 

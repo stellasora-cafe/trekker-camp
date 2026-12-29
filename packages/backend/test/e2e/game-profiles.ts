@@ -191,6 +191,22 @@ describe('NoyaBox game profiles', () => {
 		assert.equal(merged.body.affinityAt, now + 1);
 	});
 
+	test('sync, restore and history views anonymize three-star slots without changing totals', async () => {
+		const owner = await signup();
+		const { id, revision } = (await api('game-profiles/bind', { region: 'jp', uid }, owner)).body;
+		const key = { id, revision };
+		const first = { category: 1, gid: 10110, time: 1800000000, ids: [211006, 110, 212003, 103] };
+		const sent = await api('game-profiles/sync', { ...key, history: [first] }, owner);
+		const masked = [{ ...first, ids: [999, 110, 999, 103] }];
+		assert.deepEqual(sent.body.history, masked);
+		for (const history of [masked, [{ ...first, ids: [...first.ids].reverse() }]]) {
+			assert.deepEqual((await api('game-profiles/sync', { ...key, history }, owner)).body.history, masked);
+		}
+		const detail = (await api('game-profiles/show', { userId: owner.id, cardId: id }, owner)).body.profiles[0];
+		assert.deepEqual(detail.history, masked);
+		assert.equal(detail.stats?.total, 4);
+	});
+
 	test('server filters identity, linked fields, cards and details even with explicit previews and old URLs', async () => {
 		const owner = await signup();
 		const follower = await signup();

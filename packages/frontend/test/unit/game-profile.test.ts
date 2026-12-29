@@ -90,6 +90,42 @@ describe('game profile artwork and privacy', () => {
 		expect(screen.container.querySelector('._panel')).toBeTruthy();
 	});
 
+	test('the history entry opens lazily and excludes three-star and unknown item details in both filters', async () => {
+		const summary = { ...owner, stats: { total: 5, pools: [{ category: 1, count: 5 }] } };
+		const history = [{ category: 1, gid: 10110, time: 1768421400, ids: [211001, 110, 999, 103, 800001] }];
+		mocks.api.mockResolvedValueOnce({ profiles: [summary] }).mockResolvedValue({ profiles: [{ ...summary, history }] });
+		const screen = render(GameProfiles, { props: { userId: 'owner', cardId: owner.id } });
+		const entry = await screen.findByRole('button', { name: t.field.history });
+		expect(mocks.api).toHaveBeenCalledTimes(1);
+		await fireEvent.click(entry);
+		await screen.findByText(t.draws.makeImage);
+		expect(screen.getByText(t.draws.unknownRarity).textContent).toContain('1');
+		expect(screen.getByRole('region', { name: t.pulls }).querySelector('p')).toBeNull();
+		expect(screen.container.textContent).toContain('#110');
+		expect(screen.container.textContent).not.toMatch(/211001|#999|800001|#103/);
+		await fireEvent.click(screen.getByRole('button', { name: /^4★/ }));
+		expect(screen.container.textContent).toContain('#103');
+		expect(screen.container.textContent).not.toMatch(/211001|#999|800001/);
+		expect(mocks.post).not.toHaveBeenCalled();
+	});
+
+	test('statistics never fetch private draws and visitors cannot export a history-only card', async () => {
+		const summary = { ...profile, stats: { total: 3, pools: [{ category: 1, count: 3 }] } };
+		mocks.api.mockResolvedValueOnce({ profiles: [summary] });
+		const screen = render(GameProfiles, { props: { userId: 'other' } });
+		await fireEvent.click(await screen.findByRole('button', { name: /抽卡统计/ }));
+		await screen.findByText(t.draws.limitedTravelers);
+		expect(screen.queryByText(t.field.history)).toBeNull();
+		expect(mocks.api).toHaveBeenCalledTimes(1);
+		const visible = { ...profile, available: ['history'], history: [{ category: 1, gid: 10110, time: 1768421400, ids: [110] }] };
+		mocks.api.mockResolvedValue({ profiles: [visible] });
+		await screen.rerender({ userId: 'other', cardId: profile.id });
+		await fireEvent.click(await screen.findByRole('button', { name: t.field.history }));
+		await screen.findByText('3★');
+		expect(screen.queryByText(t.draws.makeImage)).toBeNull();
+		expect(screen.queryByText(t.draws.allPulls)).toBeNull();
+	});
+
 	test('only offers the connection link on the owner’s empty profile', async () => {
 		mocks.api.mockResolvedValue({ profiles: [] });
 		const screen = render(GameProfiles, { props: { userId: 'owner' } });
