@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { drawPools, drawView } from '@/pages/user/game-profile-draws.js';
-import { pageCount, posterPage, posterView } from '@/pages/user/game-profile-draw-poster.js';
+import { encodeCard, pageCount, posterPage, posterView } from '@/pages/user/game-profile-draw-poster.js';
 import type { Card } from '@/pages/user/game-profile.js';
 
 const card: Card = { id: 'a'.repeat(32), active: true, primary: true, available: ['history'], region: 'cn' };
@@ -71,7 +71,7 @@ describe('observed recruitment records', () => {
 		expect(view.rows[0].interval).toBe(1);
 		expect(pool.total).toBe(120000);
 		expect(pool.pity).toBe(98);
-		expect(pageCount(view, true, true)).toBe(80);
+		expect(pageCount(view, true, true)).toBe(127);
 		expect(pageCount(view, true, false)).toBe(1);
 	});
 });
@@ -138,5 +138,38 @@ describe('recruitment share card', () => {
 	test('unknown order across pools never supplies a latest portrait', () => {
 		const pools = drawPools({ ...card, history: [group([110]), group([214004], 1, 20110, 3)] }, {});
 		expect(posterView(drawView(pools[0], 5), pools).pool.latest).toBeUndefined();
+	});
+});
+
+describe('mobile PNG export', () => {
+	test('all layouts fit 4096px at 2x without losing rows or tiles', () => {
+		const pools = drawPools({ ...card, history: [group([110, 112])] }, {});
+		const report = posterView(drawView(pools[0], 5));
+		report.rows = Array.from({ length: 61 }, (_, id) => ({ ...report.rows[0], id }));
+		report.tiles = Array.from({ length: 73 }, (_, id) => ({ ...report.tiles[0], id }));
+		report.progress = Array.from({ length: 4 }, () => ({ name: 'pool', pity: 1 }));
+		for (const album of [false, true]) {
+			for (const details of [false, true]) {
+				const pages = Array.from({ length: pageCount(report, album, details) }, (_, i) => posterPage(report, album, details, i));
+				expect(pages.every(p => p.height * 2 <= 4096)).toBe(true);
+				expect(pages.flatMap(p => p.rows)).toEqual(details ? report.rows : []);
+				expect(pages.flatMap(p => p.tiles)).toEqual(album ? report.tiles : []);
+			}
+		}
+		expect(posterPage(report, true, true, 0).height * 2).toBe(3988);
+	});
+
+	test.each(['abort', 'null', 'draw'])('releases the bitmap on %s', async failure => {
+		const controller = new AbortController();
+		let canvas!: HTMLCanvasElement;
+		await expect(encodeCard(controller.signal, target => {
+			canvas = target;
+			if (failure === 'draw') throw new Error('draw');
+			vi.spyOn(canvas, 'toBlob').mockImplementation(callback => {
+				if (failure === 'abort') controller.abort();
+				callback(failure === 'null' ? null : new Blob());
+			});
+		})).rejects.toThrow();
+		expect([canvas.width, canvas.height]).toEqual([0, 0]);
 	});
 });
