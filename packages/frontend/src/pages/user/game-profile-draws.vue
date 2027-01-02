@@ -40,7 +40,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<i class="ti ti-photo-down" aria-hidden="true"></i>{{ d.makeImage }}
 		</button>
 	</div>
-	<DrawShare v-if="canSave && sharing" :key="pool.key + '/' + stars" :view="view" :pools="pools" :verify="verify" @closed="sharing = false" @reload="emit('reload')"/>
+	<DrawShare v-if="canSave && sharing" :key="[userId, card.id, card.revision, card.region, pool.key, stars].join('/')" :view="view" :pools="pools" :verify="verify" @closed="sharing = false" @reload="emit('reload')"/>
 	<details v-if="view.tiles.length" :class="$style.album" open>
 		<summary>{{ d.album }} · {{ view.tiles.length }}</summary>
 		<ul>

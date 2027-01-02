@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <Teleport to="body">
-	<MkModal ref="modal" preferType="dialog" @click="modal?.close()" @esc="modal?.close()" @closed="emit('closed')">
+	<MkModal ref="modal" preferType="dialog" @click="close()" @esc="close()" @closed="emit('closed')">
 		<div role="dialog" aria-modal="true" :aria-label="d.preview" class="_popup" :class="$style.share">
 			<header :class="$style.header">
 				<strong>{{ d.preview }}</strong>
@@ -13,7 +13,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<option :value="false">{{ view.pool.name }}</option>
 					<option :value="true">{{ d.allPools }}</option>
 				</select>
-				<button type="button" class="_button" :aria-label="i18n.ts.close" @click="modal?.close()"><i class="ti ti-x" aria-hidden="true"></i></button>
+				<button type="button" class="_button" :aria-label="i18n.ts.close" @click="close()"><i class="ti ti-x" aria-hidden="true"></i></button>
 			</header>
 			<div :class="$style.choices">
 				<label><input v-model="album" type="checkbox" :disabled="!report.tiles.length"/> {{ view.stars === 5 ? labels.includeAlbum({ star }) : d.album }}</label>
@@ -24,13 +24,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<img :src="image" :alt="d.preview + ' · ' + report.name + ' · ' + star"/>
 			</div>
 			<span v-else role="status">{{ i18n.ts.loading }}</span>
+			<span v-if="image && !error" role="status" :class="$style.hint">{{ hint }}</span>
 			<footer :class="$style.actions">
 				<template v-if="pages > 1">
 					<button class="_button" :aria-label="d.previous" :disabled="!page" @click="page--"><i class="ti ti-chevron-left" aria-hidden="true"></i></button>
 					<span aria-live="polite">{{ page + 1 }} / {{ pages }}</span>
 					<button class="_button" :aria-label="d.next" :disabled="page + 1 >= pages" @click="page++"><i class="ti ti-chevron-right" aria-hidden="true"></i></button>
 				</template>
-				<button class="_button" :class="$style.save" :disabled="!image || saving || !!error" @click="save">{{ d.saveImage }}</button>
+				<button v-if="canShare" class="_button" :disabled="saving" @click="save('share')">{{ pending === 'share' ? d.confirmShare : i18n.ts.share }}</button>
+				<button class="_button" :class="$style.save" :disabled="!image || saving || !!error" @click="save('download')">{{ pending === 'download' ? d.confirmSave : d.saveImage }}</button>
 			</footer>
 		</div>
 	</MkModal>
@@ -38,7 +40,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { pageCount, posterView, renderDrawCard, rowsPerPage } from './game-profile-draw-poster.js';
 import type { DrawPool, DrawView } from './game-profile-draws.js';
 import MkModal from '@/components/MkModal.vue';
@@ -68,38 +70,133 @@ watch([album, details, report], () => {
 	page.value = 0;
 });
 
-watch([report, album, details, page, () => store.s.darkMode, retry], async ([view, tiles, rows, index, dark], _, onCleanup) => {
-	if (changed.value) return;
-	error.value = '';
-	const controller = new AbortController();
-	onCleanup(() => {
-		controller.abort();
-		if (image.value) URL.revokeObjectURL(image.value);
-		image.value = '';
-	});
+type Action = 'download' | 'share';
+const file = shallowRef<File>();
+const canShare = computed(() => {
 	try {
-		const blob = await renderDrawCard(view, tiles, rows, index, dark, controller.signal);
-		if (!controller.signal.aborted) image.value = URL.createObjectURL(blob);
+		return file.value && typeof navigator.share === 'function' && navigator.canShare?.({ files: [file.value] });
 	} catch {
-		if (!controller.signal.aborted) error.value = d.failed;
+		return false;
+	}
+});
+const hint = ref<string>('');
+const pending = ref<Action>();
+let expires = 0;
+let timer: number | undefined;
+let closed = false;
+let rendering = Promise.resolve();
+const verified = ref(false);
+
+function disarm() {
+	window.clearTimeout(timer);
+	if (pending.value) hint.value = '';
+	pending.value = undefined;
+}
+
+function clearPreview() {
+	disarm();
+	if (image.value) URL.revokeObjectURL(image.value);
+	image.value = '';
+	file.value = undefined;
+	hint.value = '';
+}
+
+function dispose() {
+	closed = true;
+	verified.value = false;
+	clearPreview();
+}
+
+function close() {
+	dispose();
+	modal.value?.close();
+}
+
+onBeforeUnmount(dispose);
+
+function invalidate() {
+	changed.value = true;
+	verified.value = false;
+	clearPreview();
+	error.value = t.changed;
+}
+
+// The preview itself can be saved by long-pressing it.
+watch([() => props.view, retry], async (_, __, onCleanup) => {
+	let stale = false;
+	onCleanup(() => { stale = true; });
+	verified.value = false;
+	error.value = '';
+	if (changed.value) return;
+	try {
+		const valid = await props.verify();
+		if (closed || stale) return;
+		if (!valid) return invalidate();
+		verified.value = true;
+	} catch {
+		if (!closed && !stale) error.value = t.failed;
 	}
 }, { immediate: true });
 
-async function save() {
+watch([verified, report, album, details, page, () => store.s.darkMode], ([ready, view, tiles, rows, index, dark], _, onCleanup) => {
+	if (!ready || changed.value || closed) return;
+	error.value = '';
+	const controller = new AbortController();
+	const { signal } = controller;
+	onCleanup(() => {
+		controller.abort();
+		clearPreview();
+	});
+	// Native PNG encoding cannot be cancelled. Skip obsolete work instead of stacking canvases.
+	rendering = rendering.then(async () => {
+		if (signal.aborted) return;
+		try {
+			const blob = await renderDrawCard(view, tiles, rows, index, dark, signal);
+			if (signal.aborted || closed) return;
+			const name = 'trekker-camp-' + view.stars + '-' + (index + 1) + '.png';
+			file.value = new File([blob], name, { type: 'image/png' });
+			image.value = URL.createObjectURL(blob);
+		} catch {
+			if (!signal.aborted) error.value = d.failed;
+		}
+	});
+});
+
+async function save(action: Action) {
 	const url = image.value;
-	if (!url || saving.value) return;
+	const png = file.value;
+	if (closed || !url || !png || saving.value || error.value) return;
+	const confirmed = pending.value === action && performance.now() < expires;
+	disarm();
 	saving.value = true;
 	try {
-		const valid = await props.verify();
-		if (url !== image.value) return;
-		if (!valid) {
-			changed.value = true;
-			error.value = t.changed;
+		if (!confirmed) {
+			const valid = await props.verify();
+			if (closed) return;
+			if (!valid) return invalidate();
+			if (url !== image.value) return;
+			// A slow check may outlive transient activation. Consume the next tap synchronously.
+			if (navigator.userActivation?.isActive === false || (!navigator.userActivation && action === 'share')) {
+				pending.value = action;
+				expires = performance.now() + 10000;
+				timer = window.setTimeout(disarm, 10000);
+				hint.value = action === 'share' ? d.confirmShare : d.confirmSave;
+				return;
+			}
+		}
+		hint.value = '';
+		if (action === 'share') {
+			try {
+				await navigator.share({ files: [png] });
+			} catch (err) {
+				if (url === image.value && !(err instanceof DOMException && err.name === 'AbortError')) hint.value = d.shareFailed;
+			}
 			return;
 		}
 		const link = window.document.createElement('a');
 		link.href = url;
-		link.download = 'trekker-camp-' + props.view.stars + '-' + (page.value + 1) + '.png';
+		link.download = png.name;
+		hint.value = d.saveHint;
 		link.click();
 	} catch {
 		if (url === image.value) error.value = t.failed;
@@ -197,6 +294,11 @@ async function save() {
 		display: block;
 		width: min(100%, 484px);
 	}
+}
+
+.hint {
+	&:empty { display: none; }
+	font-size: 13px;
 }
 
 .actions {

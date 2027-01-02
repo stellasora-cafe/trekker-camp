@@ -10761,6 +10761,22 @@ export interface Locale extends ILocale {
              */
             "saveImage": string;
             /**
+             * 再次点击保存
+             */
+            "confirmSave": string;
+            /**
+             * 再次点击分享
+             */
+            "confirmShare": string;
+            /**
+             * 没有弹出保存窗口？试试长按图片，或在系统浏览器中打开营地。
+             */
+            "saveHint": string;
+            /**
+             * 无法打开系统分享，请先保存图片。
+             */
+            "shareFailed": string;
+            /**
              * 图片生成失败
              */
             "failed": string;
