@@ -136,8 +136,6 @@ export const permissions = [
 	'write:report-abuse',
 	'write:chat',
 	'read:chat',
-	'heartlink:agent:read',
-	'heartlink:agent:write',
 ] as const;
 
 export const moderationLogTypes = [

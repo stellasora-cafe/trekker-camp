@@ -10,8 +10,6 @@ import { GetterService } from '@/server/api/GetterService.js';
 import { ChatService } from '@/core/ChatService.js';
 import { ChatEntityService } from '@/core/entities/ChatEntityService.js';
 import { ApiError } from '@/server/api/error.js';
-import { HeartlinkAgentService } from '@/core/heartlink/HeartlinkAgentService.js';
-import { isAgent } from '@/core/heartlink/agent-access.js';
 import { IdService } from '@/core/IdService.js';
 
 export const meta = {
@@ -60,9 +58,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private chatService: ChatService,
 		private getterService: GetterService,
 		private idService: IdService,
-		private agents: HeartlinkAgentService,
 	) {
-		super(meta, paramDef, async (ps, me, token) => {
+		super(meta, paramDef, async (ps, me) => {
 			const untilId = ps.untilId ?? (ps.untilDate ? this.idService.gen(ps.untilDate!) : null);
 			const sinceId = ps.sinceId ?? (ps.sinceDate ? this.idService.gen(ps.sinceDate!) : null);
 
@@ -73,9 +70,9 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				throw err;
 			});
 
-			const messages = token && isAgent(token) ? await this.agents.history(token, other.id, ps.limit, sinceId, untilId) : await this.chatService.userTimeline(me.id, other.id, ps.limit, sinceId, untilId, Boolean(token));
+			const messages = await this.chatService.userTimeline(me.id, other.id, ps.limit, sinceId, untilId);
 
-			if (!token) this.chatService.readUserChatMessage(me.id, other.id);
+			this.chatService.readUserChatMessage(me.id, other.id);
 
 			return await this.chatEntityService.packMessagesLiteFor1on1(messages);
 		});

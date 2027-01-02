@@ -141,11 +141,14 @@ export class DriveFileEntityService {
 	public async calcDriveUsageOf(user: MiUser['id'] | { id: MiUser['id'] }): Promise<number> {
 		const id = typeof user === 'object' ? user.id : user;
 
-		const [usage] = await this.driveFilesRepository.query(`
-			SELECT COALESCE((SELECT SUM(size) FROM drive_file WHERE "userId" = $1 AND "isLink" = FALSE), 0)
-				+ COALESCE((SELECT SUM("cipherBytes") FROM heartlink_blob WHERE "uploaderId" = $1), 0) AS bytes
-		`, [id]);
-		return Number(usage.bytes);
+		const { sum } = await this.driveFilesRepository
+			.createQueryBuilder('file')
+			.where('file.userId = :id', { id: id })
+			.andWhere('file.isLink = FALSE')
+			.select('SUM(file.size)', 'sum')
+			.getRawOne();
+
+		return parseInt(sum, 10) || 0;
 	}
 
 	@bindThis

@@ -95,24 +95,6 @@ jobs:
           node-version-file: preview-workflow/.node-version
           cache: npm
           cache-dependency-path: preview-workflow/infra/cf-preview/package-lock.json
-      - name: Build Heartlink crypto for preview pins
-        if: steps.target.outputs.run == 'true'
-        working-directory: app
-        run: |
-          npm install --global "$(node -p 'require("./package.json").packageManager')"
-          pnpm --filter . --filter @trekker-camp/heartlink-crypto install --frozen-lockfile --ignore-scripts
-          pnpm --filter @trekker-camp/heartlink-crypto build
-      - name: Derive preview-only Heartlink pins
-        if: steps.target.outputs.run == 'true'
-        id: heartlink
-        run: |
-          umask 077
-          seed="$(openssl rand -hex 32)"
-          echo "::add-mask::$seed"
-          printf '%s' "$seed" > "$RUNNER_TEMP/camp-preview-heartlink-seed"
-          pins="$(CAMP_PREVIEW_HEARTLINK_SEED="$seed" CAMP_PREVIEW_APP_DIR="$GITHUB_WORKSPACE/app" \
-            node preview-workflow/infra/cf-preview/preview-heartlink-keys.mjs)"
-          printf 'pins=%s\n' "$pins" >> "$GITHUB_OUTPUT"
       - name: Build Trekker Camp image
         if: steps.target.outputs.run == 'true'
         uses: docker/build-push-action@v7
@@ -123,8 +105,6 @@ jobs:
           tags: trekker-camp-base:preview
           cache-from: type=gha,scope=cf-pr-preview-base
           cache-to: type=gha,mode=max,scope=cf-pr-preview-base
-          build-args: |
-            VITE_HEARTLINK_PINS=${{ steps.heartlink.outputs.pins }}
       - name: Install preview dependencies
         if: steps.target.outputs.run == 'true'
         working-directory: preview-workflow/infra/cf-preview
@@ -155,11 +135,7 @@ jobs:
           PREVIEW_NAME: ${{ steps.target.outputs.preview_name }}
           PREVIEW_URL: ${{ steps.target.outputs.preview_url }}
           BUILDX_BUILDER: default
-        run: |
-          export CAMP_PREVIEW_HEARTLINK_SEED
-          CAMP_PREVIEW_HEARTLINK_SEED="$(< "$RUNNER_TEMP/camp-preview-heartlink-seed")"
-          rm -f "$RUNNER_TEMP/camp-preview-heartlink-seed"
-          node ci/cloudflare-preview.mjs deploy
+        run: node ci/cloudflare-preview.mjs deploy
       - name: Wait for the preview
         if: steps.current.outputs.run == 'true'
         id: smoke

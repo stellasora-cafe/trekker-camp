@@ -48,8 +48,6 @@ jobs:
           platforms: linux/amd64
           cache-from: type=gha,scope=server-release-web
           cache-to: type=gha,mode=max,scope=server-release-web
-          build-args: |
-            VITE_HEARTLINK_PINS=${{ vars.VITE_HEARTLINK_PINS }}
           tags: ghcr.io/stellasora-cafe/trekker-camp:build-${{ github.run_id }}-${{ github.run_attempt }}
           labels: org.opencontainers.image.source=https://github.com/stellasora-cafe/trekker-camp
       - uses: docker/build-push-action@v7

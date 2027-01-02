@@ -44,7 +44,7 @@ Node 验证凭据、用户及会话的当前状态，并返回本地时间线权
 | 广播 | 每条 Redis `broadcast` 自动发送给所有客户端。JSON 和完整 WebSocket 文本帧只编码一次 |
 | `localTimeline` | 需要 Node 授予 `ltlAvailable`。读取 `localTimeline` 和现行 Misskey `notesStream`，筛选公开的本站笔记及其公开的本地引用，应用访客可见性、屏蔽关系和订阅选项。静音在鉴权时读取 |
 | `main` | 需要登录。只订阅当前用户的 `mainStream:<userId>`，配送关注、账号更新、公告及已读状态等允许的事件 |
-| 其他频道和消息 | 聊天、Heartlink、管理、角色、列表、动态笔记订阅，以及需要重新打包的通知、提及和个性化笔记由 Node 提供。Go 拒绝显式原始频道和 `globalTimeline` |
+| 其他频道和消息 | 聊天、管理、角色、列表、动态笔记订阅，以及需要重新打包的通知、提及和个性化笔记由 Node 提供。Go 拒绝显式原始频道和 `globalTimeline` |
 
 合法订阅使用 `{"type":"channel","body":{"id":"…","type":"…","body":{…}}}` 传送。客户端收到独立队列中的消息，队列满时只会关闭该连接。Go 的客户端出站帧上限是 1 MiB，入站消息上限是 64 KiB。
 

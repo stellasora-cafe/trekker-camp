@@ -19,9 +19,6 @@ import type { MiMeta, UserIpsRepository } from '@/models/_.js';
 import { createTemp } from '@/misc/create-temp.js';
 import { bindThis } from '@/decorators.js';
 import { RoleService } from '@/core/RoleService.js';
-import { HeartlinkAgentService } from '@/core/heartlink/HeartlinkAgentService.js';
-import { isAgent } from '@/core/heartlink/agent-access.js';
-import { check } from '@/core/heartlink/protocol.js';
 import { TelemetryService } from '@/core/telemetry/TelemetryService.js';
 import type { Config } from '@/config.js';
 import { ApiError, federationDisabled } from './error.js';
@@ -41,7 +38,7 @@ type ApiRequest = FastifyRequest<{ Body: Record<string, unknown> | undefined, Qu
 
 export function resolveApiEndpoint(endpoint: ApiEndpoint) {
 	const { name, meta } = endpoint;
-	const isSensitiveNoStore = name.startsWith('game-profiles/') || name === 'users/report-abuse' || name.startsWith('heartlink/') || name.startsWith('admin/heartlink/');
+	const isSensitiveNoStore = name.startsWith('game-profiles/') || name === 'users/report-abuse';
 	const isFederationDisabled = name.startsWith('ap/') || name.startsWith('federation/') ||
 		name.startsWith('admin/federation/') || name.startsWith('admin/relays/') ||
 		name === 'admin/emoji/copy' || name === 'admin/emoji/list-remote' || name === 'i/move';
@@ -56,7 +53,6 @@ export function resolveApiEndpoint(endpoint: ApiEndpoint) {
 		isGuestPing: name === 'ping' &&
 			!meta.requireFile && !meta.secure && !meta.limit && !meta.requireCredential &&
 			!meta.requireModerator && !meta.requireAdmin && meta.requiredRolePolicy == null,
-		isFileDownload: name === 'heartlink/files/download',
 	};
 }
 
@@ -147,7 +143,6 @@ export class ApiCallService implements OnApplicationShutdown {
 		private roleService: RoleService,
 		private apiLoggerService: ApiLoggerService,
 		private telemetryService: TelemetryService,
-		private agents: HeartlinkAgentService,
 	) {
 		this.logger = this.apiLoggerService.logger;
 		this.userIpHistories = new Map<MiUser['id'], Set<string>>();
@@ -324,10 +319,6 @@ export class ApiCallService implements OnApplicationShutdown {
 	}
 
 	#sendResult(ep: ResolvedApiEndpoint, request: ApiRequest, reply: FastifyReply, res: any, isGuest: boolean): void {
-		if (ep.isFileDownload) {
-			reply.type('application/octet-stream').send(Buffer.from(res, 'base64url'));
-			return;
-		}
 		if (request.method === 'GET' && ep.cacheControl && isGuest) reply.header('Cache-Control', ep.cacheControl);
 		this.send(reply, res);
 	}
@@ -531,15 +522,7 @@ export class ApiCallService implements OnApplicationShutdown {
 			throw new ApiError(federationDisabled);
 		}
 
-		const delegated = isAgent(token);
-		if (delegated) {
-			check(user && !user.isSuspended, 'scope');
-			if (ep.name === 'heartlink/agents/challenge' || ep.name === 'heartlink/agents/token-refresh') {
-				check(token!.id === data?.tokenBindingId, 'scope');
-			} else await this.agents.authorize(token!, request.method, ep.name, data ?? {});
-		}
-
-		if (ep.meta.secure && !isSecure && !delegated) {
+		if (ep.meta.secure && !isSecure) {
 			throw new ApiError(accessDenied);
 		}
 
@@ -632,7 +615,7 @@ export class ApiCallService implements OnApplicationShutdown {
 			}
 		}
 
-		if (token && !delegated && ((ep.meta.kind && !token.permission.some(p => p === ep.meta.kind))
+		if (token && ((ep.meta.kind && !token.permission.some(p => p === ep.meta.kind))
 			|| (!ep.meta.kind && (ep.meta.requireCredential || ep.meta.requireModerator || ep.meta.requireAdmin)))) {
 			throw new ApiError({
 				message: 'Your app does not have the necessary permissions to use this endpoint.',

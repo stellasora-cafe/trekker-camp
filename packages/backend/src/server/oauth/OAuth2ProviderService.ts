@@ -11,9 +11,7 @@ import httpLinkHeader from 'http-link-header';
 import ipaddr from 'ipaddr.js';
 import fastifyCors from '@fastify/cors';
 import { verifyChallenge } from 'pkce-challenge';
-import { HeartlinkAgentService, type AgentIssue } from '@/core/heartlink/HeartlinkAgentService.js';
-import { agentRead, agentWrite } from '@/core/heartlink/agent-access.js';
-import { permissions as existingKinds } from 'misskey-js';
+import { permissions as kinds } from 'misskey-js';
 import {
 	AccessDeniedError,
 	InvalidGrantError,
@@ -143,7 +141,6 @@ interface AuthorizationCodeGrant {
 	codeChallenge: string;
 	scopes: string[];
 	grantedToken?: string;
-	agent?: { tokenBindingId: string; token: string; refreshHandle: string; expiresAt: number };
 	revoked?: boolean;
 	used?: boolean;
 }
@@ -287,8 +284,6 @@ function firstValue(value: unknown | unknown[] | undefined): string | undefined 
 	return typeof firstElement === 'string' ? firstElement : undefined;
 }
 
-const kinds = [...new Set([...existingKinds, agentRead, agentWrite])];
-
 function normalizeScope(scope: string | string[] | undefined): string[] {
 	const raw = Array.isArray(scope) ? scope : scope != null ? [scope] : [];
 	return raw.flatMap(value => value.split(/\s+/)).filter(Boolean);
@@ -424,7 +419,6 @@ export class OAuth2ProviderService implements OnApplicationShutdown {
 		private clientSessionService: ClientSessionService,
 		private cacheService: CacheService,
 		private htmlTemplateService: HtmlTemplateService,
-		private agents: HeartlinkAgentService,
 		loggerService: LoggerService,
 	) {
 		this.#authorizationTransactionCache = new MemoryKVCache<AuthorizationTransaction>(1000 * 60 * 5);
@@ -539,10 +533,7 @@ export class OAuth2ProviderService implements OnApplicationShutdown {
 		this.#logger.info(`Detected multiple code use from ${granted.clientId} for user ${granted.userId}. Revoking the code.`);
 		this.#grantCodeCache.delete(code);
 		granted.revoked = true;
-		if (granted.agent) {
-			const token = await this.accessTokensRepository.findOneBy({ id: granted.agent.tokenBindingId });
-			if (token) await this.agents.revokeToken(token);
-		} else if (granted.grantedToken) {
+		if (granted.grantedToken) {
 			await this.accessTokensRepository.delete({ token: granted.grantedToken });
 		}
 	}
@@ -652,15 +643,8 @@ export class OAuth2ProviderService implements OnApplicationShutdown {
 
 				this.#logger.info(`Sending authorization code on behalf of user ${user.id} to ${transaction.client.id} through ${transaction.request.redirectUri}, with scope: [${transaction.request.scopes}]`);
 
-				let agent: AuthorizationCodeGrant['agent'];
-				if (transaction.request.scopes.some(p => p === agentRead || p === agentWrite)) {
-					const signed = firstValue(body.heartlink_delegation);
-					if (!signed || user.isSuspended) throw createForbiddenAccessDenied('Active full-device delegation required');
-					agent = await this.agents.consent(user.id, transaction.request.scopes, JSON.parse(signed) as AgentIssue, transaction.client.id, null);
-				}
 				const code = secureRndstr(128);
 				this.#grantCodeCache.set(code, {
-					agent,
 					clientId: transaction.client.id,
 					userId: user.id,
 					redirectUri: transaction.request.redirectUri,
@@ -751,12 +735,12 @@ export class OAuth2ProviderService implements OnApplicationShutdown {
 					throw new InvalidGrantError('grant request is invalid');
 				}
 
-				const accessToken = granted.agent?.token ?? secureRndstr(128);
+				const accessToken = secureRndstr(128);
 				const now = new Date();
 
-				const tokenBindingId = granted.agent?.tokenBindingId ?? this.idService.gen(now.getTime());
-				if (!granted.agent) await this.accessTokensRepository.insert({
-					id: tokenBindingId,
+				// NOTE: we don't have a setup for automatic token expiration
+				await this.accessTokensRepository.insert({
+					id: this.idService.gen(now.getTime()),
 					lastUsedAt: now,
 					userId: granted.userId,
 					token: accessToken,
@@ -776,7 +760,6 @@ export class OAuth2ProviderService implements OnApplicationShutdown {
 
 				reply.send({
 					access_token: accessToken,
-					...(granted.agent ? { tokenBindingId, refresh_token: granted.agent.refreshHandle, expires_in: Math.max(0, Math.floor((granted.agent.expiresAt - Date.now()) / 1000)) } : {}),
 					token_type: 'Bearer',
 					scope: granted.scopes.join(' '),
 				});

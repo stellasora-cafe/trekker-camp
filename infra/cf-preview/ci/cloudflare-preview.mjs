@@ -16,7 +16,6 @@ const WORKER_NAME = 'trekker-camp-preview';
 const { PREVIEW_NAME, PREVIEW_URL, CLOUDFLARE_WORKERS_SUBDOMAIN } = process.env;
 const PREVIEW_BINDINGS = [
 	'CAMP_ASSETS_TOKEN',
-	'CAMP_PREVIEW_HEARTLINK_SEED',
 	'CAMP_PREVIEW_SETUP_PASSWORD',
 	'PREVIEW_ADMIN_USERNAME',
 	'PREVIEW_ADMIN_PASSWORD',
@@ -56,7 +55,6 @@ function wrangler(command, args, missingCodes = []) {
 
 function deploy() {
 	const bindings = Object.fromEntries(PREVIEW_BINDINGS.map(name => [name, process.env[name]]).filter(([, value]) => value));
-	if (!bindings.CAMP_PREVIEW_HEARTLINK_SEED) throw new Error('CAMP_PREVIEW_HEARTLINK_SEED is required to publish a Preview.');
 	const args = ['--name', PREVIEW_NAME, '--json', '--ignore-base-config', '--var', `CAMP_PREVIEW_URL:${PREVIEW_URL}`];
 	const secretsDir = mkdtempSync(join(tmpdir(), 'camp-preview-'));
 	try {

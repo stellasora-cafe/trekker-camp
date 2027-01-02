@@ -41,11 +41,10 @@ if (transactionIdMeta) {
 
 const name = window.document.querySelector<HTMLMetaElement>('meta[name="misskey:oauth:client-name"]')?.content;
 const logo = window.document.querySelector<HTMLMetaElement>('meta[name="misskey:oauth:client-logo"]');
-const heartlinkDelegationMeta = window.document.querySelector<HTMLMetaElement>('meta[name="misskey:oauth:heartlink-delegation"]')?.content;
 const permissions = window.document.querySelector<HTMLMetaElement>('meta[name="misskey:oauth:scope"]')?.content.split(' ').filter((p): p is typeof Misskey.permissions[number] => (Misskey.permissions as readonly string[]).includes(p)) ?? [];
 const hasGameProfilesScope = permissions.some(scope => scope === 'read:game-profiles' || scope === 'write:game-profiles');
 
-function doPost(token: string, decision: 'accept' | 'deny', heartlinkDelegation?: string) {
+function doPost(token: string, decision: 'accept' | 'deny') {
 	const form = window.document.createElement('form');
 	form.action = '/oauth/decision';
 	form.method = 'post';
@@ -63,14 +62,6 @@ function doPost(token: string, decision: 'accept' | 'deny', heartlinkDelegation?
 	transactionId.value = transactionIdMeta?.content ?? '';
 	form.appendChild(transactionId);
 
-	if (decision === 'accept' && (heartlinkDelegation || heartlinkDelegationMeta)) {
-		const delegationInput = window.document.createElement('input');
-		delegationInput.type = 'hidden';
-		delegationInput.name = 'heartlink_delegation';
-		delegationInput.value = heartlinkDelegation ?? heartlinkDelegationMeta ?? '';
-		form.appendChild(delegationInput);
-	}
-
 	if (decision === 'deny') {
 		const cancel = window.document.createElement('input');
 		cancel.type = 'hidden';
@@ -83,8 +74,8 @@ function doPost(token: string, decision: 'accept' | 'deny', heartlinkDelegation?
 	form.submit();
 }
 
-function onAccept(token: string, heartlinkDelegation?: string) {
-	doPost(token, 'accept', heartlinkDelegation);
+function onAccept(token: string) {
+	doPost(token, 'accept');
 }
 
 function onDeny(token: string) {

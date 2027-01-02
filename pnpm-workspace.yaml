@@ -10,9 +10,6 @@ packages:
   - packages/misskey-js
   - packages/misskey-js/generator
   - packages/misskey-reversi
-  - packages/heartlink-agent
-  - packages/heartlink-crypto
-  - packages/heartlink-vault
   - packages/misskey-bubble-game
   - packages-private/*
 allowBuilds:

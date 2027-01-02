@@ -24,7 +24,6 @@ const RETRY_DELAY = 3_000;
 
 type PreviewEnv = Env & PreviewAccessEnv & {
 	CAMP_ASSETS_TOKEN?: string;
-	CAMP_PREVIEW_HEARTLINK_SEED?: string;
 	CAMP_PREVIEW_SETUP_PASSWORD?: string;
 	PREVIEW_ADMIN_USERNAME?: string;
 	PREVIEW_ADMIN_PASSWORD?: string;
@@ -34,7 +33,6 @@ type PreviewEnv = Env & PreviewAccessEnv & {
 
 const CONTAINER_ENV = [
 	'CAMP_ASSETS_TOKEN',
-	'CAMP_PREVIEW_HEARTLINK_SEED',
 	'CAMP_PREVIEW_SETUP_PASSWORD',
 	'PREVIEW_ADMIN_USERNAME',
 	'PREVIEW_ADMIN_PASSWORD',
@@ -100,10 +98,6 @@ export class CampPreviewContainer extends DurableObject<PreviewEnv> {
 
 	private async startAndProbe(container: Container, previewUrl: string): Promise<void> {
 		if (!container.running) {
-			const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(previewUrl).hostname);
-			if (!isLoopback && !this.env.CAMP_PREVIEW_HEARTLINK_SEED) {
-				throw new Error('The named Preview requires CAMP_PREVIEW_HEARTLINK_SEED.');
-			}
 			const env: Record<string, string> = { CAMP_PREVIEW_URL: previewUrl };
 			for (const name of CONTAINER_ENV) {
 				const value = this.env[name];

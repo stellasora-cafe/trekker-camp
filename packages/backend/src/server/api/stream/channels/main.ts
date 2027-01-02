@@ -5,7 +5,6 @@
 
 import { Inject, Injectable, Scope } from '@nestjs/common';
 import { isInstanceMuted, isUserFromMutedInstance } from '@/misc/is-instance-muted.js';
-import { ChatService } from '@/core/ChatService.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { bindThis } from '@/decorators.js';
 import type { JsonObject } from '@/misc/json-value.js';
@@ -24,7 +23,6 @@ export class MainChannel extends Channel {
 		@Inject(REQUEST)
 		request: ChannelRequest,
 
-		private chat: ChatService,
 		private noteEntityService: NoteEntityService,
 	) {
 		super(request);
@@ -40,11 +38,7 @@ export class MainChannel extends Channel {
 
 	@bindThis
 	private async onData(data: EventTypesToEventPayload<MainEventTypes>) {
-		if (this.connection.token && (data.type === 'heartlinkEpochCommitted' || data.type === 'heartlinkSecurityChanged' ||
-			data.type === 'heartlinkVaultUpdated' || data.type === 'heartlinkAppealNotice' ||
-			data.type === 'chatHistoryChanged' ||
-			(data.type === 'newChatMessage' && (data.body.encryptionVersion === 1 || !this.connection.token.permission.includes('read:chat'))))) return;
-		if (data.type === 'newChatMessage' && data.body.toRoomId && !await this.chat.canReadRoomMessage(this.user!.id, data.body.id)) return;
+		if (data.type === 'newChatMessage' && this.connection.token && !this.connection.token.permission.includes('read:chat')) return;
 		switch (data.type) {
 			case 'notification': {
 				// Ignore notifications from instances the user has muted

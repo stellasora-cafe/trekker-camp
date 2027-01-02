@@ -79,17 +79,6 @@ import { ClipService } from './ClipService.js';
 import { FeaturedService } from './FeaturedService.js';
 import { FanoutTimelineService } from './FanoutTimelineService.js';
 import { ChannelFollowingService } from './ChannelFollowingService.js';
-import { HeartlinkKeyService } from './heartlink/HeartlinkKeyService.js';
-import { HeartlinkAbuseService } from './heartlink/HeartlinkAbuseService.js';
-import { HeartlinkCaseKeyService } from './heartlink/HeartlinkCaseKeyService.js';
-import { HeartlinkAgentService } from './heartlink/HeartlinkAgentService.js';
-import { HeartlinkKtService } from './heartlink/HeartlinkKtService.js';
-import { HeartlinkIdentityService } from './heartlink/HeartlinkIdentityService.js';
-import { HeartlinkRetentionService } from './heartlink/HeartlinkRetentionService.js';
-import { HeartlinkRoomService } from './heartlink/HeartlinkRoomService.js';
-import { HeartlinkFileService } from './heartlink/HeartlinkFileService.js';
-import { HeartlinkDmService } from './heartlink/HeartlinkDmService.js';
-import { HeartlinkVaultService } from './heartlink/HeartlinkVaultService.js';
 import { ChatService } from './ChatService.js';
 import { RegistryApiService } from './RegistryApiService.js';
 import { ReversiService } from './ReversiService.js';
@@ -400,17 +389,6 @@ const $ApQuestionService: Provider = { provide: 'ApQuestionService', useExisting
 		FanoutTimelineEndpointService,
 		ChannelFollowingService,
 		ChannelMutingService,
-		HeartlinkKeyService,
-		HeartlinkAbuseService,
-		HeartlinkCaseKeyService,
-		HeartlinkAgentService,
-		HeartlinkKtService,
-		HeartlinkIdentityService,
-		HeartlinkRetentionService,
-		HeartlinkDmService,
-		HeartlinkRoomService,
-		HeartlinkFileService,
-		HeartlinkVaultService,
 		ChatService,
 		RegistryApiService,
 		ReversiService,
@@ -718,17 +696,6 @@ const $ApQuestionService: Provider = { provide: 'ApQuestionService', useExisting
 		FanoutTimelineEndpointService,
 		ChannelFollowingService,
 		ChannelMutingService,
-		HeartlinkKeyService,
-		HeartlinkAbuseService,
-		HeartlinkCaseKeyService,
-		HeartlinkAgentService,
-		HeartlinkKtService,
-		HeartlinkIdentityService,
-		HeartlinkRetentionService,
-		HeartlinkDmService,
-		HeartlinkRoomService,
-		HeartlinkFileService,
-		HeartlinkVaultService,
 		ChatService,
 		RegistryApiService,
 		ReversiService,

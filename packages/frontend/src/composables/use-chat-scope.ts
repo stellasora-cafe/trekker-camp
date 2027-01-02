@@ -20,7 +20,7 @@ export function useChatScope() {
 			{ label: i18n.ts._chat._chatAllowedUsers.mutual, value: 'mutual' },
 			{ label: i18n.ts._chat._chatAllowedUsers.none, value: 'none' },
 		],
-		initialValue: $i?.chatScope ?? 'everyone',
+		initialValue: $i?.chatScope ?? 'mutual',
 	});
 	const savingChatScope = ref(false);
 

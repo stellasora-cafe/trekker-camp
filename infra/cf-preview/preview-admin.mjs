@@ -5,29 +5,23 @@
 
 import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { setTimeout } from 'node:timers/promises';
-import { vaultPorts } from './preview-heartlink-keys.mjs';
 
 const env = process.env;
 const base = 'http://127.0.0.1:3000';
 const headers = { 'Content-Type': 'application/json', 'X-Camp-Client': 'web-v1' };
 
 async function waitForServices() {
-	const urls = [`${base}/healthz`, ...Object.values(vaultPorts).map(port => `http://127.0.0.1:${port}/healthz`)];
 	for (let attempt = 0; attempt < 120; attempt++) {
-		const checks = await Promise.all(urls.map(async url => {
-			try {
-				const response = await fetch(url, { signal: AbortSignal.timeout(1000), redirect: 'error' });
-				await response.body?.cancel();
-				return response.ok;
-			} catch {
-				return false;
-			}
-		}));
-		if (checks.every(Boolean)) return;
+		try {
+			const response = await fetch(base + '/healthz', { signal: AbortSignal.timeout(1000), redirect: 'error' });
+			await response.body?.cancel();
+			if (response.ok) return;
+		} catch { /* The server may still be starting. */ }
 		await setTimeout(1000);
 	}
-	throw new Error('Misskey and the Heartlink vault nodes did not become healthy.');
+	throw new Error('Misskey did not become healthy.');
 }
 
 function adminPassword() {
@@ -165,4 +159,20 @@ export async function bootstrap(ready) {
 	}
 }
 
-if (import.meta.main) await bootstrap(() => writeFileSync('/run/camp-preview/ready', ''));
+export function createReadinessServer() {
+	let ready = false;
+	const server = createServer((req, res) => {
+		if (req.method !== 'GET' || req.url !== '/ready') {
+			res.writeHead(404).end();
+			return;
+		}
+		res.writeHead(ready ? 200 : 503, { 'Cache-Control': 'no-store' }).end(ready ? 'ready' : 'starting');
+	});
+	return { server, markReady: () => { ready = true; } };
+}
+
+if (import.meta.main) {
+	const { server, markReady } = createReadinessServer();
+	server.listen(3001, '0.0.0.0');
+	await bootstrap(markReady);
+}

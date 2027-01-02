@@ -104,7 +104,7 @@ func clientChannel(c *Client, name string) string {
 }
 
 func allowedMainEvent(kind string) bool {
-	// Room checks, note repacking, and Heartlink streams are handled by Node.
+	// Room checks and note repacking are handled by Node.
 	switch kind {
 	case "follow", "followed", "unfollow", "receiveFollowRequest", "meUpdated", "readAllNotifications",
 		"notificationFlushed", "readAllAnnouncements", "announcementCreated", "myTokenRegenerated":

@@ -6,56 +6,25 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { signout } from '@/signout.js';
 
-const { reload, wipe } = vi.hoisted(() => ({ reload: vi.fn(), wipe: vi.fn() }));
+const { reload, clear } = vi.hoisted(() => ({ reload: vi.fn(), clear: vi.fn() }));
 
 vi.mock('@/i.js', () => ({ $i: { id: 'test-user', token: 'cs_fixture' } }));
 vi.mock('@/os.js', () => ({ waiting: vi.fn() }));
 vi.mock('@/preferences/utility.js', () => ({ cloudBackup: vi.fn() }));
 vi.mock('@/store.js', () => ({ store: { s: {} } }));
-vi.mock('@/utility/idb-proxy.js', () => ({ clear: vi.fn() }));
+vi.mock('@/utility/idb-proxy.js', () => ({ clear }));
 vi.mock('@/utility/misskey-api.js', () => ({ misskeyApi: vi.fn() }));
 vi.mock('@/utility/unison-reload.js', () => ({ unisonReload: reload }));
-vi.mock('@/utility/heartlink/idb-store.js', () => ({
-	pendingWipes: () => ['heartlink-pending-wipe:fixture'],
-	wipeAccountDatabase: wipe,
-}));
-vi.mock('@/utility/heartlink/runtime.js', () => {
-	throw new Error('Heartlink chunk is unavailable');
-});
 
 afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-test('signing out with an unavailable Heartlink chunk locks other tabs and wipes before reloading', async () => {
-	const send = vi.fn();
-	const closeChannel = vi.fn();
-	const openChannel = vi.fn();
-	vi.stubGlobal('BroadcastChannel', class {
-		constructor(name: string) {
-			openChannel(name);
-		}
-
-		postMessage = send;
-		close = closeChannel;
-	});
-	const storage = Object.create({
-		removeItem(this: Record<string, string>, key: string) { delete this[key]; },
-	}) as Record<string, string>;
-	storage.account = 'test-user';
+test('a revoked session clears local data before reloading', async () => {
+	const storage = { clear: vi.fn() };
 	vi.stubGlobal('localStorage', storage);
-	wipe.mockImplementation(async () => {
-		expect(reload).not.toHaveBeenCalled();
-		storage['heartlink-pending-wipe:fixture'] = '1';
-	});
-
 	await signout({ revoked: true });
-
-	expect(openChannel).toHaveBeenCalledWith('heartlink-session');
-	expect(send).toHaveBeenCalledWith({ type: 'lock', userId: 'test-user' });
-	expect(closeChannel).toHaveBeenCalledOnce();
-	expect(wipe).toHaveBeenCalledWith(window.location.origin, 'test-user');
-	expect(storage.account).toBeUndefined();
-	expect(storage['heartlink-pending-wipe:fixture']).toBe('1');
+	expect(storage.clear).toHaveBeenCalledOnce();
+	expect(clear).toHaveBeenCalledBefore(reload);
 	expect(reload).toHaveBeenCalledWith('/');
 });

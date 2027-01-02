@@ -67,12 +67,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</ul>
 				</div>
 			</div>
-			<div v-if="hasHeartlinkAgentScope" :class="$style.heartlinkNotice">
-				<div :class="$style.heartlinkNoticeTitle">
-					<i class="ti ti-shield-lock"></i> {{ i18n.ts._heartlink.agentOAuthNoticeTitle }}
-				</div>
-				<div :class="$style.heartlinkNoticeBody">{{ i18n.ts._heartlink.agentOAuthNoticeBody }}</div>
-			</div>
 			<slot name="consentAdditionalInfo"></slot>
 			<div>
 				<div :class="$style.accountSelectorLabel">
@@ -90,7 +84,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 			<div class="_buttonsCenter">
 				<MkButton rounded @click="clickCancel">{{ i18n.ts.reject }}</MkButton>
-				<MkButton rounded gradate :disabled="unlocking" @click="clickAccept">{{ i18n.ts.accept }}</MkButton>
+				<MkButton rounded gradate @click="clickAccept">{{ i18n.ts.accept }}</MkButton>
 			</div>
 		</div>
 		<div v-else-if="phase === 'success'" key="success" :class="$style.root" class="_gaps_s">
@@ -126,7 +120,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onBeforeUnmount } from 'vue';
+import { ref, computed } from 'vue';
 import * as Misskey from 'misskey-js';
 import { host } from '@@/js/config.js';
 import MkButton from '@/components/MkButton.vue';
@@ -136,7 +130,6 @@ import { i18n } from '@/i18n.js';
 import * as os from '@/os.js';
 import { getProxiedImageUrl } from '@/utility/media-proxy.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
-import { ensureHeartlinkUnlocked } from '@/utility/heartlink/access.js';
 
 const props = defineProps<{
 	name?: string;
@@ -158,22 +151,9 @@ const waiting = ref(false);
 const loadingAccounts = ref(false);
 const accountsFailed = ref(false);
 const _waiting = computed(() => waiting.value || props.manualWaiting);
-const hasHeartlinkAgentScope = computed(() =>
-	(props.permissions as readonly string[] | undefined)?.some(p => p === 'heartlink:agent:read' || p === 'heartlink:agent:write') ?? false,
-);
 const phase = ref<'accountSelect' | 'consent' | 'success' | 'denied' | 'failed'>('accountSelect');
 
 const selectedUser = ref<string | null>(null);
-const unlocking = ref(false);
-let decision = 0;
-
-function cancelUnlock() {
-	decision++;
-	unlocking.value = false;
-}
-
-onBeforeUnmount(cancelUnlock);
-
 const users = ref(new Map<string, Misskey.entities.UserDetailed & { token: string; }>());
 
 async function init() {
@@ -246,14 +226,12 @@ function clickChooseAccount() {
 }
 
 function clickBackToAccountSelect() {
-	cancelUnlock();
 	selectedUser.value = null;
 	phase.value = 'accountSelect';
 }
 
 function clickCancel() {
 	if (_waiting.value || selectedUser.value === null) return;
-	cancelUnlock();
 
 	const user = users.value.get(selectedUser.value)!;
 
@@ -265,25 +243,10 @@ function clickCancel() {
 	emit('deny', token);
 }
 
-async function clickAccept() {
-	if (_waiting.value || unlocking.value || phase.value !== 'consent' || selectedUser.value === null) return;
+function clickAccept() {
+	if (_waiting.value || phase.value !== 'consent' || selectedUser.value === null) return;
 
 	const user = users.value.get(selectedUser.value)!;
-
-	if (hasHeartlinkAgentScope.value) {
-		if ($i?.id !== user.id) {
-			await os.alert({ type: 'info', text: i18n.ts._heartlink.switchAccount });
-			return;
-		}
-		const current = ++decision;
-		unlocking.value = true;
-		try {
-			if (!await ensureHeartlinkUnlocked(user.id)) return;
-			if (current !== decision || _waiting.value || phase.value !== 'consent' || selectedUser.value !== user.id || $i?.id !== user.id) return;
-		} finally {
-			if (current === decision) unlocking.value = false;
-		}
-	}
 
 	const token = user.token;
 
@@ -292,7 +255,6 @@ async function clickAccept() {
 }
 
 function showUI(state: 'success' | 'denied' | 'failed') {
-	cancelUnlock();
 	phase.value = state;
 	waiting.value = false;
 }
@@ -314,26 +276,6 @@ defineExpose({
 .transition_leaveTo {
 	opacity: 0;
 	transform: translateX(-50px);
-}
-
-.heartlinkNotice {
-	padding: 12px 14px;
-	border-radius: var(--MI-radius-sm);
-	background: var(--MI_THEME-accentedBg);
-	font-size: 0.85em;
-	line-height: 1.5;
-}
-
-.heartlinkNoticeTitle {
-	font-weight: 700;
-	margin-bottom: 4px;
-	display: flex;
-	align-items: center;
-	gap: 6px;
-}
-
-.heartlinkNoticeBody {
-	opacity: 0.88;
 }
 
 .wrapper {

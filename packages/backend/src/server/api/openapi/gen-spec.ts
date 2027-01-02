@@ -123,7 +123,7 @@ export function genOpenapiSpec(config: Config, includeSelfRef = false) {
 					'200': {
 						description: 'OK (with results)',
 						content: {
-							[endpoint.meta.res?.format === 'binary' ? 'application/octet-stream' : 'application/json']: {
+							'application/json': {
 								schema: resSchema,
 							},
 						},
