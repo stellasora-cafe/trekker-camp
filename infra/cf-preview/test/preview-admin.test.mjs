@@ -5,7 +5,8 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bootstrap } from '../preview-admin.mjs';
+import { once } from 'node:events';
+import { bootstrap, createReadinessServer } from '../preview-admin.mjs';
 
 test('preview seeding resumes without reassigning roles or changing existing accounts', async t => {
 	const users = new Map([['admin2', 'existing-user']]);
@@ -81,4 +82,22 @@ test('preview seeding resumes without reassigning roles or changing existing acc
 	assert.equal(admins.size, 49);
 	assert.equal(readyCount, 2);
 	assert.equal(logins, 2);
+});
+
+test('the preview readiness port serves only GET /ready and waits for bootstrap', async t => {
+	const { server, markReady } = createReadinessServer();
+	server.listen(0, '127.0.0.1');
+	await once(server, 'listening');
+	t.after(() => server.close());
+	const url = 'http://127.0.0.1:' + server.address().port + '/ready';
+	const starting = await fetch(url);
+	assert.equal(starting.status, 503);
+	assert.equal(await starting.text(), 'starting');
+	markReady();
+	const ready = await fetch(url);
+	assert.equal(ready.status, 200);
+	assert.equal(ready.headers.get('cache-control'), 'no-store');
+	assert.equal(await ready.text(), 'ready');
+	assert.equal((await fetch(url + '/extra')).status, 404);
+	assert.equal((await fetch(url, { method: 'POST' })).status, 404);
 });

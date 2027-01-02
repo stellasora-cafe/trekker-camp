@@ -5,6 +5,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { setTimeout } from 'node:timers/promises';
 
 const env = process.env;
@@ -158,4 +159,20 @@ export async function bootstrap(ready) {
 	}
 }
 
-if (import.meta.main) await bootstrap(() => writeFileSync('/run/camp-preview/ready', ''));
+export function createReadinessServer() {
+	let ready = false;
+	const server = createServer((req, res) => {
+		if (req.method !== 'GET' || req.url !== '/ready') {
+			res.writeHead(404).end();
+			return;
+		}
+		res.writeHead(ready ? 200 : 503, { 'Cache-Control': 'no-store' }).end(ready ? 'ready' : 'starting');
+	});
+	return { server, markReady: () => { ready = true; } };
+}
+
+if (import.meta.main) {
+	const { server, markReady } = createReadinessServer();
+	server.listen(3001, '0.0.0.0');
+	await bootstrap(markReady);
+}

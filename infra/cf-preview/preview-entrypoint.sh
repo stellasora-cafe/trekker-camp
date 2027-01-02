@@ -13,7 +13,6 @@ seed_pid=
 pg_started=0
 redis_started=0
 preview_lib=/usr/local/lib/camp-preview
-ready=/run/camp-preview/ready
 assets_dir=/var/lib/camp-preview/assets-public
 assets_ref=master
 assets_marker=/var/lib/camp-preview/assets-synced
@@ -29,7 +28,6 @@ esac
 # shellcheck disable=SC2329
 cleanup() {
     trap '' TERM INT
-    rm -f "$ready"
     if [ -n "$seed_pid" ]; then
         kill -TERM "$seed_pid" 2>/dev/null || true
         wait "$seed_pid" 2>/dev/null || true
@@ -53,9 +51,7 @@ trap 'cleanup' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
-install -d -m 0755 /run/camp-preview
 install -d -m 0700 /var/lib/camp-preview/bootstrap
-rm -f "$ready"
 
 sync_private_assets() {
     local token="${CAMP_ASSETS_TOKEN:-}"
@@ -189,10 +185,7 @@ setpriv --reuid=misskey --regid=misskey --init-groups \
 app_pid=$!
 PREVIEW_EXISTING_ROOT_ID="$existing_root" node "$preview_lib/preview-admin.mjs" &
 seed_pid=$!
-wait "$seed_pid"
-seed_pid=
-kill -0 "$app_pid"
-
+# The bootstrap process keeps serving /ready after seeding completes.
 status=0
-wait "$app_pid" || status=$?
+wait -n "$app_pid" "$seed_pid" || status=$?
 exit "$status"
