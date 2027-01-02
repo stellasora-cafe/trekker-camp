@@ -8,7 +8,6 @@ pg_data=/var/lib/camp-preview/pgdata
 redis_data=/var/lib/camp-preview/redis
 pg_bin=$(printf '%s\n' /usr/lib/postgresql/*/bin | sort -V | tail -n 1)
 app_pid=
-vault_pid=
 assets_pid=
 seed_pid=
 pg_started=0
@@ -42,10 +41,6 @@ cleanup() {
     if [ -n "$app_pid" ]; then
         kill -TERM "$app_pid" 2>/dev/null || true
         wait "$app_pid" 2>/dev/null || true
-    fi
-    if [ -n "$vault_pid" ]; then
-        kill -TERM "$vault_pid" 2>/dev/null || true
-        wait "$vault_pid" 2>/dev/null || true
     fi
     if [ "$redis_started" = 1 ]; then
         redis-cli -h 127.0.0.1 -p 6379 shutdown nosave || true
@@ -108,21 +103,6 @@ fi
 unset CAMP_ASSETS_TOKEN
 
 export CAMP_PREVIEW_URL="${CAMP_PREVIEW_URL:-https://pr0-trekker-camp-preview.hepudding.workers.dev}"
-export HEARTLINK_VAULT_VPS_URL="${HEARTLINK_VAULT_VPS_URL:-http://127.0.0.1:8788}"
-export HEARTLINK_VAULT_CF_URL="${HEARTLINK_VAULT_CF_URL:-http://127.0.0.1:8789}"
-export HEARTLINK_VAULT_VERCEL_URL="${HEARTLINK_VAULT_VERCEL_URL:-http://127.0.0.1:8790}"
-export HEARTLINK_FILES_DIR="${HEARTLINK_FILES_DIR:-/var/lib/camp-preview/heartlink-files}"
-heartlink_env=$(CAMP_PREVIEW_APP_DIR=/misskey node "$preview_lib/preview-heartlink-keys.mjs" env)
-while IFS='=' read -r name value; do
-    if [ -z "${!name:-}" ]; then
-        export "$name=$value"
-    fi
-done <<< "$heartlink_env"
-unset heartlink_env
-
-setpriv --reuid=misskey --regid=misskey --init-groups \
-    env -u PREVIEW_ADMIN_PASSWORD -u CAMP_PREVIEW_SETUP_PASSWORD node "$preview_lib/preview-vault-nodes.mjs" &
-vault_pid=$!
 
 if [ ! -s "$pg_data/PG_VERSION" ]; then
     runuser -u postgres -- "$pg_bin/initdb" -D "$pg_data" \
@@ -183,7 +163,7 @@ chown misskey:misskey .config/default.yml
 (
     cd packages/backend
     exec setpriv --reuid=misskey --regid=misskey --init-groups \
-        env -u PREVIEW_ADMIN_PASSWORD -u CAMP_PREVIEW_SETUP_PASSWORD -u CAMP_PREVIEW_HEARTLINK_SEED \
+        env -u PREVIEW_ADMIN_PASSWORD -u CAMP_PREVIEW_SETUP_PASSWORD \
         HOME=/misskey USER=misskey LOGNAME=misskey \
         node node_modules/typeorm/cli.js migration:run -d ormconfig.js
 ) &
@@ -204,15 +184,15 @@ if [ -n "$assets_pid" ]; then
 fi
 
 setpriv --reuid=misskey --regid=misskey --init-groups \
-    env -u PREVIEW_ADMIN_PASSWORD -u CAMP_PREVIEW_SETUP_PASSWORD -u CAMP_PREVIEW_HEARTLINK_SEED \
+    env -u PREVIEW_ADMIN_PASSWORD -u CAMP_PREVIEW_SETUP_PASSWORD \
     HOME=/misskey USER=misskey LOGNAME=misskey node scripts/start.mjs --migrate &
 app_pid=$!
 PREVIEW_EXISTING_ROOT_ID="$existing_root" node "$preview_lib/preview-admin.mjs" &
 seed_pid=$!
 wait "$seed_pid"
 seed_pid=
-kill -0 "$app_pid" "$vault_pid"
+kill -0 "$app_pid"
 
 status=0
-wait -n "$app_pid" "$vault_pid" || status=$?
+wait "$app_pid" || status=$?
 exit "$status"

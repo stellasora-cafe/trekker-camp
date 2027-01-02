@@ -9,9 +9,6 @@ import { DI } from '@/di-symbols.js';
 import type { AntennasRepository, RoleAssignmentsRepository, UserIpsRepository } from '@/models/_.js';
 import type Logger from '@/logger.js';
 import { bindThis } from '@/decorators.js';
-import { HeartlinkAgentService } from '@/core/heartlink/HeartlinkAgentService.js';
-import { HeartlinkFileService } from '@/core/heartlink/HeartlinkFileService.js';
-import { HeartlinkRetentionService } from '@/core/heartlink/HeartlinkRetentionService.js';
 import { IdService } from '@/core/IdService.js';
 import type { Config } from '@/config.js';
 import { ReversiService } from '@/core/ReversiService.js';
@@ -38,9 +35,6 @@ export class CleanProcessorService {
 		private queueLoggerService: QueueLoggerService,
 		private reversiService: ReversiService,
 		private idService: IdService,
-		private heartlinkAgents: HeartlinkAgentService,
-		private heartlinkFiles: HeartlinkFileService,
-		private heartlinkRetention: HeartlinkRetentionService,
 	) {
 		this.logger = this.queueLoggerService.logger.createSubLogger('clean');
 	}
@@ -73,10 +67,6 @@ export class CleanProcessorService {
 			});
 		}
 
-		await this.heartlinkRetention.retryDeliveries();
-		await this.heartlinkAgents.expire();
-		await this.heartlinkFiles.purge();
-		await this.heartlinkRetention.purge();
 		this.reversiService.cleanOutdatedGames();
 
 		this.logger.succ('Cleaned.');

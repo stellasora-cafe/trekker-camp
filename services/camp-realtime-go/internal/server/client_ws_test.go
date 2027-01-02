@@ -185,7 +185,7 @@ func TestClientGatewayChannelsAndAuth(t *testing.T) {
 	for _, peer := range []*testSocket{alice, bob, guest} {
 		peer.send(t, `{"type":"connect","body":{"channel":"main","id":"m","params":{"userId":"alice"}}}`)
 		peer.send(t, `{"type":"connect","body":{"channel":"localTimeline","id":"l","params":{"withFiles":true}}}`)
-		for _, denied := range []string{"mainStream:alice", "mainStream:bob", "chatRoom", "chatUser", "heartlink", "admin", "globalTimeline", "roleTimeline", "channel", "internal", "broadcast", "notesStream"} {
+		for _, denied := range []string{"mainStream:alice", "mainStream:bob", "chatRoom", "chatUser", "admin", "globalTimeline", "roleTimeline", "channel", "internal", "broadcast", "notesStream"} {
 			peer.send(t, fmt.Sprintf(`{"type":"connect","body":{"channel":%q,"id":"forbidden"}}`, denied))
 		}
 		peer.sync(t)
@@ -197,7 +197,7 @@ func TestClientGatewayChannelsAndAuth(t *testing.T) {
 	raw.text(t, `{"body":{"body":{},"id":"raw","type":"message"},"type":"channel"}`)
 	s.hub.Broadcast("mainStream:alice", "followed", json.RawMessage(`"a"`))
 	s.hub.Broadcast("mainStream:bob", "followed", json.RawMessage(`"b"`))
-	s.hub.Broadcast("mainStream:alice", "heartlinkVaultUpdated", json.RawMessage(`{"objectId":"hidden"}`))
+	s.hub.Broadcast("mainStream:alice", "newChatMessage", json.RawMessage(`{"toUserId":"hidden"}`))
 	s.hub.Broadcast("mainStream:bob", "newChatMessage", json.RawMessage(`{"toRoomId":"hidden"}`))
 	s.hub.Broadcast("notesStream", "note", json.RawMessage(`{"userId":"a","user":{"id":"a","host":null},"visibility":"followers","fileIds":["1"]}`))
 	s.hub.Broadcast("localTimeline", "note", json.RawMessage(`{"userId":"a","user":{"id":"a","host":null},"visibility":"public","fileIds":["1"],"renote":{"userId":"b","user":{"id":"b","host":null},"visibility":"specified"}}`))

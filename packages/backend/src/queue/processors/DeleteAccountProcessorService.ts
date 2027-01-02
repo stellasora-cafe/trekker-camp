@@ -3,11 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { detachCaseActor } from '@/core/heartlink/HeartlinkAbuseService.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { MoreThan } from 'typeorm';
 import { DI } from '@/di-symbols.js';
-import { HeartlinkBlob, HeartlinkVaultBlob } from '@/models/_.js';
 import type { DriveFilesRepository, NotesRepository, PagesRepository, UserProfilesRepository, UsersRepository } from '@/models/_.js';
 import type Logger from '@/logger.js';
 import { DriveService } from '@/core/DriveService.js';
@@ -154,12 +152,7 @@ export class DeleteAccountProcessorService {
 		if (job.data.soft) {
 		// nop
 		} else {
-			await this.usersRepository.manager.transaction(async tx => {
-				await detachCaseActor(tx, job.data.user.id);
-				await tx.update(HeartlinkBlob, { uploaderId: job.data.user.id }, { uploadState: 'released', referenceExpiry: new Date() });
-				await tx.delete(HeartlinkVaultBlob, { userId: job.data.user.id });
-				await tx.delete(this.usersRepository.target, job.data.user.id);
-			});
+			await this.usersRepository.delete(job.data.user.id);
 		}
 
 		return 'Account deleted';

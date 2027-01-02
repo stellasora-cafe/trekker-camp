@@ -286,15 +286,15 @@ test('the preview fetch prelude includes access cookies on same-origin requests 
 		location: { origin, href: `${origin}/` },
 		fetch: (input, init) => init?.credentials ?? (input instanceof Request ? input.credentials : undefined),
 	};
-	runInNewContext(readFileSync(new URL('../preview-vault-browser.js', import.meta.url), 'utf8'), scope);
+	runInNewContext(readFileSync(new URL('../preview-fetch.js', import.meta.url), 'utf8'), scope);
 	const init = { credentials: 'omit' };
 	assert.equal(scope.fetch('/api/meta', init), 'same-origin');
 	assert.equal(scope.fetch(`${origin}/api/emojis`, init), 'same-origin');
 	assert.equal(scope.fetch(new URL('/api/signin-flow', origin), init), 'same-origin');
-	assert.equal(scope.fetch(new Request(`${origin}/heartlink-vault/v1/nodes/cf/witness/freshness`), init), 'same-origin');
+	assert.equal(scope.fetch(new Request(`${origin}/api/chat/history`), init), 'same-origin');
 	assert.equal(scope.fetch(new Request(`${origin}/api/meta`, { method: 'POST', credentials: 'omit' })), 'same-origin');
 	assert.equal(scope.fetch('https://other.example/api/meta', init), 'omit');
-	assert.equal(scope.fetch(new Request('https://other.example/heartlink-vault/v1/nodes/cf/hello'), init), 'omit');
+	assert.equal(scope.fetch(new Request('https://other.example/api/chat/history'), init), 'omit');
 	assert.equal(scope.fetch(`blob:${origin}/00000000-0000-0000-0000-000000000000`, init), 'omit');
 	assert.equal(init.credentials, 'omit');
 });

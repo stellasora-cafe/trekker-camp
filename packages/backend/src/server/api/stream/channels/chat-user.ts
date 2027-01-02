@@ -43,7 +43,6 @@ export class ChatUserChannel extends Channel {
 
 	@bindThis
 	private async onEvent(data: GlobalEvents['chatUser']['payload']) {
-		if (this.connection.token && data.type === 'message' && data.body.encryptionVersion === 1) return;
 		this.send(data.type, data.body);
 	}
 
@@ -51,7 +50,7 @@ export class ChatUserChannel extends Channel {
 	public onMessage(type: string, body: any) {
 		switch (type) {
 			case 'read':
-				if (this.otherId && !this.connection.token) {
+				if (this.otherId) {
 					this.chatService.readUserChatMessage(this.user!.id, this.otherId);
 				}
 				break;

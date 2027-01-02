@@ -5,25 +5,19 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <div class="_gaps">
-	<MkButton v-if="locked" primary @click="ensureHeartlinkUnlocked($i.id)">{{ i18n.ts._heartlink.readonlyUnlockNow }}</MkButton>
-	<MkInput v-model="name_" :disabled="!isOwner || locked || busy">
+	<MkInput v-model="name_" :disabled="!isOwner">
 		<template #label>{{ i18n.ts.name }}</template>
 	</MkInput>
 
-	<MkTextarea v-model="description_" :disabled="!isOwner || locked || busy">
+	<MkTextarea v-model="description_" :disabled="!isOwner">
 		<template #label>{{ i18n.ts.description }}</template>
 	</MkTextarea>
 
-	<MkSwitch v-if="isOwner && isEncryptedRoom" v-model="historyVisibleToNewMembers" :disabled="locked || busy">
-		<template #label>{{ i18n.ts._heartlink.roomHistoryVisible }}</template>
-		<template #caption>{{ i18n.ts._heartlink.roomHistoryVisibleCaption }}</template>
-	</MkSwitch>
-
-	<MkButton v-if="isOwner" primary :disabled="locked || busy || !name_.trim()" @click="save">{{ i18n.ts.save }}</MkButton>
+	<MkButton v-if="isOwner" primary @click="save">{{ i18n.ts.save }}</MkButton>
 
 	<hr>
 
-	<MkButton v-if="isOwner || ($i.isAdmin || $i.isModerator)" danger :disabled="busy" @click="del">{{ i18n.ts._chat.deleteRoom }}</MkButton>
+	<MkButton v-if="isOwner || ($i.isAdmin || $i.isModerator)" danger @click="del">{{ i18n.ts._chat.deleteRoom }}</MkButton>
 
 	<MkSwitch v-if="!isOwner" v-model="isMuted">
 		<template #label>{{ i18n.ts._chat.muteThisRoom }}</template>
@@ -42,8 +36,6 @@ import MkInput from '@/components/MkInput.vue';
 import MkTextarea from '@/components/MkTextarea.vue';
 import MkSwitch from '@/components/MkSwitch.vue';
 import { useRouter } from '@/router.js';
-import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
-import { ensureHeartlinkUnlocked, heartlinkError, useHeartlinkAccess } from '@/utility/heartlink/access.js';
 
 const router = useRouter();
 const $i = ensureSignin();
@@ -56,51 +48,15 @@ const isOwner = computed(() => {
 	return props.room.ownerId === $i.id;
 });
 
-const emit = defineEmits<{ updated: [] }>();
-const isEncryptedRoom = computed(() => props.room.protocolVersion === 1);
-const { access } = useHeartlinkAccess($i.id, () => isEncryptedRoom.value);
-const locked = computed(() => isEncryptedRoom.value && access.value !== 'unlocked');
-const busy = ref(false);
-
 const name_ = ref(props.room.name);
 const description_ = ref(props.room.description);
-const historyVisibleToNewMembers = ref(props.room.historyVisibleToNewMembers ?? true);
 
-watch(locked, unavailable => {
-	name_.value = unavailable ? '' : props.room.name;
-	description_.value = unavailable ? '' : props.room.description;
-	historyVisibleToNewMembers.value = props.room.historyVisibleToNewMembers ?? true;
-}, { immediate: true });
-watch(() => props.room.name, (v, previous) => {
-	if (!locked.value && name_.value === previous) name_.value = v;
-});
-watch(() => props.room.description, (v, previous) => {
-	if (!locked.value && description_.value === previous) description_.value = v;
-});
-watch(() => props.room.historyVisibleToNewMembers, (v, previous) => {
-	if (historyVisibleToNewMembers.value === previous) historyVisibleToNewMembers.value = v ?? true;
-});
-
-async function save() {
-	if (busy.value || locked.value || !name_.value.trim()) return;
-	busy.value = true;
-	try {
-		if (isEncryptedRoom.value) {
-			await heartlinkRuntime.buildAndSubmitRoomUpdate(props.room.id, {
-				name: name_.value,
-				description: description_.value,
-				historyVisibleToNewMembers: historyVisibleToNewMembers.value,
-			});
-			os.success();
-		} else {
-			await os.apiWithDialog('chat/rooms/update', { roomId: props.room.id, name: name_.value, description: description_.value });
-		}
-		emit('updated');
-	} catch (error) {
-		if (isEncryptedRoom.value) os.alert({ type: 'error', text: heartlinkError(error) });
-	} finally {
-		busy.value = false;
-	}
+function save() {
+	os.apiWithDialog('chat/rooms/update', {
+		roomId: props.room.id,
+		name: name_.value,
+		description: description_.value,
+	});
 }
 
 async function del() {
@@ -110,20 +66,10 @@ async function del() {
 	});
 	if (canceled) return;
 
-	busy.value = true;
-	try {
-		if (isEncryptedRoom.value) {
-			if (!await ensureHeartlinkUnlocked($i.id)) return;
-			await heartlinkRuntime.call('terminateEncryptedRoom', [props.room.id]);
-		} else {
-			await os.apiWithDialog('chat/rooms/delete', { roomId: props.room.id });
-		}
-		router.push('/chat');
-	} catch (error) {
-		if (isEncryptedRoom.value) os.alert({ type: 'error', text: heartlinkError(error) });
-	} finally {
-		busy.value = false;
-	}
+	await os.apiWithDialog('chat/rooms/delete', {
+		roomId: props.room.id,
+	});
+	router.push('/chat');
 }
 
 const isMuted = ref(props.room.isMuted ?? false);

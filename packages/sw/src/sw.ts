@@ -127,8 +127,6 @@ globalThis.addEventListener('push', ev => {
 
 		switch (data.type) {
 			// case 'driveFileCreated':
-			case 'heartlinkWake':
-				return createNotification(data);
 			case 'notification':
 			case 'unreadAntennaNote':
 			case 'newChatMessage':
@@ -155,12 +153,6 @@ globalThis.addEventListener('notificationclick', (ev: ServiceWorkerGlobalScopeEv
 
 		const { action, notification } = ev;
 		const data: PushNotificationDataMap[keyof PushNotificationDataMap] = notification.data ?? {};
-		if (data.type === 'heartlinkWake') {
-			const client = await swos.openClient('push', '/chat');
-			await client?.focus();
-			notification.close();
-			return;
-		}
 		const { userId: loginId } = data;
 		let client: WindowClient | null = null;
 

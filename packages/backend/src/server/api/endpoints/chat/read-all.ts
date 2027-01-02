@@ -13,7 +13,6 @@ export const meta = {
 	tags: ['chat'],
 
 	requireCredential: true,
-	secure: true,
 
 	kind: 'write:chat',
 

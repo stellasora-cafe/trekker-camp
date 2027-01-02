@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { registerHeartlinkVaultProxy } from './heartlink-vault-proxy.js';
 import cluster from 'node:cluster';
 import * as fs from 'node:fs';
 import { resolve } from 'node:path';
@@ -14,7 +13,6 @@ import fastifyStatic from '@fastify/static';
 import fastifyRawBody from 'fastify-raw-body';
 import { DataSource, IsNull } from 'typeorm';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
-import { HeartlinkKeyService } from '@/core/heartlink/HeartlinkKeyService.js';
 import type { Config } from '@/config.js';
 import type { EmojisRepository, MiMeta, UserProfilesRepository, UsersRepository } from '@/models/_.js';
 import { DI } from '@/di-symbols.js';
@@ -82,7 +80,6 @@ export class ServerService implements OnApplicationShutdown {
 		private globalEventService: GlobalEventService,
 		private loggerService: LoggerService,
 		private oauth2ProviderService: OAuth2ProviderService,
-		private heartlinkKeyService: HeartlinkKeyService,
 		private authenticateService: AuthenticateService,
 		private roleService: RoleService,
 		private cacheService: CacheService,
@@ -182,10 +179,6 @@ export class ServerService implements OnApplicationShutdown {
 			});
 		}
 
-		fastify.register(registerHeartlinkVaultProxy, {
-			db: this.db,
-			keys: this.heartlinkKeyService,
-		});
 		fastify.register(this.apiServerService.createServer, { prefix: '/api' });
 		fastify.register(this.openApiServerService.createServer);
 		fastify.register(this.fileServerService.createServer);

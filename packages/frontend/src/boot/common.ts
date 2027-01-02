@@ -20,6 +20,7 @@ import { refreshCurrentAccount, login } from '@/accounts.js';
 import { store } from '@/store.js';
 import { fetchInstance, instance } from '@/instance.js';
 import { updateDeviceKind } from '@/utility/device-kind.js';
+import { discardLegacyChat } from '@/utility/discard-legacy-chat.js';
 import { reloadChannel } from '@/utility/unison-reload.js';
 import { getUrlWithoutLoginId } from '@/utility/login-id.js';
 import { getAccountFromId } from '@/utility/get-account-from-id.js';
@@ -39,6 +40,7 @@ export async function common(createRoot: () => Promise<Component>, stylesReady: 
 	// ルートコンポーネントのチャンク取得をストア初期化と並行して即座に開始する
 	const rootComponentPromise = createRoot();
 	startOfflineRecovery();
+	void discardLegacyChat($i?.id).catch(() => {});
 	watch(offline, (value, previous) => {
 		if (!value && previous) {
 			void fetchInstance(true);

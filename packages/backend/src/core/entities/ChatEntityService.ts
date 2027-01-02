@@ -4,9 +4,6 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
-import type { Config } from '@/config.js';
-import { check, integer, tuple, unpack } from '@/core/heartlink/protocol.js';
-import { decryptRoomTextAtRest, textStorageScope } from '@/core/heartlink/room-at-rest.js';
 import { DI } from '@/di-symbols.js';
 import type { MiUser, ChatMessagesRepository, MiChatMessage, ChatRoomsRepository, MiChatRoom, MiChatRoomInvitation, ChatRoomInvitationsRepository, MiChatRoomMembership, ChatRoomMembershipsRepository } from '@/models/_.js';
 import { awaitAll } from '@/misc/prelude/await-all.js';
@@ -16,27 +13,13 @@ import { bindThis } from '@/decorators.js';
 import { IdService } from '@/core/IdService.js';
 import { UserEntityService } from './UserEntityService.js';
 import { DriveFileEntityService } from './DriveFileEntityService.js';
-import { In, type Repository } from 'typeorm';
-import type { HeartlinkMessageTombstone } from '@/models/_.js';
-
-export function isPendingRoomInvitation(invitation: MiChatRoomInvitation | null | undefined) {
-	return !!invitation && !invitation.ignored && !invitation.consumedAt &&
-		(invitation.expiresAt ? invitation.expiresAt.getTime() > Date.now() : !invitation.signedInvite);
-}
+import { In } from 'typeorm';
 
 @Injectable()
 export class ChatEntityService {
-	private readonly origin: string;
-
 	constructor(
-		@Inject(DI.config)
-		config: Config,
-
 		@Inject(DI.chatMessagesRepository)
 		private chatMessagesRepository: ChatMessagesRepository,
-
-		@Inject(DI.heartlinkMessageTombstoneRepository)
-		private tombstones: Repository<HeartlinkMessageTombstone>,
 
 		@Inject(DI.chatRoomsRepository)
 		private chatRoomsRepository: ChatRoomsRepository,
@@ -51,20 +34,6 @@ export class ChatEntityService {
 		private driveFileEntityService: DriveFileEntityService,
 		private idService: IdService,
 	) {
-		this.origin = new URL(config.url).origin;
-	}
-
-	private async encryptionProjection(message: MiChatMessage) {
-		if (message.encryptionVersion !== 1) return { encryptionVersion: 0 as const };
-		const tombstone = message.wire === null ? await this.tombstones.findOneByOrFail({ messageId: message.id }) : null;
-		return {
-			...(tombstone ? { deletedAt: tombstone.deletedAt, deleteEventId: tombstone.deleteEventId } : {}),
-			encryptionVersion: 1 as const,
-			itemType: message.wire === null ? 'tombstone' : message.kind === 'message' ? 'message' : 'control',
-			convId: message.convId!, epoch: message.epoch!, convSeq: message.convSeq!, serverCreatedAt: message.serverCreatedAt!,
-			kind: message.kind!, targetId: message.targetId, senderDeviceId: message.senderDeviceId!,
-			wire: message.wire, wireHash: message.wireHash!, frankingTag: message.frankingTag!, stampBody: message.stampBody!, serverStamp: message.serverStamp!,
-		};
 	}
 
 	@bindThis
@@ -88,7 +57,7 @@ export class ChatEntityService {
 		// userは削除されている可能性があるのでnull許容
 		const reactions: { user: Packed<'UserLite'> | null; reaction: string; }[] = [];
 
-		for (const record of message.encryptionVersion === 1 ? [] : message.reactions) {
+		for (const record of message.reactions) {
 			const [userId, reaction] = record.split('/');
 			reactions.push({
 				user: packedUsers?.get(userId) ?? (await this.userEntityService.pack(userId).catch(() => null)),
@@ -97,18 +66,17 @@ export class ChatEntityService {
 		}
 
 		return {
-			...await this.encryptionProjection(message),
 			id: message.id,
 			createdAt: this.idService.parse(message.id).date.toISOString(),
-			text: message.encryptionVersion === 1 ? null : decryptRoomTextAtRest(this.origin, textStorageScope(message), message.text),
+			text: message.text,
 			fromUserId: message.fromUserId,
 			fromUser: packedUsers?.get(message.fromUserId) ?? (await this.userEntityService.pack(message.fromUser ?? message.fromUserId, me)),
 			toUserId: message.toUserId,
 			toUser: message.toUserId ? (packedUsers?.get(message.toUserId) ?? (await this.userEntityService.pack(message.toUser ?? message.toUserId, me))) : undefined,
 			toRoomId: message.toRoomId,
 			toRoom: message.toRoomId ? (packedRooms?.get(message.toRoomId) ?? (await this.packRoom(message.toRoom ?? message.toRoomId, me))) : undefined,
-			fileId: message.encryptionVersion === 1 ? null : message.fileId,
-			file: message.encryptionVersion !== 1 && message.fileId ? (packedFiles?.get(message.fileId) ?? (await this.driveFileEntityService.pack(message.file ?? message.fileId))) : null,
+			fileId: message.fileId,
+			file: message.fileId ? (packedFiles?.get(message.fileId) ?? (await this.driveFileEntityService.pack(message.file ?? message.fileId))) : null,
 			reactions: reactions.filter((r): r is { user: Packed<'UserLite'>; reaction: string; } => r.user != null),
 		};
 	}
@@ -169,7 +137,7 @@ export class ChatEntityService {
 
 		const reactions: { reaction: string; }[] = [];
 
-		for (const record of message.encryptionVersion === 1 ? [] : message.reactions) {
+		for (const record of message.reactions) {
 			const [, reaction] = record.split('/');
 			reactions.push({
 				reaction,
@@ -177,14 +145,13 @@ export class ChatEntityService {
 		}
 
 		return {
-			...await this.encryptionProjection(message),
 			id: message.id,
 			createdAt: this.idService.parse(message.id).date.toISOString(),
-			text: message.encryptionVersion === 1 ? null : decryptRoomTextAtRest(this.origin, textStorageScope(message), message.text),
+			text: message.text,
 			fromUserId: message.fromUserId,
 			toUserId: message.toUserId!,
-			fileId: message.encryptionVersion === 1 ? null : message.fileId,
-			file: message.encryptionVersion !== 1 && message.fileId ? (packedFiles?.get(message.fileId) ?? (await this.driveFileEntityService.pack(message.file ?? message.fileId))) : null,
+			fileId: message.fileId,
+			file: message.fileId ? (packedFiles?.get(message.fileId) ?? (await this.driveFileEntityService.pack(message.file ?? message.fileId))) : null,
 			reactions,
 		};
 	}
@@ -221,7 +188,7 @@ export class ChatEntityService {
 		// userは削除されている可能性があるのでnull許容
 		const reactions: { user: Packed<'UserLite'> | null; reaction: string; }[] = [];
 
-		for (const record of message.encryptionVersion === 1 ? [] : message.reactions) {
+		for (const record of message.reactions) {
 			const [userId, reaction] = record.split('/');
 			reactions.push({
 				user: packedUsers?.get(userId) ?? (await this.userEntityService.pack(userId).catch(() => null)),
@@ -230,15 +197,14 @@ export class ChatEntityService {
 		}
 
 		return {
-			...await this.encryptionProjection(message),
 			id: message.id,
 			createdAt: this.idService.parse(message.id).date.toISOString(),
-			text: message.encryptionVersion === 1 ? null : decryptRoomTextAtRest(this.origin, message.toRoomId, message.text),
+			text: message.text,
 			fromUserId: message.fromUserId,
 			fromUser: packedUsers?.get(message.fromUserId) ?? (await this.userEntityService.pack(message.fromUser ?? message.fromUserId)),
 			toRoomId: message.toRoomId!,
-			fileId: message.encryptionVersion === 1 ? null : message.fileId,
-			file: message.encryptionVersion !== 1 && message.fileId ? (packedFiles?.get(message.fileId) ?? (await this.driveFileEntityService.pack(message.file ?? message.fileId))) : null,
+			fileId: message.fileId,
+			file: message.fileId ? (packedFiles?.get(message.fileId) ?? (await this.driveFileEntityService.pack(message.file ?? message.fileId))) : null,
 			reactions: reactions.filter((r): r is { user: Packed<'UserLite'>; reaction: string; } => r.user != null),
 		};
 	}
@@ -282,23 +248,18 @@ export class ChatEntityService {
 	): Promise<Packed<'ChatRoom'>> {
 		const room = typeof src === 'object' ? src : await this.chatRoomsRepository.findOneByOrFail({ id: src });
 
-		check(!room.terminatedAt, 'denied');
 		const membership = me && me.id !== room.ownerId ? (options?._hint_?.myMemberships?.get(room.id) ?? (await this.chatRoomMembershipsRepository.findOneBy({ roomId: room.id, userId: me.id }))) : null;
-		const metadataEpoch = room.metadataRecord ? integer(tuple(tuple(unpack(room.metadataRecord), 3)[0], 4)[2]) : 0;
 		const invitation = me && me.id !== room.ownerId ? (options?._hint_?.myInvitations?.get(room.id) ?? (await this.chatRoomInvitationsRepository.findOneBy({ roomId: room.id, userId: me.id }))) : null;
 
 		return {
 			id: room.id,
-			protocolVersion: room.protocolVersion, currentEpoch: room.currentEpoch, rosterRev: room.rosterRev, policyRev: room.policyRev, policyRecord: room.policyRecord,
-			historyVisibleToNewMembers: room.historyVisibleToNewMembers, historyFloor: membership?.historyFloor ?? 1,
-			...(me && (me.id === room.ownerId || membership && membership.historyFloor <= metadataEpoch) ? { metaRev: room.metaRev, metadataCiphertext: room.metadataCiphertext, metadataRecord: room.metadataRecord } : {}),
 			createdAt: this.idService.parse(room.id).date.toISOString(),
 			name: room.name,
 			description: room.description,
 			ownerId: room.ownerId,
 			owner: options?._hint_?.packedOwners.get(room.ownerId) ?? (await this.userEntityService.pack(room.owner ?? room.ownerId, me)),
 			isMuted: membership != null ? membership.isMuted : false,
-			invitationExists: !membership && isPendingRoomInvitation(invitation),
+			invitationExists: invitation != null,
 		};
 	}
 
@@ -355,13 +316,9 @@ export class ChatEntityService {
 		},
 	): Promise<Packed<'ChatRoomInvitation'>> {
 		const invitation = typeof src === 'object' ? src : await this.chatRoomInvitationsRepository.findOneByOrFail({ id: src });
-		if (invitation.userId === me.id) {
-			check(isPendingRoomInvitation(invitation), 'denied');
-		}
 
 		return {
 			id: invitation.id,
-			signedInvite: invitation.signedInvite, previewEnvelope: invitation.previewEnvelope,
 			createdAt: this.idService.parse(invitation.id).date.toISOString(),
 			roomId: invitation.roomId,
 			room: options?._hint_?.packedRooms.get(invitation.roomId) ?? (await this.packRoom(invitation.room ?? invitation.roomId, me)),

@@ -4,7 +4,7 @@ PR #52 的 Preview 名称是 `pr52`，入口是 `https://pr52-trekker-camp-previ
 
 同一个 `trekker-camp-preview` Worker 在父域 `https://trekker-camp-preview.hepudding.workers.dev` 处理 `/login` 和 `/callback`。具有 `stellasora-cafe` 有效组织成员资格，或对 `stellasora-cafe/trekker-camp` 有 `admin`、`maintain` 或 `push` 权限的 GitHub 账号可以登录。父域签发 60 秒票据，PR 预览域将票据换成只对该域生效的 12 小时 Cookie。`POST /_preview/logout` 清除预览 Cookie。父域请求和未认证的预览请求在 Worker 边缘完成处理，认证通过的预览流量才进入 Durable Object。CI 使用 `Authorization: Bearer <PREVIEW_ACCESS_TOKEN>` 请求 `/_preview/health`，最多等待八分钟。
 
-同仓库 PR 打开、更新或重新打开时，Actions 发布命名预览。健康检查通过后，PR 评论标为 **Ready**。关闭 PR 时，工作流回收对应的 Preview 和容器应用。每个 PR 有独立的 Durable Object、容器应用、临时 PostgreSQL、Redis 和上传目录。容器空闲 15 分钟后休眠。每次构建单独生成 Heartlink 种子，公钥随前端构建，种子通过 Preview secret 提供给容器。
+同仓库 PR 打开、更新或重新打开时，Actions 发布命名预览。健康检查通过后，PR 评论标为 **Ready**。关闭 PR 时，工作流回收对应的 Preview 和容器应用。每个 PR 有独立的 Durable Object、容器应用、临时 PostgreSQL、Redis 和上传目录。容器空闲 15 分钟后休眠。
 
 ## 一次性配置
 
@@ -26,12 +26,10 @@ PR #52 的 Preview 名称是 `pr52`，入口是 `https://pr52-trekker-camp-previ
 
 ## 本地验证
 
-在已安装仓库依赖的环境中，从仓库根目录构建 Heartlink crypto 和预览基镜像，再在预览目录运行检查。
+从仓库根目录构建预览基镜像，再在预览目录运行检查。
 
 ```bash
-pnpm --filter @trekker-camp/heartlink-crypto build
-VITE_HEARTLINK_PINS="$(node infra/cf-preview/preview-heartlink-keys.mjs)" \
-  docker build --platform linux/amd64 --build-arg VITE_HEARTLINK_PINS -t trekker-camp-base:preview .
+docker build --platform linux/amd64 -t trekker-camp-base:preview .
 cd infra/cf-preview
 npm ci
 npm run typecheck

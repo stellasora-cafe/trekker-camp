@@ -9,11 +9,27 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 	<MkInfo v-else>{{ $i.policies.chatAvailability === 'readonly' ? i18n.ts._chat.chatIsReadOnlyForThisAccountOrServer : i18n.ts._chat.chatNotAvailableForThisAccountOrServer }}</MkInfo>
 
-	<MkInfo v-if="storageMode === 'memory_only'" warn>{{ i18n.ts._heartlink.memoryOnlyWarning }}</MkInfo>
-
 	<MkAd :preferForms="['horizontal', 'horizontal-big']"/>
 
-	<XSearch/>
+	<MkInput
+		v-model="searchQuery"
+		:placeholder="i18n.ts._chat.searchMessages"
+		type="search"
+	>
+		<template #prefix><i class="ti ti-search"></i></template>
+	</MkInput>
+
+	<MkButton v-if="searchQuery.length > 0" primary rounded @click="search">{{ i18n.ts.search }}</MkButton>
+
+	<MkFoldableSection v-if="searched">
+		<template #header>{{ i18n.ts.searchResult }}</template>
+
+		<div class="_gaps_s">
+			<div v-for="message in searchResults" :key="message.id" :class="$style.searchResultItem">
+				<XMessage :message="message" :isSearchResult="true"/>
+			</div>
+		</div>
+	</MkFoldableSection>
 
 	<MkFoldableSection>
 		<template #header>{{ i18n.ts._chat.history }}</template>
@@ -24,8 +40,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue';
-import XSearch from './room.search.vue';
+import { onActivated, onDeactivated, onMounted, ref } from 'vue';
+import * as Misskey from 'misskey-js';
+import { useInterval } from '@@/js/use-interval.js';
+import XMessage from './XMessage.vue';
 import MkButton from '@/components/MkButton.vue';
 import { i18n } from '@/i18n.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
@@ -33,20 +51,18 @@ import { ensureSignin } from '@/i.js';
 import { useRouter } from '@/router.js';
 import * as os from '@/os.js';
 import { updateCurrentAccount } from '@/accounts.js';
+import MkInput from '@/components/MkInput.vue';
 import MkFoldableSection from '@/components/MkFoldableSection.vue';
 import MkInfo from '@/components/MkInfo.vue';
 import MkChatHistories from '@/components/MkChatHistories.vue';
-import { heartlinkRuntime } from '@/utility/heartlink/runtime.js';
 
 const $i = ensureSignin();
 
 const router = useRouter();
 
-const storageMode = ref(heartlinkRuntime.state.storageMode);
-
-function syncStorageMode() {
-	storageMode.value = heartlinkRuntime.state.storageMode;
-}
+const searchQuery = ref('');
+const searched = ref(false);
+const searchResults = ref<Misskey.entities.ChatMessage[]>([]);
 
 function start(ev: PointerEvent) {
 	os.popupMenu([{
@@ -87,7 +103,6 @@ async function createRoom() {
 
 	const room = await misskeyApi('chat/rooms/create', {
 		name: result,
-		description: '',
 	});
 
 	router.push('/chat/room/:roomId', {
@@ -97,19 +112,28 @@ async function createRoom() {
 	});
 }
 
-onMounted(() => {
-	heartlinkRuntime.addEventListener('change', syncStorageMode);
-	syncStorageMode();
-	updateCurrentAccount({ hasUnreadChatMessages: false });
-});
+async function search() {
+	const res = await misskeyApi('chat/messages/search', {
+		query: searchQuery.value,
+	});
 
-onBeforeUnmount(() => {
-	heartlinkRuntime.removeEventListener('change', syncStorageMode);
+	searchResults.value = res;
+	searched.value = true;
+}
+
+onMounted(() => {
+	updateCurrentAccount({ hasUnreadChatMessages: false });
 });
 </script>
 
 <style lang="scss" module>
 .start {
 	margin: 0 auto;
+}
+
+.searchResultItem {
+	padding: 12px;
+	border: solid 1px var(--MI_THEME-divider);
+	border-radius: 12px;
 }
 </style>

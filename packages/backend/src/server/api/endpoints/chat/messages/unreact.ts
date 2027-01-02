@@ -5,44 +5,49 @@
 
 import { Injectable } from '@nestjs/common';
 import { Endpoint } from '@/server/api/endpoint-base.js';
-import { ChatService } from '@/core/ChatService.js';
-import { HeartlinkDmService } from '@/core/heartlink/HeartlinkDmService.js';
-import { controlReceipt, encryptedParams } from '@/core/heartlink/api-schemas.js';
-import { errors, check, encrypted } from '@/core/heartlink/protocol.js';
+import { ChatService, ChatMessageAccessError } from '@/core/ChatService.js';
+import { ApiError } from '@/server/api/error.js';
 
 export const meta = {
-	tags: ['chat'], requireCredential: true, kind: 'write:chat',
-	limit: { duration: 60000, max: 240 },
-	res: { ...controlReceipt, optional: true },
-	errors,
+	tags: ['chat'],
+
+	requireCredential: true,
+
+	kind: 'write:chat',
+
+	errors: {
+		noSuchMessage: {
+			message: 'No such message.',
+			code: 'NO_SUCH_MESSAGE',
+			id: 'c39ea42f-e3ca-428a-ad57-390e0a711595',
+		},
+	},
 } as const;
 
 export const paramDef = {
 	type: 'object',
 	properties: {
-		...encryptedParams,
-		messageId: { type: 'string', minLength: 1, maxLength: 128 },
+		messageId: { type: 'string', format: 'misskey:id' },
+		reaction: { type: 'string' },
 	},
-	required: ['messageId'],
+	required: ['messageId', 'reaction'],
 } as const;
 
 @Injectable()
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
-	constructor(dm: HeartlinkDmService, chat: ChatService) {
-		super(meta, paramDef, async (ps, me, token) => {
-			if (ps.encryptionVersion !== 1 && !ps.wire && ps.reaction) {
-				const target = await chat.findMessageById(ps.messageId);
-				if (target != null && target.toRoomId != null && target.encryptionVersion === 0) {
-					await chat.unreactToRoomMessage(me, target, ps.reaction);
-					return;
-				}
+	constructor(
+		private chatService: ChatService,
+	) {
+		super(meta, paramDef, async (ps, me) => {
+			await this.chatService.checkChatAvailability(me.id, 'write');
+
+			// メッセージの存在有無をエラー内容から判別できないようにする
+			try {
+				await this.chatService.unreact(ps.messageId, me.id, ps.reaction);
+			} catch (e) {
+				if (e instanceof ChatMessageAccessError) throw new ApiError(meta.errors.noSuchMessage);
+				throw e;
 			}
-			encrypted(ps);
-			check(!token, 'denied');
-			check(ps.wire && ps.expectedEpochHash);
-			const input = { wire: ps.wire, expectedEpochHash: ps.expectedEpochHash, initialCommit: ps.initialCommit };
-			const message = await dm.control(me.id, ps.messageId, input, 'unreact');
-			return { id: message.id, convId: message.convId!, convSeq: message.convSeq!, stampBody: message.stampBody!, serverStamp: message.serverStamp! };
 		});
 	}
 }

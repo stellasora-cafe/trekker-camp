@@ -4,8 +4,6 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
-import { HeartlinkRoomService } from '@/core/heartlink/HeartlinkRoomService.js';
-import { check } from '@/core/heartlink/protocol.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { DI } from '@/di-symbols.js';
 import { ChatService } from '@/core/ChatService.js';
@@ -17,7 +15,6 @@ export const meta = {
 	requireCredential: true,
 
 	kind: 'write:chat',
-	res: { type: 'object', nullable: true, properties: { record: { type: 'string' }, stamp: { type: 'string' } } },
 
 	errors: {
 		noSuchRoom: {
@@ -31,11 +28,6 @@ export const meta = {
 export const paramDef = {
 	type: 'object',
 	properties: {
-		authority: { type: 'string', enum: ['owner', 'moderation'] },
-		record: { type: 'string', minLength: 1, maxLength: 65536 },
-		expectedParent: { type: 'string', pattern: '^[A-Za-z0-9_-]{64}$' },
-		expectedRev: { type: 'integer', minimum: 1, maximum: 4294967295 },
-		opId: { type: 'string', minLength: 1, maxLength: 128 },
 		roomId: { type: 'string', format: 'misskey:id' },
 	},
 	required: ['roomId'],
@@ -44,10 +36,9 @@ export const paramDef = {
 @Injectable()
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
 	constructor(
-		private rooms: HeartlinkRoomService,
 		private chatService: ChatService,
 	) {
-		super(meta, paramDef, async (ps, me, token) => {
+		super(meta, paramDef, async (ps, me) => {
 			await this.chatService.checkChatAvailability(me.id, 'write');
 
 			const room = await this.chatService.findRoomById(ps.roomId);
@@ -59,12 +50,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				throw new ApiError(meta.errors.noSuchRoom);
 			}
 
-			if (room.protocolVersion === 1) {
-				check(!token && ps.authority && ps.expectedParent && ps.expectedRev && ps.opId, 'denied');
-				return this.rooms.terminate(me.id, { ...ps, authority: ps.authority, expectedParent: ps.expectedParent, expectedRev: ps.expectedRev, opId: ps.opId });
-			}
 			await this.chatService.deleteRoom(room, me);
-			return null;
 		});
 	}
 }

@@ -4,27 +4,61 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
-import { DI } from '@/di-symbols.js';
-import type { DriveFilesRepository } from '@/models/_.js';
-import { ChatService } from '@/core/ChatService.js';
-import { HeartlinkDmService } from '@/core/heartlink/HeartlinkDmService.js';
-import { ChatEntityService } from '@/core/entities/ChatEntityService.js';
+import ms from 'ms';
 import { Endpoint } from '@/server/api/endpoint-base.js';
-import { encryptedParams } from '@/core/heartlink/api-schemas.js';
-import { errors, check, encrypted } from '@/core/heartlink/protocol.js';
+import { GetterService } from '@/server/api/GetterService.js';
+import { DI } from '@/di-symbols.js';
+import { ApiError } from '@/server/api/error.js';
+import { ChatService } from '@/core/ChatService.js';
+import type { DriveFilesRepository, MiUser } from '@/models/_.js';
 
 export const meta = {
-	tags: ['chat'], requireCredential: true, kind: 'write:chat',
-	limit: { duration: 60000, max: 240 },
-	errors,
-	res: { type: 'object', ref: 'ChatMessageLiteForRoom' },
+	tags: ['chat'],
+
+	requireCredential: true,
+
+	prohibitMoved: true,
+
+	kind: 'write:chat',
+
+	limit: {
+		duration: ms('1hour'),
+		max: 500,
+	},
+
+	res: {
+		type: 'object',
+		optional: false, nullable: false,
+		ref: 'ChatMessageLiteForRoom',
+	},
+
+	errors: {
+		noSuchRoom: {
+			message: 'No such room.',
+			code: 'NO_SUCH_ROOM',
+			id: '8098520d-2da5-4e8f-8ee1-df78b55a4ec6',
+		},
+
+		noSuchFile: {
+			message: 'No such file.',
+			code: 'NO_SUCH_FILE',
+			id: 'b6accbd3-1d7b-4d9f-bdb7-eb185bac06db',
+		},
+
+		contentRequired: {
+			message: 'Content required. You need to set text or fileId.',
+			code: 'CONTENT_REQUIRED',
+			id: '340517b7-6d04-42c0-bac1-37ee804e3594',
+		},
+	},
 } as const;
 
 export const paramDef = {
 	type: 'object',
 	properties: {
-		...encryptedParams,
-		toRoomId: { type: 'string', minLength: 1, maxLength: 128 },
+		text: { type: 'string', nullable: true, maxLength: 2000 },
+		fileId: { type: 'string', format: 'misskey:id' },
+		toRoomId: { type: 'string', format: 'misskey:id' },
 	},
 	required: ['toRoomId'],
 } as const;
@@ -32,34 +66,41 @@ export const paramDef = {
 @Injectable()
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
 	constructor(
-		dm: HeartlinkDmService,
-		entity: ChatEntityService,
-		chat: ChatService,
 		@Inject(DI.driveFilesRepository)
-		driveFilesRepository: DriveFilesRepository,
+		private driveFilesRepository: DriveFilesRepository,
+
+		private getterService: GetterService,
+		private chatService: ChatService,
 	) {
-		super(meta, paramDef, async (ps, me, token) => {
-			if (ps.encryptionVersion !== 1 && !ps.wire) {
-				const room = await chat.findRoomById(ps.toRoomId);
-				if (room != null && room.protocolVersion === 0) {
-					const file = ps.fileId
-						? await driveFilesRepository.findOneBy({ id: ps.fileId, userId: me.id })
-						: null;
-					if (ps.fileId && !file) {
-						check(false, 'denied');
-					}
-					const message = await chat.createMessageToRoom(me, room, {
-						text: ps.text ?? null,
-						file,
-					});
-					return entity.packMessageLiteForRoom(message);
+		super(meta, paramDef, async (ps, me) => {
+			await this.chatService.checkChatAvailability(me.id, 'write');
+
+			const room = await this.chatService.findRoomById(ps.toRoomId);
+			if (room == null) {
+				throw new ApiError(meta.errors.noSuchRoom);
+			}
+
+			let file = null;
+			if (ps.fileId != null) {
+				file = await this.driveFilesRepository.findOneBy({
+					id: ps.fileId,
+					userId: me.id,
+				});
+
+				if (file == null) {
+					throw new ApiError(meta.errors.noSuchFile);
 				}
 			}
-			encrypted(ps);
-			check(!token, 'denied');
-			check(ps.wire && ps.expectedEpochHash && !ps.initialCommit);
-			const message = await dm.send(me.id, ps.toRoomId, { wire: ps.wire, expectedEpochHash: ps.expectedEpochHash }, 'message', null, true);
-			return entity.packMessageLiteForRoom(message);
+
+			// テキストが無いかつ添付ファイルも無かったらエラー
+			if (ps.text == null && file == null) {
+				throw new ApiError(meta.errors.contentRequired);
+			}
+
+			return await this.chatService.createMessageToRoom(me, room, {
+				text: ps.text,
+				file: file,
+			});
 		});
 	}
 }

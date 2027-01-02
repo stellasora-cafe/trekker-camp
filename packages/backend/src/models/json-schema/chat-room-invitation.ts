@@ -6,8 +6,6 @@
 export const packedChatRoomInvitationSchema = {
 	type: 'object',
 	properties: {
-		signedInvite: { type: 'string', optional: true, nullable: true },
-		previewEnvelope: { type: 'string', optional: true, nullable: true },
 		id: {
 			type: 'string',
 			optional: false, nullable: false,

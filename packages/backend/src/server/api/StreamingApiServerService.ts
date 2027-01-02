@@ -3,9 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { listenAgent } from './stream/heartlink-agent.js';
-import { isAgent } from '@/core/heartlink/agent-access.js';
-import { HeartlinkAgentService } from '@/core/heartlink/HeartlinkAgentService.js';
 import { EventEmitter } from 'events';
 import { Inject, Injectable } from '@nestjs/common';
 import * as Redis from 'ioredis';
@@ -45,7 +42,6 @@ export class StreamingApiServerService {
 		private authenticateService: AuthenticateService,
 		private clientSessionService: ClientSessionService,
 		private usersService: UserService,
-		private agents: HeartlinkAgentService,
 		@Inject(DI.config)
 		private config: Config,
 	) {
@@ -107,22 +103,6 @@ export class StreamingApiServerService {
 			try {
 				[user, app, sessionId] = await this.authenticateService.authenticate(token, protocol, clientApi);
 
-				if (user && !user.isSuspended && app && isAgent(app)) {
-					const convId = q.get('convId');
-					const agentProof = request.headers['x-heartlink-proof'] ?? q.get('agentProof');
-					try {
-						const { grant } = await this.agents.authorize(app, 'GET', 'streaming', { convId, agentProof });
-						const peer = await this.agents.streamPeer(app, convId!);
-						const bound = app;
-						this.#wss.handleUpgrade(request, socket, head, ws => {
-							ws.on('error', () => {
-								ws.terminate();
-							});
-							void listenAgent(ws, globalEv, this.agents, bound, convId!, peer, Math.min(grant.expiresAt.getTime(), grant.tokenExpiresAt!.getTime()));
-						});
-						return;
-					} catch { throw new AuthenticationError('Heartlink authorization denied'); }
-				}
 				if (app !== null && !app.permission.some(p => p === 'read:account')) {
 					throw new AuthenticationError('Your app does not have necessary permissions to use websocket API.');
 				}

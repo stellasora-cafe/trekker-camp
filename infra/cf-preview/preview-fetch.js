@@ -4,7 +4,7 @@
  */
 
 // The preview's own access cookie must accompany same-origin fetch() calls even
-// when Misskey or Heartlink explicitly requests credentials: 'omit'. The Worker
+// when Misskey explicitly requests credentials: 'omit'. The Worker
 // strips the preview cookie before forwarding to Misskey.
 {
 	const originalFetch = globalThis.fetch.bind(globalThis);

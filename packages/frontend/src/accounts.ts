@@ -173,8 +173,6 @@ export async function refreshCurrentAccount() {
 			void offlineContentCache.clear(window.location.origin, me.id);
 			removeAccount(host, me.id);
 			if (Object.keys(store.s.accountTokens).length > 0) {
-				const { heartlinkRuntime } = await import('@/utility/heartlink/runtime.js');
-				await heartlinkRuntime.lockAndWipeForSignout(me.id).catch(() => heartlinkRuntime.lock());
 				login(Object.values(store.s.accountTokens)[0]);
 			} else {
 				signout();

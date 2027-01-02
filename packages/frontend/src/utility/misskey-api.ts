@@ -25,9 +25,7 @@ async function requestApi(endpoint: string, data: Record<string, unknown>, metho
 	};
 	if (signal?.aborted) throw signal.reason;
 	if (desktop && offline.value) return cachedOrFail(new TypeError('Network unavailable'));
-	// Witness verification on the server can outlast the desktop connection probe.
-	const heartlink = endpoint.startsWith('heartlink/') || (endpoint.startsWith('chat/') && data.encryptionVersion === 1);
-	const requestSignal = desktop ? AbortSignal.any([AbortSignal.timeout(heartlink ? 25000 : 5000), ...(signal ? [signal] : [])]) : signal;
+	const requestSignal = desktop ? AbortSignal.any([AbortSignal.timeout(5000), ...(signal ? [signal] : [])]) : signal;
 	const query = method === 'GET' ? `?${new URLSearchParams(data as Record<string, string>)}` : '';
 	let response: Response;
 	try {
@@ -49,8 +47,7 @@ async function requestApi(endpoint: string, data: Record<string, unknown>, metho
 		serverUnavailable();
 		return cachedOrFail(error);
 	}
-	const protocolError = heartlink && response.headers.get('content-type')?.includes('application/json');
-	if (observeMaintenanceResponse(response) || (desktop && response.status >= 500 && !protocolError)) {
+	if (observeMaintenanceResponse(response) || (desktop && response.status >= 500)) {
 		serverUnavailable();
 		return cachedOrFail(new Error(`HTTP ${response.status}`));
 	}

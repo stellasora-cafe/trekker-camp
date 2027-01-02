@@ -1,6 +1,4 @@
 **
 !preview-entrypoint.sh
-!preview-heartlink-keys.mjs
-!preview-vault-nodes.mjs
-!preview-vault-browser.js
 !preview-admin.mjs
+!preview-fetch.js
